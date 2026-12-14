@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.19 définies ; configuration/bootstrap et organisation des tests documentés ; infrastructure, CI et contrôles de clôture à finaliser** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.20 définies ; infrastructure Docker/Compose, scripts, docs et CI qualité/sécurité décrits ; vérifications globales et clôture de l'étape à finaliser** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2508,6 +2508,8 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 
 | Organisation des tests | backend/tests/ sépare unit, integration, contract, architecture, security, e2e et performance ; pytest/pytest-cov/pytest-asyncio ; 85 % couverture globale initiale et 95 % branches des invariants domaine critiques ; dépendances externes simulées par défaut | **DÉFINI — section 18.19** |
 
+| Organisation détaillée de infrastructure/ | Dockerfile multi-stage et profils Compose séparés dev/test/prod ; PostgreSQL, RabbitMQ et observabilité configurés dans leurs répertoires propres ; secrets externalisés, services privés, volumes persistants, ressources bornées | **DÉFINI — section 18.20** |
+
 ## 15. Journal des décisions
 
 | Date | Décision / évolution | Conséquence |
@@ -2531,6 +2533,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Définition de l'organisation de observability/ (décision 18.17). | L'instrumentation applicative est isolée dans observability/ avec logs JSON expurgés, métriques à faible cardinalité, traces OpenTelemetry, propagation et health probes. Les services de collecte et stockage restent dans infrastructure/observability/ ; audit métier et télémétrie technique demeurent distincts. |
 | 2026-12-14 | Définition de la configuration et de la composition des dépendances (décision 18.18). | Pydantic Settings centralise configuration et secrets injectés ; bootstrap/ compose les dépendances concrètes séparément pour API, workers et Scheduler. L'injection est explicite, les ressources sont créées/fermées par cycle de vie, les migrations restent séparées et aucun secret n'est versionné ou journalisé. |
 | 2026-12-14 | Définition de l'organisation des tests du backend (décision 18.19). | Les tests sont séparés en niveaux unitaires, intégration, contrats, architecture, sécurité, e2e et performance. Les suites rapides substituent les ports ; les services réels sont réservés aux tests d'intégration isolés et les fournisseurs payants sont simulés par défaut. Les seuils initiaux sont 85 % de couverture globale et 95 % de branches pour les invariants domaine critiques. |
+| 2026-12-14 | Définition de l'organisation d'infrastructure/ (décision 18.20). | infrastructure/ contient les configurations Docker/Compose, PostgreSQL, RabbitMQ et observabilité, sans code métier ni secret. Les profils dev/test/prod, images épinglées, services privés, volumes persistants, limites de ressources, healthchecks, sauvegardes et migrations de release sont séparés et testables. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5867,7 +5870,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.19 définies le 2026-12-14 ; configuration, tests et vérifications transversales documentés progressivement.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.20 définies le 2026-12-14 ; infrastructure, outillage et contrôles du dépôt documentés.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -7161,6 +7164,60 @@ Tests unitaires exécutables sans services, tests d'intégration via Compose, co
 
 #### Conséquences et limites
 Cette organisation précise backend/tests/ sans créer de tests de code avant la clôture de la conception. Les seuils sont des garde-fous initiaux à réévaluer sur les résultats du premier socle, sans abaisser les exigences de tests des invariants.
+
+### 18.20 Organisation détaillée de infrastructure/
+
+**Décision de conception :** infrastructure/ contient exclusivement les définitions reproductibles des services, images, volumes et configurations d'exécution. Aucun code métier, secret, données de production ou configuration personnelle ne doit y être placé.
+
+#### Arborescence approuvée
+<pre>
+infrastructure/
+├── docker/
+│   └── backend.Dockerfile
+├── compose/
+│   ├── compose.yaml
+│   ├── compose.dev.yaml
+│   ├── compose.test.yaml
+│   └── compose.prod.yaml
+├── postgres/
+│   ├── config/
+│   └── init/
+├── rabbitmq/
+│   ├── rabbitmq.conf
+│   └── definitions.json
+└── observability/
+    ├── prometheus/
+    │   └── prometheus.yml
+    ├── otel/
+    │   └── collector.yml
+    └── jaeger/
+        └── jaeger.yml
+</pre>
+
+#### Responsabilités des composants
+- docker/backend.Dockerfile construit une image backend multi-stage et reproductible à partir du projet uv de backend/. Il n'intègre aucun secret ni fichier .env.
+- compose.yaml décrit les services initiaux : API, workers Dramatiq, un Scheduler, PostgreSQL, RabbitMQ, Prometheus, OpenTelemetry Collector et Jaeger. Les processus backend réutilisent la même image et des commandes distinctes.
+- compose.dev.yaml ajoute seulement les commodités locales nécessaires au développement ; compose.test.yaml isole les dépendances pour les tests ; compose.prod.yaml définit les contraintes de déploiement sans exposer de secret.
+- postgres/ versionne les paramètres non sensibles et scripts d'initialisation limités au rôle applicatif, extensions et permissions. Les migrations métier restent dans backend/migrations/.
+- rabbitmq/ versionne configuration et définitions de files, échanges, bindings et policies ; aucun message actif ni secret n'est commité.
+- observability/ versionne les règles de collecte Prometheus, pipelines OTLP/tail sampling et configuration Jaeger ; l'instrumentation Python demeure dans le package backend.
+
+#### Règles d'exploitation et de sécurité
+1. Les images et actions sont versionnées explicitement ; les tags flottants latest ne sont pas utilisés en CI ou production. Les images de base sont épinglées à une version, digest ou les deux selon la procédure d'actualisation.
+2. Les conteneurs applicatifs s'exécutent sans privilèges root lorsque possible, avec système de fichiers en lecture seule si compatible, capacités minimales et limites CPU/mémoire.
+3. Les ports PostgreSQL, RabbitMQ, Prometheus, Collector et Jaeger ne sont pas publiés sur des interfaces publiques ; seuls les endpoints nécessaires sont exposés au réseau d'application.
+4. PostgreSQL et RabbitMQ utilisent des volumes nommés persistants. Les sauvegardes sont chiffrées, externalisées et restaurables ; le volume local ne constitue pas une sauvegarde.
+5. Les secrets sont fournis à l'exécution par fichiers montés en lecture seule ou mécanisme d'environnement prévu ; aucun secret ne figure dans Compose, l'image ou les fichiers suivis.
+6. Les healthchecks distinguent dépendances réellement nécessaires, startup, readiness et liveness ; un service dépendant ne doit pas provoquer des boucles de redémarrage.
+7. Les migrations Alembic sont exécutées par une tâche de release unique après sauvegarde contrôlée, pas dans les entrypoints des conteneurs API, worker ou Scheduler.
+8. Les profils de test ne contactent aucun fournisseur payant ni système EventLink réel sans autorisation explicite et budget de test.
+9. Les limites de ressources et le nombre de workers sont dimensionnés sur les ressources réelles ; aucun parallélisme n'est augmenté sans mesure de mémoire, CPU, connexions et backlog.
+
+#### Critères d'acceptation
+Valider docker build, docker compose config pour chaque profil, healthchecks, démarrage ordonné, arrêt gracieux, persistance après redémarrage, isolation réseau, absence de secrets dans image/config, restauration Postgres/RabbitMQ, collecte des métriques/traces et limites de ressources sur la machine de référence.
+
+#### Conséquences et limites
+Docker et Docker Compose restent la cible initiale ; Kubernetes n'est pas introduit. Les versions d'images, ressources, ports internes, policies RabbitMQ, TTL Jaeger, rétention, sauvegardes et RPO/RTO doivent être fixés à partir des tests et de la configuration de l'environnement cible.
 
 ## Règle de maintenance du document
 
