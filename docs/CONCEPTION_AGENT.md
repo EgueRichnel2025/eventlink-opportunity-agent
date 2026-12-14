@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.9 définies ; séparation des stacks, application, domaine, orchestration et connecteurs détaillés ; modules techniques et contrôles restants à formaliser** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.10 définies ; séparation des stacks, application, domaine, orchestration, connecteurs et IA détaillés ; adaptateurs et contrôles restants à formaliser** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2488,6 +2488,8 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 
 | Organisation de l'Agent Orchestrator | application/orchestration/ porte l'acceptation, le cycle de vie durable des tâches, les dépendances, priorités, budgets, concurrence, annulation et reprise ; workflows définissent les parcours, Dramatiq exécute, APScheduler déclenche | **DÉFINI — section 18.9** |
 
+| Organisation détaillée de connectors/ | Connecteurs séparés entre recherche Brave, pages Web HTTPX/Playwright, parsing RSS/Atom, JSON Feed, sitemaps et iCalendar ; politiques communes de robots, SSRF, redirections, limites et régulation par origine ; aucune décision métier de validation ou fusion | **DÉFINI — section 18.10** |
+
 ## 15. Journal des décisions
 
 | Date | Décision / évolution | Conséquence |
@@ -2501,6 +2503,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de l'organisation détaillée de application/ports/ (décision 18.7). | Les ports sont regroupés par capacités dans repositories/, source_connectors/, ai/, integrations/, task_dispatching/ et transactions/. Les contrats restent indépendants des technologies, modèles ORM, transports et SDK ; les adaptateurs concrets les implémentent dans leurs modules respectifs. Chaque port doit répondre à un besoin réel et être testable par substitution. |
 | 2026-12-14 | Validation de l'organisation détaillée de domain/ (décision 18.8). | Le domaine est organisé en shared/, source_governance/, source_items/, opportunities/, matching/ et recommendations/. Les entités et objets-valeurs portent les concepts et invariants ; les politiques expriment les règles métier transversales et les événements décrivent des faits métier accomplis. Le domaine reste indépendant de l'application, des frameworks, des fournisseurs IA, du stockage et des transports. Les frontières d'agrégats et les contrats détaillés restent à préciser avant l'implémentation. |
 | 2026-12-14 | Définition de l'organisation de l'Agent Orchestrator (décision 18.9). | L'orchestration applicative est séparée des workflows, du déclenchement planifié et de l'exécution Dramatiq. L'état durable, les transitions, budgets, dépendances, priorités, annulations et reprises relèvent de application/orchestration/ ; PostgreSQL conserve la vérité et l'outbox protège la publication des tâches. |
+| 2026-12-14 | Définition de l'organisation de connectors/ (décision 18.10). | Les connecteurs sont séparés par capacité/source et partagent des contrôles de transport et sécurité. HTTPX reste prioritaire, Playwright est un repli soumis aux mêmes autorisations, les parseurs sont sans réseau interne et les résultats restent des observations sourcées. Les règles robots, SSRF, limites, quotas et régulation coordonnée s'appliquent avant l'acquisition. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5837,7 +5840,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.9 définies le 2026-12-14 ; détail des modules, responsabilités, dépendances et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.10 définies le 2026-12-14 ; détail des modules, responsabilités, dépendances et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -6606,6 +6609,58 @@ Tester transitions, priorités, budgets, concurrence, graphes, annulation, idemp
 
 #### Conséquences et limites
 Cette décision complète application/ de 18.4 en ajoutant orchestration/. Elle ne crée pas un second moteur de workflow et ne change ni Dramatiq, RabbitMQ ni APScheduler. Les paramètres chiffrés et scénarios détaillés sont fixés à l'étape 4 et pendant la qualification d'exécution.
+
+### 18.10 Organisation détaillée de connectors/
+
+**Décision de conception :** connectors/ est la frontière d'acquisition des données depuis les sources d'opportunités. Il implémente les ports source_connectors/ et renvoie des observations normalisées au pipeline applicatif. Il ne possède ni le catalogue canonique, ni les règles de rapprochement, ni la décision de publier une opportunité.
+
+#### Arborescence approuvée
+<pre>
+connectors/
+├── common/
+│   ├── http/
+│   │   ├── http_client.py
+│   │   └── response_limits.py
+│   ├── policies/
+│   │   ├── robots_policy.py
+│   │   ├── origin_rate_limiter.py
+│   │   ├── url_safety.py
+│   │   └── redirect_policy.py
+│   └── models/
+│       └── source_observation.py
+├── search/
+│   └── brave_search_connector.py
+├── webpages/
+│   ├── http_page_fetcher.py
+│   ├── browser_fallback.py
+│   └── html_content_extractor.py
+├── feeds/
+│   ├── rss_atom_parser.py
+│   └── json_feed_parser.py
+├── sitemaps/
+│   └── sitemap_parser.py
+└── calendars/
+    └── icalendar_parser.py
+</pre>
+
+#### Responsabilités et frontières
+- Brave Search API est le fournisseur initial derrière un connecteur interchangeable ; ses résultats sont des pistes, non des opportunités validées.
+- HTTPX récupère les pages en premier recours ; Playwright n'est activé qu'en repli si le rendu JavaScript est requis et autorisé ; Trafilatura extrait le contenu.
+- feedparser analyse les corps RSS/Atom déjà téléchargés ; json et Pydantic valident JSON Feed ; defusedxml traite les sitemaps ; icalendar traite les VEVENT. Les parseurs n'effectuent aucun accès réseau.
+- Avant tout appel, contrôler autorisation, robots.txt, URL, résolution DNS, adresse IP et destination finale pour empêcher SSRF et accès aux réseaux internes.
+- Toute redirection et toute sous-ressource navigateur sont contrôlées. Playwright ne contourne jamais robots.txt, un refus, un 403 ou une restriction d'accès.
+- La régulation par origine applique concurrence, intervalle minimal et plafond de fenêtre via réservations/leases PostgreSQL. Une tâche indisponible est différée sans immobiliser le worker.
+- Les réponses sont bornées en taille, durée, profondeur, décompression et mémoire. Les contenus actifs sont non fiables et ne sont pas exécutés.
+- ETag, Last-Modified, Cache-Control et Vary sont respectés lorsque permis ; un 304 ne provoque pas de nouvelle extraction.
+- La disparition d'un item d'un flux ou sitemap ne prouve pas sa suppression métier. Erreurs partielles et éléments invalides gardent un état et une provenance explicites.
+- Le connecteur retourne une observation sourcée (origine, horodatage, format, métadonnées, empreinte, contenu et état de collecte). Ingestion, validation, matching et décision métier restent à l'application.
+- Les données personnelles sont minimisées ; temporaires et contenus bruts suivent des règles de conservation et de purge.
+
+#### Critères d'acceptation
+Tests de contrat, corpus mal formés, SSRF/DNS rebinding, redirections, robots.txt, 403, 429/Retry-After, 304/200, décompression, limites Playwright, leases, concurrence, fuseaux et récurrences. Les appels payants sont simulés par défaut ; la couverture Brave en Afrique francophone est mesurée avant production.
+
+#### Conséquences et limites
+Les décisions 17.24, 17.25 et 17.80 à 17.85 restent la référence. Le registre et la gouvernance des sources ne sont pas déplacés dans connectors/. Versions, seuils numériques, coûts et corpus de qualification sont consignés avant mise en production ; aucun contournement non autorisé n'est introduit.
 
 ## Règle de maintenance du document
 
