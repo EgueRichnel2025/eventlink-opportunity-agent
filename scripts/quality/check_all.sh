@@ -52,15 +52,23 @@ migration_url='postgresql+psycopg://offline:offline@127.0.0.1/offline_db'
 EVENTLINK_DATABASE_URL="$migration_url" UV_LINK_MODE=copy uv run --no-sync \
     alembic -c alembic.ini upgrade head --sql > "$migration_check_dir/upgrade.sql"
 EVENTLINK_DATABASE_URL="$migration_url" UV_LINK_MODE=copy uv run --no-sync \
-    alembic -c alembic.ini downgrade 0001_matching_persistence:base --sql \
+    alembic -c alembic.ini downgrade head:base --sql \
     > "$migration_check_dir/downgrade.sql"
 
 grep -q 'CREATE TABLE match_candidates' "$migration_check_dir/upgrade.sql"
 grep -q 'CREATE TABLE opportunity_match_decisions' "$migration_check_dir/upgrade.sql"
 grep -q 'CREATE TABLE cannot_link_constraints' "$migration_check_dir/upgrade.sql"
 grep -q 'CREATE TABLE cannot_link_constraint_revisions' "$migration_check_dir/upgrade.sql"
+grep -q 'CREATE TABLE source_items' "$migration_check_dir/upgrade.sql"
+grep -q 'CREATE TABLE source_item_versions' "$migration_check_dir/upgrade.sql"
+grep -q 'CREATE TABLE canonical_opportunities' "$migration_check_dir/upgrade.sql"
+grep -q 'CREATE TABLE canonical_opportunity_versions' "$migration_check_dir/upgrade.sql"
+grep -q 'CREATE TABLE canonical_opportunity_source_links' "$migration_check_dir/upgrade.sql"
+grep -q 'fk_match_candidates_source_item_version' "$migration_check_dir/upgrade.sql"
+grep -q 'fk_match_decisions_opportunity_a' "$migration_check_dir/upgrade.sql"
 grep -q 'uq_cannot_link_constraints_active_pair' "$migration_check_dir/upgrade.sql"
 grep -q 'DROP TABLE match_candidates' "$migration_check_dir/downgrade.sql"
+grep -q 'DROP TABLE source_items' "$migration_check_dir/downgrade.sql"
 
 printf '\n==> Pytest with coverage\n'
 # Disable ambient system plugins (e.g. ROS) and load only project-owned plugins.

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from alembic import command as alembic_command
 from alembic.config import Config
-from sqlalchemy import delete
+from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
 from opportunity_agent.application.contracts.commands.record_opportunity_match_decision import (
@@ -34,26 +34,161 @@ from opportunity_agent.domain.matching.value_objects.decision_authority import D
 from opportunity_agent.domain.matching.value_objects.match_candidate import MatchCandidate
 from opportunity_agent.domain.matching.value_objects.match_criterion import MatchCriterion
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
+from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
+    CanonicalOpportunity,
+)
 from opportunity_agent.domain.opportunities.value_objects.opportunity_version import (
     OpportunityVersion,
 )
 from opportunity_agent.domain.shared.errors import InvariantViolation
 from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
+from opportunity_agent.domain.shared.value_objects.language_code import LanguageCode
+from opportunity_agent.domain.source_items.entities.source_item import (
+    CompletenessAssessment,
+    SourceItem,
+)
+from opportunity_agent.domain.source_items.value_objects.source_identity import (
+    SourceIdentity,
+)
+from opportunity_agent.domain.source_items.value_objects.source_provenance import (
+    SourceProvenance,
+)
 from opportunity_agent.persistence.database import (
     create_async_session_factory,
     create_postgres_async_engine,
 )
 from opportunity_agent.persistence.errors import ActiveConstraintConflict
-from opportunity_agent.persistence.models import (
-    CannotLinkConstraintModel,
-    CannotLinkConstraintRevisionModel,
-    MatchCandidateModel,
-    OpportunityMatchDecisionModel,
+from opportunity_agent.persistence.transactions import (
+    SqlAlchemyCatalogUnitOfWork,
+    SqlAlchemyMatchingUnitOfWork,
 )
-from opportunity_agent.persistence.transactions import SqlAlchemyMatchingUnitOfWork
 
 NOW = datetime(2026, 12, 14, 17, 0, tzinfo=UTC)
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
+
+
+async def _seed_catalogue_rows(
+    engine,
+    *,
+    opportunity_ids: tuple[EntityId, ...],
+    source_item_id: EntityId | None = None,
+) -> None:
+    """Create source/opportunity rows required by the matching foreign keys."""
+    async with engine.begin() as connection:
+        if source_item_id is not None:
+            source_id = new_entity_id()
+            await connection.execute(
+                text(
+                    "INSERT INTO source_items "
+                    "(source_item_id, source_id, external_item_id, canonical_url, "
+                    "current_version, created_at) "
+                    "VALUES (:source_item_id, :source_id, :external_item_id, "
+                    ":canonical_url, 1, :created_at)"
+                ),
+                {
+                    "source_item_id": source_item_id,
+                    "source_id": source_id,
+                    "external_item_id": "integration-item-1",
+                    "canonical_url": "https://integration.example/item/1",
+                    "created_at": NOW,
+                },
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO source_item_versions "
+                    "(source_item_id, version, connector_id, original_url, retrieved_at, "
+                    "content_fingerprint, completeness) "
+                    "VALUES (:source_item_id, 1, 'integration-test', "
+                    "'https://integration.example/item/1', :retrieved_at, :fingerprint, "
+                    "CAST(:completeness AS jsonb))"
+                ),
+                {
+                    "source_item_id": source_item_id,
+                    "retrieved_at": NOW,
+                    "fingerprint": "a" * 64,
+                    "completeness": (
+                        '{"missing_fields": [], "is_truncated": false, "limitations": []}'
+                    ),
+                },
+            )
+
+        await connection.execute(
+            text(
+                "INSERT INTO canonical_opportunities "
+                "(opportunity_id, current_version, current_status, created_at) "
+                "VALUES (:opportunity_id, 1, 'CANDIDATE', :created_at)"
+            ),
+            [{"opportunity_id": identifier, "created_at": NOW} for identifier in opportunity_ids],
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO canonical_opportunity_versions "
+                "(opportunity_id, version, status, title, category, updated_at) "
+                "VALUES (:opportunity_id, 1, 'CANDIDATE', 'Integration fixture', "
+                "'test', :updated_at)"
+            ),
+            [{"opportunity_id": identifier, "updated_at": NOW} for identifier in opportunity_ids],
+        )
+        if source_item_id is not None:
+            await connection.execute(
+                text(
+                    "INSERT INTO canonical_opportunity_source_links "
+                    "(opportunity_id, source_item_id, attached_in_version, "
+                    "source_item_version, attached_at) "
+                    "VALUES (:opportunity_id, :source_item_id, 1, 1, :attached_at)"
+                ),
+                {
+                    "opportunity_id": opportunity_ids[0],
+                    "source_item_id": source_item_id,
+                    "attached_at": NOW,
+                },
+            )
+
+
+async def _clean_dedicated_test_database(engine) -> None:
+    """Clear catalogue/matching rows; this helper is allowed only for the _test DB."""
+    async with engine.begin() as connection:
+        await connection.execute(
+            text("TRUNCATE TABLE source_items, canonical_opportunities CASCADE")
+        )
+
+
+def make_source_item(*, title: str, external_item_id: str) -> SourceItem:
+    source_id = new_entity_id()
+    url = f"https://catalogue.integration.example/{external_item_id}"
+    identity = SourceIdentity(
+        source_id=source_id,
+        external_item_id=external_item_id,
+        canonical_url=url,
+    )
+    provenance = SourceProvenance(
+        source_id=source_id,
+        connector_id="catalogue-integration-test",
+        original_url=url,
+        retrieved_at=NOW,
+    )
+    return SourceItem(
+        source_item_id=new_entity_id(),
+        identity=identity,
+        provenance=provenance,
+        content_fingerprint="a" * 64,
+        retrieved_at=NOW,
+        version=1,
+        title=title,
+        snippet="Integration test publication",
+        normalized_text="Integration test source content.",
+        author_label="Test publisher",
+        raw_content_ref=None,
+        content_type="text/html",
+        language=LanguageCode("en"),
+        published_at=None,
+        source_updated_at=None,
+        completeness=CompletenessAssessment(
+            missing_fields=frozenset(),
+            is_truncated=False,
+            limitations=(),
+        ),
+    )
 
 
 def make_basis(criterion: MatchCriterion) -> tuple[MatchBasis, ...]:
@@ -139,9 +274,9 @@ async def test_postgres_matching_constraints_candidates_and_audit_history() -> N
     )
     candidate = MatchCandidate(
         source_item_id=source_item_id,
-        source_item_version=7,
-        opportunity_id=new_entity_id(),
-        opportunity_version=OpportunityVersion(3),
+        source_item_version=1,
+        opportunity_id=first,
+        opportunity_version=OpportunityVersion(1),
         retrieval_methods=frozenset(
             {
                 CandidateRetrievalMethod.FULL_TEXT_SEARCH,
@@ -151,6 +286,12 @@ async def test_postgres_matching_constraints_candidates_and_audit_history() -> N
         retrieval_version="integration-retrieval-v1",
         retrieved_at=NOW,
         retrieval_score=Decimal("0.987654321012345678"),
+    )
+
+    await _seed_catalogue_rows(
+        engine,
+        opportunity_ids=(first, second),
+        source_item_id=source_item_id,
     )
 
     decision_ids: list[EntityId] = [first_decision.decision_id]
@@ -170,7 +311,7 @@ async def test_postgres_matching_constraints_candidates_and_audit_history() -> N
             )
             candidates = await transaction.match_candidates.list_for_source_item(
                 source_item_id,
-                7,
+                1,
             )
             current = await transaction.cannot_link_constraints.get_current(
                 first_constraint.constraint_id
@@ -256,34 +397,7 @@ async def test_postgres_matching_constraints_candidates_and_audit_history() -> N
                 await transaction.commit()
 
     finally:
-        async with engine.begin() as connection:
-            if constraint_ids:
-                # Delete successor revisions before predecessors to satisfy the
-                # self-referential RESTRICT FK, then delete their aggregate pointers.
-                for revision_id in reversed(revision_ids):
-                    await connection.execute(
-                        delete(CannotLinkConstraintRevisionModel).where(
-                            CannotLinkConstraintRevisionModel.revision_id == revision_id
-                        )
-                    )
-                await connection.execute(
-                    delete(CannotLinkConstraintModel).where(
-                        CannotLinkConstraintModel.constraint_id.in_(constraint_ids)
-                    )
-                )
-            if decision_ids:
-                await connection.execute(
-                    delete(OpportunityMatchDecisionModel).where(
-                        OpportunityMatchDecisionModel.decision_id.in_(
-                            [identifier for identifier in decision_ids]
-                        )
-                    )
-                )
-            await connection.execute(
-                delete(MatchCandidateModel).where(
-                    MatchCandidateModel.source_item_id == source_item_id
-                )
-            )
+        await _clean_dedicated_test_database(engine)
         await engine.dispose()
 
 
@@ -344,6 +458,7 @@ async def test_postgres_pair_advisory_lock_serializes_conflicting_decisions() ->
         authority=DecisionAuthority.HUMAN_REVIEW,
         decided_at=NOW + timedelta(minutes=1),
     )
+    await _seed_catalogue_rows(engine, opportunity_ids=(first_id, second_id))
     first_uow = SqlAlchemyMatchingUnitOfWork(session_factory)
     second_uow = SqlAlchemyMatchingUnitOfWork(session_factory)
     second_started = asyncio.Event()
@@ -381,20 +496,138 @@ async def test_postgres_pair_advisory_lock_serializes_conflicting_decisions() ->
             )
         assert active == (distinct_constraint,)
     finally:
+        await _clean_dedicated_test_database(engine)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_postgres_catalogue_repositories_preserve_source_and_opportunity_versions() -> None:
+    """Persist two SourceItems and prove source membership is version-scoped."""
+    database_url = os.environ.get("EVENTLINK_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip(
+            "Set EVENTLINK_TEST_DATABASE_URL to a dedicated PostgreSQL database ending in _test."
+        )
+    url = make_url(database_url)
+    if not url.database or not url.database.lower().endswith("_test"):
+        pytest.fail(
+            "EVENTLINK_TEST_DATABASE_URL must target a dedicated database whose name ends in _test."
+        )
+    if url.drivername == "postgresql":
+        url = url.set(drivername="postgresql+psycopg")
+    if url.drivername != "postgresql+psycopg":
+        pytest.fail("PostgreSQL integration tests require the Psycopg 3 driver.")
+
+    alembic_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    alembic_config.set_main_option("script_location", str(BACKEND_ROOT / "migrations"))
+    serialized_url = url.render_as_string(hide_password=False)
+    alembic_config.set_main_option("sqlalchemy.url", serialized_url.replace("%", "%%"))
+    previous_migration_url = os.environ.get("EVENTLINK_DATABASE_URL")
+    os.environ["EVENTLINK_DATABASE_URL"] = serialized_url
+    try:
+        await asyncio.to_thread(alembic_command.upgrade, alembic_config, "head")
+    finally:
+        if previous_migration_url is None:
+            os.environ.pop("EVENTLINK_DATABASE_URL", None)
+        else:
+            os.environ["EVENTLINK_DATABASE_URL"] = previous_migration_url
+
+    engine = create_postgres_async_engine(url)
+    unit_of_work = SqlAlchemyCatalogUnitOfWork(create_async_session_factory(engine))
+    first_source = make_source_item(title="Original source publication", external_item_id="item-1")
+    second_source = make_source_item(title="Another source publication", external_item_id="item-2")
+    try:
+        async with unit_of_work as transaction:
+            await transaction.source_items.add_initial(first_source)
+            await transaction.source_items.add_initial(second_source)
+            await transaction.commit()
+
+        first_revision = first_source.revise(
+            identity=first_source.identity,
+            provenance=SourceProvenance(
+                source_id=first_source.identity.source_id,
+                connector_id="catalogue-integration-test",
+                original_url=first_source.provenance.original_url,
+                retrieved_at=NOW + timedelta(hours=1),
+            ),
+            content_fingerprint="b" * 64,
+            title="Updated source publication",
+            snippet=first_source.snippet,
+            normalized_text="Updated source content.",
+            author_label=first_source.author_label,
+            raw_content_ref=first_source.raw_content_ref,
+            content_type=first_source.content_type,
+            language=first_source.language,
+            published_at=first_source.published_at,
+            source_updated_at=first_source.source_updated_at,
+            completeness=first_source.completeness,
+        )
+        async with unit_of_work as transaction:
+            await transaction.source_items.add_revision(
+                first_revision,
+                expected_previous_version=1,
+            )
+            await transaction.commit()
+
+        async with unit_of_work as transaction:
+            assert await transaction.source_items.get_version(first_source.source_item_id, 1) == (
+                first_source
+            )
+            assert await transaction.source_items.get_current(first_source.source_item_id) == (
+                first_revision
+            )
+
+        opportunity = CanonicalOpportunity.create(
+            title="Versioned catalogue opportunity",
+            category="scholarship",
+            source_item_ids=frozenset({first_source.source_item_id}),
+            at=NOW + timedelta(hours=2),
+            organizer="Integration organizer",
+            description="Source membership changes are stored per opportunity version.",
+        )
+        async with unit_of_work as transaction:
+            await transaction.opportunities.add_initial(opportunity)
+            await transaction.commit()
+
+        opportunity_v2 = opportunity.attach_source_item(
+            second_source.source_item_id,
+            at=NOW + timedelta(hours=3),
+        )
+        async with unit_of_work as transaction:
+            await transaction.opportunities.add_revision(
+                opportunity_v2,
+                expected_previous_version=1,
+            )
+            await transaction.commit()
+
+        async with unit_of_work as transaction:
+            historical = await transaction.opportunities.get_version(
+                opportunity.opportunity_id,
+                1,
+            )
+            current = await transaction.opportunities.get_current(opportunity.opportunity_id)
+        assert historical == opportunity
+        assert current == opportunity_v2
+        assert current is not None
+        assert current.source_item_ids == frozenset(
+            {first_source.source_item_id, second_source.source_item_id}
+        )
+
         async with engine.begin() as connection:
-            await connection.execute(
-                delete(CannotLinkConstraintRevisionModel).where(
-                    CannotLinkConstraintRevisionModel.revision_id == distinct_constraint.revision_id
-                )
+            result = await connection.execute(
+                text(
+                    "SELECT source_item_id, source_item_version "
+                    "FROM canonical_opportunity_source_links "
+                    "WHERE opportunity_id = :opportunity_id AND attached_in_version = 2 "
+                    "ORDER BY source_item_id"
+                ),
+                {"opportunity_id": opportunity.opportunity_id},
             )
-            await connection.execute(
-                delete(CannotLinkConstraintModel).where(
-                    CannotLinkConstraintModel.constraint_id == distinct_constraint.constraint_id
-                )
-            )
-            await connection.execute(
-                delete(OpportunityMatchDecisionModel).where(
-                    OpportunityMatchDecisionModel.decision_id == distinct_decision.decision_id
-                )
-            )
+            versioned_links = result.all()
+        assert versioned_links == [
+            (first_source.source_item_id, 2),
+            (second_source.source_item_id, 1),
+        ]
+    finally:
+        await _clean_dedicated_test_database(engine)
         await engine.dispose()
