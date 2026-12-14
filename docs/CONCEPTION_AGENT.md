@@ -2331,7 +2331,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; versions exactes, compatibilité, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5, après les scénarios de l’étape 4** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
-| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.8 validées le 2026-12-14 ; découverte, traitement canonique, recherche personnalisée, veille, synchronisation, assistance, actualisation et résolution autonome des ambiguïtés documentés ; gestion transversale des erreurs et reprise après incident à formaliser** |
+| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.9 validées le 2026-12-14 ; découverte, traitement canonique, recherche, veille, synchronisation, assistance, actualisation, résolution autonome et gestion transversale des erreurs documentés ; reprise après incident à formaliser** |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
 ### Politique de commits Git
@@ -2507,6 +2507,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Assistance conversationnelle et synthèse documentaire | Intentions QUESTION/SUMMARY/COMPARISON/ELIGIBILITY_CHECK/DOCUMENT_GUIDANCE ; catalogue et preuves consultés en priorité ; récupération hybride et contexte traçable ; recherche externe ciblée et autorisée seulement si les preuves sont insuffisantes ; réponses validées avec CONFIRMÉ/INCERTAIN/CONTRADICTOIRE ; abstention, citations, comparaison homogène, sécurité des contenus et absence d'effet métier implicite | **VALIDÉ — section 19.6** |
 | Actualisation et revalidation périodique des opportunités | Surveillance ciblée des opportunités et de leurs sources ; priorités de fraîcheur adaptatives selon criticité, échéance et volatilité ; vérification autorisée des versions ; séparation changement cosmétique/métier ; absence d'accès ou fetch partiel sans expiration automatique ; pipeline partagé 19.1/19.2 ; réévaluation des recommandations et synchronisation 19.5 | **VALIDÉ — section 19.7** |
 | Résolution autonome des ambiguïtés et contradictions | Dossiers de résolution automatiques déclenchés par des champs critiques manquants/contradictoires ou un matching incertain ; recherche ciblée autorisée ; comparaison de preuves par autorité, fraîcheur, indépendance et portée ; réévaluation champ par champ ; maintien prudent en REVIEW_REQUIRED si non résolu ; aucune dépendance à un opérateur humain ni publication par expiration du délai | **VALIDÉ — section 19.8** |
+| Gestion transversale des erreurs et politiques de reprise | Catégories d'erreurs normalisées et codes stables ; distinction contrat/métier/temporaire/permanente/inattendue ; politique par opération et idempotence ; retries HTTP courts sans amplification avec Dramatiq ; 429 séparé et Retry-After respecté ; circuit breakers indépendants ; résultats partiels/absence de résultat/annulation/indisponibilité séparés ; dead-letter/quarantaine et diagnostics sécurisés | **VALIDÉ — section 19.9** |
 
 ## 15. Journal des décisions
 | Date | Décision / évolution | Conséquence |
@@ -2654,6 +2655,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de l'assistance conversationnelle et de la synthèse documentaire (décision 19.6). | L'assistance est un workflow indépendant qui consulte d'abord le catalogue, les documents et les preuves déjà accessibles. Il distingue QUESTION, SUMMARY, COMPARISON, ELIGIBILITY_CHECK et DOCUMENT_GUIDANCE ; combine les filtres structurés et Knowledge Retrieval/RAG ; vérifie la suffisance et la cohérence des preuves avant génération ; et n'engage une découverte externe que si une lacune pertinente le justifie et que les sources sont autorisées. Les réponses séparent les affirmations confirmées, incertaines et contradictoires, conservent citations et versions, et s'abstiennent lorsque les preuves sont insuffisantes. Le LLM formule et synthétise sans devenir autorité métier ; les contenus sont traités comme données non fiables. L'assistance ne modifie pas le catalogue, ne crée pas de veille implicitement et ne notifie pas l'utilisateur ; EventLink garde la propriété de la conversation et de sa présentation. |
 | 2026-12-14 | Validation de l'actualisation et de la revalidation périodique des opportunités (décision 19.7). | L'actualisation est un parcours ciblé distinct de la découverte générale. Les opportunités à vérifier sont sélectionnées selon une politique de fraîcheur fondée sur la catégorie, la criticité des champs, l'approche des échéances, la volatilité et les limites des sources. Les sources originales et versions connues sont vérifiées après contrôle de gouvernance. Les réponses 304 ou contenus inchangés ne créent pas de version métier ; les changements cosmétiques restent documentaires ; les changements significatifs sont ingérés et traités par le pipeline 19.1/19.2. Une source inaccessible, un résultat partiel ou une publication absente ne provoque jamais à lui seul une expiration ou annulation. Les preuves, recommandations affectées et livraisons EventLink sont actualisées de façon idempotente et traçable. |
 | 2026-12-14 | Validation de la résolution autonome des ambiguïtés et contradictions (décision 19.8). | REVIEW_REQUIRED déclenche un parcours automatique de recherche, comparaison et réévaluation des preuves, jamais une tâche humaine obligatoire. Les champs critiques et questions factuelles sont isolés ; les preuves disponibles sont réutilisées avant toute collecte complémentaire officielle ou indépendante autorisée. Les nouvelles observations suivent le pipeline normal et chaque champ est réévalué selon l'autorité, la fraîcheur, l'indépendance et la portée des preuves. Les preuves concordantes et suffisantes permettent de lever le blocage par une transition métier normale ; une information facultative manquante peut rester explicitement inconnue si les critères minimaux sont satisfaits ; une contradiction critique non résolue reste bloquée et non publiée comme vérifiée. Les rapprochements incertains restent séparés sans fusion automatique. Les relances et budgets sont bornés, les dossiers sont repris uniquement après un changement pertinent, et le propriétaire peut consulter/intervenir à titre facultatif sans devenir une dépendance opérationnelle. |
+| 2026-12-14 | Validation de la gestion transversale des erreurs et politiques de reprise (décision 19.9). | Les composants classent les erreurs en validation/contrat, métier, temporaire, permanente/configuration et inattendue/indéterminée. Les erreurs sont traduites en codes stables et comportements par opération ; seules les erreurs temporaires explicitement réessayables déclenchent des reprises bornées. Les retries HTTP courts ne se multiplient pas avec les retries Dramatiq ; budgets et tentatives sont partagés ou réconciliés. Les 429 et quotas suivent la limitation de débit et Retry-After, sans alimenter aveuglément le circuit breaker. Les effets distants incertains sont réconciliés avant rejeu. Les workflows distinguent succès complet, résultat partiel, absence de résultat exhaustive, annulation, indisponibilité et état inconnu ; les erreurs permanentes/poison sont mises en quarantaine ou dead-letter avec diagnostic et redrive contrôlé après correction. Les erreurs publiques utilisent Problem Details, les traces app.outcome respectent leur énumération et les logs masquent secrets et données personnelles. |
 | 2026-12-14 | Définition des contrôles d'architecture et de conformité du dépôt (décision 18.22). | Un contrôle interne AST/graphe d'imports, exécuté localement et dans pytest/CI, vérifie frontières, cycles, imports interdits, modèles ORM et secrets. Les contrôles rapides de qualité, tests, sécurité, build et Compose deviennent bloquants avant fusion ; les campagnes lentes restent séparées. |
 | 2026-12-14 | Validation de `icalendar` pour le parsing initial des calendriers — décision 17.85. | `icalendar` 7.3.3 est retenu pour parser les fichiers iCalendar `.ics`, avec référence de version publiée le 8 décembre 2026, compatibilité Python 3.14 déclarée et licence BSD-2-Clause à revérifier lors du verrouillage. HTTPX réalise le téléchargement ; le parseur n'accède pas lui-même au réseau. Périmètre initial centré sur `VEVENT` ; `VTODO`, `VJOURNAL` et `VALARM` ne deviennent pas des opportunités. Conserver UID, dates, fuseaux/VTIMEZONE, propriétés utiles et provenance. Distinguer DATE, DATE-TIME UTC, DATE-TIME avec TZID et date/heure flottante ; aucune attribution arbitraire de fuseau. Préserver RRULE, RDATE, EXDATE et RECURRENCE-ID ; ne pas développer sans borne les occurrences. Aucun moteur additionnel de récurrence n'est retenu : `recurring-ical-events` (LGPL-3.0-or-later) est seulement un candidat soumis à revue de licence et d'architecture. Contenus et URL non fiables, tailles/profondeur/temps limités, erreurs explicites, UID interprété dans le contexte de la source. Versions, conversions temporelles, récurrences, licences et tests Python 3.14 à l'étape 3. |
 | 2026-12-14 | Validation du parsing initial de JSON Feed — décision 17.84. | Utiliser le module standard `json` de Python pour décoder JSON Feed et les modèles Pydantic déjà retenus pour valider et normaliser le format, sans dépendance spécialisée. Cibler JSON Feed 1.1 et accepter 1.0 en compatibilité ; reconnaître `application/feed+json` et `application/json` seulement lorsque le document valide effectivement le schéma JSON Feed. Exiger `version`, `title`, `items` et un identifiant `id` non vide pour chaque élément ingéré. Extraire les titres, URL, contenus texte/HTML, auteurs, tags, dates, pièces jointes et métadonnées lorsqu'ils existent ; préserver sans interprétation arbitraire les extensions inconnues. Limiter taille, profondeur, nombre d'éléments et ressources ; rejeter JSON invalide, clés dupliquées et constantes non standard ; contenus non fiables, provenance et réingestion idempotente. Une entrée absente d'un instantané ultérieur ne prouve pas sa suppression. Versions, limites, modèles et tests Python 3.14 à l'étape 3. |
@@ -4283,7 +4285,7 @@ Aucun Redis ni service de limitation de débit supplémentaire n'est ajouté au 
 - Aucun basculement vers un autre fournisseur n’est automatique si son contrat, ses permissions, son coût ou sa compatibilité avec l’opération ne sont pas validés.
 - Les métriques distinguent les transitions CLOSED/OPEN/HALF-OPEN, les ouvertures, les sondes, les rétablissements, les réouvertures, les appels différés et les erreurs observées. Les journaux ne contiennent ni secrets ni données sensibles inutiles.
 - Les tests couvrent les transitions, les seuils, l’expiration, les sondes concurrentes, les redémarrages, les pannes partielles, les erreurs exclues et l’absence d’impact sur les autres fournisseurs.
-- Les seuils, fenêtres, durées de refroidissement, nombre de sondes, règles de classification des erreurs et politiques par fournisseur seront définis dans les scénarios de l’étape 4 puis valider à l’étape 5 à partir de mesures et d’essais.
+- Les règles de classification et d'exclusion des erreurs, le comportement des tâches différées et la coordination avec les retries sont formalisés en section 19.9. Les seuils, fenêtres d'observation, durées de refroidissement, nombre de sondes et valeurs propres à chaque fournisseur seront mesurés et verrouillés à l'étape 5.
 
 **Périmètre initial :** circuit indépendant par fournisseur, états CLOSED/OPEN/HALF-OPEN, état durable et coordination atomique dans PostgreSQL, sondes HALF-OPEN bornées, intégration avec les reprises HTTPX/Dramatiq et métriques des transitions. Aucun service supplémentaire n’est ajouté. Les valeurs et règles exactes seront définies et testées avant production.
 
@@ -5197,7 +5199,7 @@ Aucun Redis ni service de limitation de débit supplémentaire n'est ajouté au 
 - Les adaptateurs sont testés pour convertir les erreurs natives des fournisseurs et de l'infrastructure vers les catégories internes attendues, sans perte du statut utile ni fuite de détails sensibles.
 - Les tests d'intégration couvrent les erreurs 429/Retry-After, timeouts, deadlocks, perte de réponse après effet distant, redélivrance RabbitMQ, épuisement des tentatives, quarantaine et réconciliation.
 - Les tests API vérifient Problem Details, codes stables, request_id et correspondance entre statut HTTP et statut du corps ; les tests de tâches vérifient la distinction entre échec, partiel, annulé et indéterminé.
-- La hiérarchie exacte, le catalogue de codes, les correspondances de statuts HTTP, les transitions des tâches et les politiques par opération seront définis dans les scénarios de l’étape 4 puis valider à l’étape 5.
+- La hiérarchie et la politique transversale par opération sont formalisées en section 19.9. Le catalogue exhaustif des codes, leurs DTO exacts, les correspondances détaillées de chaque endpoint HTTP, les seuils numériques, délais, nombres de tentatives et paramètres de circuit breaker restent à verrouiller et tester à l'étape 5.
 
 **Périmètre initial :** catégories validation/contrat, métier, technique temporaire, technique permanente/configuration et inattendue/indéterminée ; exceptions internes indépendantes des adaptateurs ; codes stables ; reprises limitées aux erreurs temporaires réessayables ; circuit breaker alimenté uniquement par les défaillances pertinentes ; résultat incertain vérifié ou réconcilié ; Problem Details pour HTTP ; quarantaine si l'état métier reste ambigu ; journalisation sécurisée avec identifiants de corrélation. Aucun framework supplémentaire de retry n'est ajouté.
 
@@ -8911,6 +8913,192 @@ Cette décision formalise le parcours automatique et les règles qualitatives de
 Le propriétaire peut consulter ou corriger une configuration lorsqu'il le décide, mais aucun écran de modération, service humain, contrat d'assignation ou SLA de vérification humaine n'est ajouté au périmètre.
 
 Aucun code, file de modération réelle, interface opérateur, service externe ou table supplémentaire n'est créé par cette décision.
+
+### 19.9 Gestion transversale des erreurs et politiques de reprise
+
+**DÉCISION VALIDÉE LE 14 DÉCEMBRE 2026.** Tous les workflows 19.1 à 19.8 appliquent un contrat commun d'erreur, de résultat, de reprise et de traçabilité. La classification de la section 17.62 prévaut ; la présente décision la traduit en comportements opérationnels par type d'opération. Une erreur technique, une décision métier négative, une absence de résultat et une exécution partielle ne sont jamais confondues.
+
+#### Objectif et principes
+
+La politique doit permettre de poursuivre les branches indépendantes, préserver les résultats déjà valides, empêcher les effets en double et signaler exactement ce qui n'a pas été accompli.
+
+Les principes obligatoires sont :
+1. classer avant de décider d'un retry ;
+2. appliquer la politique correspondant à l'opération, pas seulement au code HTTP ;
+3. ne rejouer un effet qu'avec une garantie d'idempotence ou après vérification de son état ;
+4. éviter l'amplification des retries entre le client HTTP et le worker asynchrone ;
+5. isoler les fournisseurs et branches en panne ;
+6. conserver un résultat partiel lorsqu'il apporte une valeur réelle et documenter sa couverture ;
+7. ne jamais convertir une erreur, un timeout ou une absence de preuve en succès métier ;
+8. rendre les états et causes compréhensibles par EventLink sans exposer les détails internes ;
+9. tracer les erreurs et décisions de reprise sans inscrire les données sensibles ;
+10. faire de PostgreSQL la source de vérité pour l'état durable des tâches, des intentions et des effets métier.
+
+#### Catégories et décision initiale
+
+| Catégorie | Exemples | Traitement |
+|---|---|---|
+| Validation / contrat | Entrée mal formée, clé d'idempotence réutilisée avec un payload différent, version de schéma inconnue | Rejet explicite ; pas de retry automatique tant que l'entrée ou le contrat ne change pas |
+| Authentification / autorisation | Jeton invalide, source non autorisée, permission révoquée | Refus immédiat ; aucune tentative de contournement ni répétition automatique |
+| Métier attendue | Critère non satisfait, opportunité non admissible, transition interdite, doublon reconnu, matching incertain | Résultat métier explicite ; ne compte pas comme panne technique et ne déclenche pas le circuit breaker |
+| Technique temporaire | Timeout, connexion interrompue, service momentanément indisponible, deadlock, 5xx temporaire | Retry borné seulement si le contrat de l'opération l'autorise, avec budget, idempotence et délai |
+| Quota / limitation | 429, quota journalier ou budget d'appels atteint, capacité temporairement limitée | Respecter Retry-After et les limites ; différer ou réduire le travail ; ne pas confondre avec une erreur métier ni ouvrir automatiquement le circuit |
+| Technique permanente / configuration | Mauvais secret, endpoint/configuration invalide, fournisseur non autorisé, contrat durablement incompatible | Arrêt des retries automatiques ; diagnostic, alerte ou quarantaine selon le périmètre |
+| Inattendue / indéterminée | Défaut logiciel, exception inconnue, issue d'un effet externe impossible à établir | Conserver la trace, isoler l'opération et réconcilier si un effet externe est possible ; jamais déclarer un succès présumé |
+
+La classification porte sur la cause et sur la possibilité réelle de reprise. Un même statut HTTP peut conduire à des décisions différentes selon le contrat du fournisseur et l'effet déjà produit. Le statut HTTP n'est donc jamais, à lui seul, la politique complète.
+
+#### Codes stables et contrats de sortie
+
+Chaque erreur exposée ou persistée possède :
+- un code stable indépendant du texte du message ;
+- une catégorie et une sévérité ;
+- une opération/composant concerné ;
+- un indicateur retryable déterminé par le contrat, pas par le client ;
+- un identifiant request_id/correlation_id lorsqu'il est disponible ;
+- une indication de résultat partiel ou d'état distant inconnu lorsque pertinent ;
+- un détail public sûr et une cause technique interne protégée.
+
+Les codes utilisent des familles cohérentes par domaine (REQUEST/CONTRACT, AUTH, SOURCE, MODEL, PERSISTENCE, BROKER, EVENTLINK, TASK). Quelques exemples illustratifs : SOURCE_ACCESS_DENIED, SOURCE_TEMPORARILY_UNAVAILABLE, MODEL_OUTPUT_INVALID, PERSISTENCE_UNAVAILABLE, EVENTLINK_DELIVERY_UNKNOWN, EVENTLINK_VERSION_CONFLICT, TASK_BUDGET_EXHAUSTED. Le catalogue exhaustif et les chaînes exactes seront verrouillés avec les DTO et tests de contrat à l'étape 5 ; une fois exposé, un code ne change pas de sens.
+
+Les réponses synchrones de l'API suivent Problem Details RFC 9457 avec un code stable, request_id et les informations de reprise permises. Les réponses ne révèlent ni traceback, classe interne, chaîne de connexion, secret, payload complet ou détail personnel.
+
+Les tâches asynchrones conservent la même catégorie et le même code dans leur résultat durable ; elles ne réduisent pas une exception à un texte libre. Les détails techniques utiles restent dans les journaux protégés, reliés par correlation_id et trace_id.
+
+#### Politique commune de retry et prévention de l'amplification
+
+La reprise comporte deux niveaux complémentaires, sans multiplication incontrôlée :
+
+| Niveau | Usage | Règle |
+|---|---|---|
+| Retry HTTP court | Erreur réseau transitoire pendant un appel sans effet métier incertain ou protégé par idempotence | Nombre très limité de tentatives dans le délai et le budget de la requête ; respecter Retry-After ; ne pas retenir le worker longtemps |
+| Retry de tâche Dramatiq | Échec temporaire qui nécessite de reprendre une étape métier à partir de l'état durable | Reprendre depuis PostgreSQL, avec la même identité logique et les sous-étapes déjà confirmées non répétées |
+
+Règles :
+- le retry HTTP et le retry Dramatiq ne doivent pas chacun appliquer indépendamment leur maximum complet ; le budget global de tentatives et de durée est suivi par opération ;
+- les retries HTTP courts sont réservés à la connexion/transport et à des requêtes sûres ou idempotentes ;
+- une opération POST ou tout effet distant non idempotent n'est jamais renvoyé après timeout sans clé d'idempotence ou réconciliation de son état ;
+- une tentative redémarrée par Dramatiq vérifie les mutations déjà persistées, les confirmations distantes et les étapes terminées ;
+- les erreurs permanentes, métier, d'authentification, de contrat et d'autorisation ne sont pas répétées ;
+- les 429 et quotas sont différés selon Retry-After, fenêtre de limite et budget ; ils ne déclenchent pas une rotation de fournisseurs destinée à contourner la limite ;
+- les retries sont espacés avec backoff et jitter, bornés par une échéance de tâche et un nombre maximal d'essais qui seront calibrés ;
+- une annulation reçue arrête les nouvelles tentatives et branches annulables ;
+- à l'épuisement du budget, la tâche suit le résultat du workflow (partiel, échec, indisponibilité ou quarantaine) sans boucle de redémarrage.
+
+#### Circuit breaker et isolation
+
+Le circuit breaker de la section 17.39 demeure indépendant par fournisseur et conserve son état partagé dans PostgreSQL :
+- CLOSED accepte les appels dans les limites autorisées ;
+- OPEN diffère les appels ordinaires au fournisseur et préserve les travaux déjà produits ;
+- HALF-OPEN autorise uniquement les sondes atomiquement réservées et bornées.
+
+Seules les défaillances techniques temporaires pertinentes alimentent le circuit. Les erreurs de validation, refus métier, échecs d'authentification, permissions, erreurs de configuration et limites 429 ne l'ouvrent pas par elles-mêmes.
+
+L'ouverture d'un circuit fournisseur ne doit pas bloquer les sources, modèles ou services indépendants. Un repli vers un autre fournisseur reste interdit sauf allowlist et compatibilité explicites pour l'opération, les données, les permissions, la qualité, les coûts et les quotas. En l'absence de solution admissible, les tâches sont différées ou terminées avec un résultat partiel/indisponible.
+
+Les seuils, fenêtres d'observation, durées de refroidissement, sondes HALF-OPEN et limites numériques ne sont pas fixés ici : ils sont calibrés sur les essais de l'étape 5.
+
+#### Résultats de workflow et états à ne pas confondre
+
+Les résultats sémantiques du workflow, les tâches, les opportunités, les recommandations, les livraisons et les traces utilisent chacun leur dimension :
+
+| Situation réelle | Résultat workflow | Conséquence |
+|---|---|---|
+| Toutes les branches requises ont réussi | COMPLETED | La tâche peut se terminer avec succès si les critères métier le permettent |
+| Certaines branches ont réussi, d'autres ont échoué ou été limitées | PARTIAL | Restituer les éléments valides et décrire la couverture et les branches manquantes |
+| Recherche complète dans son périmètre autorisé, sans résultat pertinent | NO_RESULT | Résultat valide d'une recherche effectivement complète ; ne pas le confondre avec une collecte échouée |
+| Service ou source indispensable indisponible, aucun résultat fiable exploitable | UNAVAILABLE | Signaler que le résultat n'a pas pu être obtenu ; ce n'est pas une absence de résultat métier |
+| Règle métier refuse l'opération | REJECTED ou résultat métier correspondant | Aucune reprise technique automatique |
+| Demande annulée | CANCELLED | Arrêter le travail annulable, préserver les résultats déjà valides et empêcher les effets tardifs non autorisés |
+| Effet externe ou état impossible à établir | UNKNOWN / QUARANTINED selon le contrat | Vérification ou réconciliation nécessaire avant toute conclusion ou rejeu |
+
+Ces qualifications de résultat n'ajoutent pas de nouveaux états au cycle de vie durable des tâches déjà défini en section 18.9. Les transitions de tâche suivent les états de l'Orchestrator. Les statuts métier d'opportunité et de recommandation restent distincts. Les livraisons EventLink suivent REV-03. Les issues de trace app.outcome suivent exactement success, error, partial, cancelled, unknown (section 17.73) : NO_RESULT peut correspondre à un succès si la recherche a été complète ; UNAVAILABLE ou une issue indéterminée ne devient jamais un succès ordinaire.
+
+Un parcours est COMPLETED seulement si toutes les conditions exigées par le workflow sont satisfaites. Une réponse HTTP acceptée, un message acquitté ou une étape intermédiaire réussie ne suffit pas.
+
+#### Comportement par famille de workflow
+
+| Workflow | Défaillance partielle ou temporaire | Échec permanent ou issue inconnue |
+|---|---|---|
+| Découverte communautaire (19.1) | Continuer les sources indépendantes ; conserver couverture et résultats valides ; différer les sources temporairement indisponibles | Ne pas déclarer une découverte exhaustive ; source interdite exclue ; issue inconnue en quarantaine si un effet est ambigu |
+| Ingestion, analyse et matching (19.2) | Traiter les Source Items indépendants et préserver les erreurs élémentaires | Élément non pris en charge/rejeté avec motif ; matching incertain conservé séparément |
+| Recherche ponctuelle et recommandations (19.3) | Retour partiel/à vérifier selon le contrat ; critères inconnus restent UNKNOWN | Refus d'autorisation bloque le personnalisé ; pas de livraison obsolète |
+| Veille persistante (19.4) | Reporter les occurrences et coalescer les événements compatibles ; ne pas saturer le fan-out | Suspendre les veilles dont l'autorisation ou la version est incertaine |
+| Synchronisation EventLink (19.5) | Conserver l'outbox et réessayer après disponibilité, avec confirmation distincte | État distant ambigu réconcilié ou mis en quarantaine ; jamais renvoyer aveuglément |
+| Assistance conversationnelle (19.6) | Réponse partielle sourcée si les éléments restants suffisent ; sinon abstention explicite | Citation invalide rejetée ; aucune réponse factuelle inventée pour masquer la panne |
+| Actualisation (19.7) | Marquer les champs réellement vérifiés ; différer les sources en échec | Source inaccessible ne modifie pas le statut canonique |
+| Résolution autonome (19.8) | Préserver le dossier et reprendre après événement pertinent | Contradiction critique non résolue maintenue en REVIEW_REQUIRED sans publication |
+
+#### Annulation, arrêt et effets incertains
+
+- L'annulation est coopérative et appliquée aux frontières d'étapes ; elle empêche la création de nouvelles sous-tâches dès que la demande est prise en compte.
+- Une requête déjà transmise à une source ou un système distant ne peut pas toujours être arrêtée. Son issue est suivie et réconciliée si un effet est possible.
+- Les résultats déjà validés ne sont pas supprimés simplement parce qu'une branche parallèle échoue ou que le workflow est annulé.
+- Une livraison personnalisée en attente revalide l'autorisation et la version avant restitution.
+- L'état CANCELLED décrit l'arrêt du travail restant ; il ne signifie pas que tous les effets déjà envoyés ont été annulés.
+- Une compensation métier est une opération explicite et versionnée ; elle n'est jamais déduite d'une annulation technique.
+
+#### Dead-letter, quarantaine et redrive contrôlé
+
+Une dead-letter ou quarantaine isole les messages qui ne peuvent plus être traités par la voie automatique normale, par exemple :
+- schéma durablement inconnu ou incompatible ;
+- poison message qui échoue de façon reproductible ;
+- nombre de tentatives épuisé sans reprise admissible ;
+- identité, version ou effet distant contradictoire ;
+- résultat impossible à réconcilier.
+
+L'entrée isolée conserve l'identité du message, sa version, la catégorie/code d'erreur, les tentatives, les références de tâche/agrégat, le diagnostic protégé et le lien de corrélation. Le payload sensible complet n'est pas copié dans les journaux ou dans un outil de diagnostic non autorisé.
+
+Le redrive n'est permis qu'après correction ou changement de condition : nouvelle version de contrat, correction de données/configuration, rétablissement du service ou décision explicite de réconciliation. Il réutilise une identité logique contrôlée ou crée une nouvelle opération versionnée selon le contrat ; il ne supprime pas l'historique et ne déclenche pas une répétition infinie. Le fonctionnement ordinaire ne dépend d'aucune validation humaine obligatoire.
+
+#### Observabilité et alertes
+
+Chaque erreur/reprise doit être corrélée au minimum, lorsque disponible, par request_id, correlation_id, trace_id, tâche, opération, fournisseur, tentative et objet métier opaque.
+
+Les métriques et alertes couvrent :
+- taux et volumes d'erreurs par catégorie, code, fournisseur et type de workflow ;
+- tentatives, délai avant retry, épuisement des budgets et ancienneté des tâches différées ;
+- profondeur et âge des files, messages non acquittés, dead-letter et quarantaines ;
+- états CLOSED/OPEN/HALF-OPEN et sondes de circuit breaker ;
+- résultats complets, partiels, absences de résultat, indisponibilités, annulations et inconnus ;
+- erreurs et délais de livraison EventLink, confirmations manquantes et opérations à réconcilier.
+
+Les labels restent à faible cardinalité ; aucun e-mail, profil, URL privée, prompt, contenu documentaire complet, secret ou identifiant personnel n'est utilisé comme label métrique. Les logs contiennent les codes et références opaques, pas les payloads complets.
+
+#### Critères d'acceptation
+
+Le scénario est accepté lorsque les tests démontrent que :
+
+1. chaque erreur est classée avant toute décision de reprise ;
+2. une erreur métier attendue ne déclenche ni retry technique ni circuit breaker ;
+3. une erreur de validation, d'authentification ou d'autorisation n'est pas répétée automatiquement ;
+4. seules les erreurs temporaires autorisées déclenchent les retries ;
+5. la somme des retries HTTP et Dramatiq reste dans le budget global ;
+6. une opération distante à issue incertaine est réconciliée avant renvoi ;
+7. une clé d'idempotence réutilisée avec un contenu différent est rejetée ;
+8. 429 et Retry-After respectent la politique de débit sans ouverture automatique du circuit ;
+9. un circuit ouvert pour un fournisseur n'empêche pas les fournisseurs indépendants de fonctionner ;
+10. un fournisseur de repli non autorisé n'est jamais appelé ;
+11. l'épuisement du budget arrête les retries sans boucle ;
+12. les résultats partiels ne sont pas présentés comme complets ou exhaustifs ;
+13. NO_RESULT n'est produit que si le périmètre de recherche a réellement été parcouru ;
+14. une indisponibilité ne devient pas une absence de résultat ;
+15. CANCELLED arrête les étapes restantes sans effacer les effets métier déjà valides ;
+16. les messages poison ou non réconciliables sont isolés avec un motif et une identité stables ;
+17. le redrive intervient seulement après correction/condition nouvelle et demeure traçable ;
+18. les réponses HTTP suivent Problem Details RFC 9457 sans fuite interne ;
+19. les traces racines utilisent exclusivement les valeurs app.outcome définies en 17.73 ;
+20. les logs, métriques et traces n'exposent ni secrets ni données personnelles inutiles ;
+21. chaque workflow 19.1 à 19.8 applique les comportements partiels et d'erreur décrits ;
+22. les tâches, résultats, statuts métier, livraisons et issues de traces restent des dimensions distinctes.
+
+#### Limites et décisions reportées
+
+Cette décision verrouille les catégories, la politique qualitative et les comportements par workflow. Le catalogue exhaustif des codes, DTO exacts, mappings HTTP par endpoint, délais, tentatives maximales, fenêtres, backoff, budgets chiffrés, seuils de circuit breaker, refroidissement, nombre de sondes et seuils d'alerte seront finalisés à l'étape 5 sur la base des mesures, fournisseurs et contrats effectivement testés.
+
+Les éventuelles politiques spécifiques à un fournisseur ne peuvent qu'être plus restrictives que les règles communes ou justifiées par son contrat documenté. Aucun retry infini, fallback silencieux, état métier implicite ou service supplémentaire de retry n'est ajouté.
+
+Aucun code, worker, queue réelle, plugin, service de monitoring ou configuration d'infrastructure n'est créé par cette décision.
 
 ## Règle de maintenance du document
 
