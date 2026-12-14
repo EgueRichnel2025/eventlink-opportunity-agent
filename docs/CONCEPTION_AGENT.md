@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.17 définies ; scheduler, API et observabilité documentés ; configuration, tests, infrastructure et clôture architecturale à finaliser** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.18 définies ; configuration/bootstrap et organisation des tests documentés ; infrastructure, CI et contrôles de clôture à finaliser** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2504,6 +2504,8 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 
 | Organisation détaillée de observability/ | Instrumentation OpenTelemetry, logs JSON expurgés, métriques Prometheus à faible cardinalité, corrélation et health probes ; collecte/stockage configurés séparément sous infrastructure/observability/ | **DÉFINI — section 18.17** |
 
+| Configuration et composition du backend | configuration/ centralise Pydantic Settings et secrets montés ; bootstrap/ compose les ports/adaptateurs par rôle API, worker et Scheduler ; injection explicite, ressources gérées par lifespan, aucun singleton global ou secret versionné | **DÉFINI — section 18.18** |
+
 ## 15. Journal des décisions
 
 | Date | Décision / évolution | Conséquence |
@@ -2525,6 +2527,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Définition de l'organisation de scheduling/ (décision 18.15). | scheduling/ utilise APScheduler uniquement comme mécanisme de déclenchement ; le Scheduler est unique au départ et protégé par lease. PostgreSQL conserve occurrences et états ; chaque déclenchement est idempotent et remis à l'Orchestrator. Le rattrapage, les fuseaux et les politiques de chevauchement sont explicites. |
 | 2026-12-14 | Définition de l'organisation de api/ (décision 18.16). | api/ devient l'adaptateur HTTP FastAPI : routes minces, dépendances d'authentification et permissions, contrats Pydantic de transport, traitement des webhooks signés, réponses asynchrones et erreurs Problem Details. Les schémas HTTP restent distincts du domaine, de la persistance et des contrats applicatifs. |
 | 2026-12-14 | Définition de l'organisation de observability/ (décision 18.17). | L'instrumentation applicative est isolée dans observability/ avec logs JSON expurgés, métriques à faible cardinalité, traces OpenTelemetry, propagation et health probes. Les services de collecte et stockage restent dans infrastructure/observability/ ; audit métier et télémétrie technique demeurent distincts. |
+| 2026-12-14 | Définition de la configuration et de la composition des dépendances (décision 18.18). | Pydantic Settings centralise configuration et secrets injectés ; bootstrap/ compose les dépendances concrètes séparément pour API, workers et Scheduler. L'injection est explicite, les ressources sont créées/fermées par cycle de vie, les migrations restent séparées et aucun secret n'est versionné ou journalisé. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5861,7 +5864,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.17 définies le 2026-12-14 ; détails des adaptateurs, processus et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.18 définies le 2026-12-14 ; configuration, tests et vérifications transversales documentés progressivement.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -7040,6 +7043,56 @@ Tests de propagation HTTPX/RabbitMQ, liens entre traces producteur/worker, valeu
 
 #### Conséquences et limites
 OpenTelemetry, OTLP, OpenTelemetry Collector, Jaeger v2/Badger, Prometheus et logs JSON sont conservés selon les choix antérieurs. Les configurations de collecte, exporters, destinations, TTL, tailles de batch et seuils d'alerte résident dans infrastructure/observability/ et sont qualifiés avec les profils de déploiement.
+
+### 18.18 Configuration et composition des dépendances
+
+**Décision de conception :** configuration/ et bootstrap/ sont deux modules transversaux explicites. Le premier charge et valide la configuration ; le second construit le graphe de dépendances concret et démarre les rôles de processus. Aucune configuration métier ou construction de client ne doit être dispersée dans les modules.
+
+#### Arborescence approuvée
+<pre>
+configuration/
+├── settings.py
+├── sections/
+│   ├── database.py
+│   ├── messaging.py
+│   ├── scheduling.py
+│   ├── ai.py
+│   ├── connectors.py
+│   ├── eventlink.py
+│   └── observability.py
+└── secrets.py
+
+bootstrap/
+├── container.py
+├── api_process.py
+├── worker_process.py
+├── scheduler_process.py
+├── resource_lifecycle.py
+└── health_registration.py
+</pre>
+
+#### Configuration
+- Pydantic Settings charge les variables d'environnement et fichiers secrets montés ; les paramètres sont regroupés par domaine technique et préfixés clairement (APP_, DATABASE_, RABBITMQ_, AI_, EVENTLINK_, OBSERVABILITY_).
+- Une seule source de configuration validée est construite par processus et injectée aux composants concernés. Les modules ne lisent pas directement os.environ hors configuration/.
+- Les paramètres obligatoires, formats, URL, tailles, budgets et limites sont validés au démarrage ; une configuration invalide empêche le processus de devenir ready.
+- .env est réservé au développement local, ignoré par Git et absent des images. En Compose, les secrets sont montés en fichiers en lecture seule et lus depuis secrets_dir.
+- Aucun secret, token, mot de passe, clé HMAC ou URL privée n'est écrit dans les logs, fixtures versionnées, exemples de configuration ou artefacts CI.
+- Les paramètres non secrets disposent de valeurs par défaut sûres et explicites ; les limites non définies ne sont pas infinies.
+- Les différences entre rôles API, worker et Scheduler sont modélisées dans des sous-sections typées ; un processus ne charge pas ou n'expose pas inutilement les secrets d'un autre rôle.
+
+#### Composition et démarrage
+- container.py assemble les implémentations concrètes des ports avec les cas d'utilisation et workflows. C'est le seul endroit autorisé à connaître simultanément abstractions applicatives et adaptateurs concrets pour leur injection.
+- api_process.py, worker_process.py et scheduler_process.py construisent chacun leur graphe de dépendances et ressources selon leur rôle, sans dupliquer de logique métier.
+- resource_lifecycle.py impose initialisation, fermeture et drainage dans l'ordre inverse de la création : pools SQL, clients HTTP, broker, instrumentation et scheduler selon le processus.
+- L'injection se fait explicitement par constructeur/factory ; aucun service locator mutable global, singleton caché ou import à effet de bord.
+- Les ressources sont créées au démarrage, réutilisées dans leur processus et fermées proprement ; les sessions de base sont courtes et jamais partagées entre tâches concurrentes.
+- Les migrations Alembic ne sont pas lancées par le bootstrap API/worker/Scheduler ; elles relèvent d'une étape de déploiement séparée.
+
+#### Critères d'acceptation
+Tests de validation des paramètres manquants/invalides, séparation des secrets, chargement selon rôle, construction du graphe sans réseau, absence de cycles, arrêt gracieux et libération de ressources après échec d'initialisation.
+
+#### Conséquences et limites
+Cette décision complète l'arborescence 18.1 et la configuration uv de 18.2. Les secrets restent distincts de la configuration ordinaire ; aucun gestionnaire de secrets externe n'est ajouté au socle initial. Les noms et préfixes de variables seront documentés dans un exemple sans valeurs sensibles.
 
 ## Règle de maintenance du document
 
