@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 et 18.2 validées le 2026-12-14 ; frontières racine et emplacement de la configuration Python définis, détail des modules et fichiers à poursuivre** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1, 18.2 et 18.3 validées le 2026-12-14 ; séparation des stacks, emplacement Python et politique de dépendances définis ; détail des modules, fichiers et contrôles automatiques à poursuivre** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2479,6 +2479,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Stockage des affiches et médias | Références d’origine et métadonnées dans PostgreSQL ; temporaires locaux purgés automatiquement ; transfert durable vers le stockage d’EventLink via API sécurisée uniquement si utile et autorisé ; pas de stockage objet propre au socle initial | **VALIDÉ — section 17.23 ; contrat de transfert, limites et rétention à formaliser aux étapes 3 et 4** |
 | Séparation des stacks et arborescence racine | backend/ pour l'application Python, infrastructure/ pour les configurations d'exécution des services, docs/, scripts/ et .github/ pour leurs responsabilités dédiées ; frontières internes explicites entre API, application, domaine, connecteurs de sources, IA, intégrations, persistance, messagerie, planification et observabilité | **VALIDÉ — section 18.1** |
 | Emplacement de la configuration du projet Python | Un seul projet uv dans backend/ ; pyproject.toml, uv.lock, .python-version et .venv/ regroupés dans ce répertoire ; configuration Ruff, Pyright et pytest dans pyproject.toml ; commandes depuis la racine avec --project backend | **VALIDÉ — section 18.2 ; fichiers à créer et versions à verrouiller lors de la mise en place du backend à l'étape 3** |
+| Politique de dépendances entre modules | Domaine indépendant ; application dépend du domaine et définit ses ports ; API, messagerie et planification sont des adaptateurs entrants ; connecteurs, IA, intégrations et persistance implémentent les ports ; aucune dépendance des adaptateurs vers les détails des autres adaptateurs ; observabilité transversale injectée sans contaminer le domaine | **VALIDÉ — section 18.3** |
 
 ## 15. Journal des décisions
 
@@ -2486,6 +2487,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 |---|---|---|
 | 2026-12-14 | Validation de la séparation des stacks et de l'arborescence racine du dépôt (décision 18.1). | Le backend Python et l'infrastructure sont séparés au niveau racine ; les frontières internes sont nommées explicitement. Le dépôt reste initialement une seule application backend modulaire, sans microservices prématurés ni interface utilisateur propre. Le détail des sous-modules et fichiers reste à concevoir à l'étape 3. La politique de travail impose des commits petits, fréquents, cohérents et validés. |
 | 2026-12-14 | Validation de l'emplacement des fichiers de configuration Python (décision 18.2). | Le projet uv unique est installé dans backend/. Les fichiers pyproject.toml, uv.lock et .python-version y sont regroupés ; l'environnement virtuel local .venv/ y réside et reste ignoré par Git. Ruff, Pyright et pytest sont configurés dans le pyproject.toml du backend. Depuis la racine, les commandes uv ciblent explicitement backend/ avec --project backend. Aucun projet Python parallèle n'est créé à la racine. |
+| 2026-12-14 | Validation de la politique de dépendances entre modules (décision 18.3). | Le domaine ne dépend d'aucune technologie externe ; application définit les ports et orchestre les cas d'utilisation. API, messagerie et planification sont des adaptateurs entrants ; connecteurs, IA, intégrations et persistance implémentent les ports applicatifs. Les adaptateurs ne se couplent pas directement entre eux et aucun modèle ORM ni objet HTTP ne traverse les frontières. L'observabilité est transversale et injectée, sans dépendance du domaine. Les cycles d'import et violations seront contrôlés automatiquement avant la clôture de l'étape 3. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5822,7 +5824,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décision 18.1 validée par l'utilisateur le 2026-12-14.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.3 validées par l'utilisateur le 2026-12-14.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -5872,7 +5874,7 @@ eventlink-opportunity-agent/
 2. **connectors/ et integrations/ ont des sens distincts.** Les connecteurs récupèrent des données depuis les sources d'opportunités autorisées et alimentent le pipeline entrant. Les intégrations communiquent avec les systèmes externes auxquels l'application envoie des commandes ou des résultats, notamment EventLink et les fournisseurs techniques. Cette distinction évite un dossier générique mélangeant collecte et communication sortante.
 3. **ai/ ne collecte pas et ne possède pas les règles métier.** Ce module porte les capacités d'analyse, d'extraction, d'embeddings et de récupération/génération RAG. Les connecteurs fournissent les contenus ; les cas d'utilisation orchestrent leur traitement ; le domaine et les services de validation gardent la maîtrise des invariants et décisions métier.
 4. **domain/ reste indépendant des frameworks et fournisseurs.** Les entités et règles métier ne dépendent pas directement de FastAPI, SQLAlchemy, PostgreSQL, Dramatiq, RabbitMQ, LiteLLM ou d'un fournisseur IA.
-5. **application/ orchestre sans absorber les responsabilités spécialisées.** Il coordonne les cas d'utilisation et les workflows en s'appuyant sur le domaine, les connecteurs, l'IA, les intégrations et la persistance. Il ne devient pas un dossier fourre-tout.
+5. **application/ orchestre sans absorber les responsabilités spécialisées.** Il coordonne les cas d'utilisation et les workflows en s'appuyant sur le domaine et sur les ports définis dans application/ports/ ; les connecteurs, l'IA, les intégrations et la persistance fournissent les implémentations de ces ports sans être importés comme détails concrets par les cas d'utilisation. Il ne devient pas un dossier fourre-tout.
 6. **L'observabilité est séparée selon son rôle.** backend/src/opportunity_agent/observability/ contient l'instrumentation et les conventions utilisées par le code applicatif ; infrastructure/observability/ contient les configurations des collecteurs et services de supervision/traçage. La présence des deux dossiers ne constitue pas un doublon.
 7. **backend/ reste initialement une seule application Python modulaire.** Les répertoires internes sont des frontières de modules et de responsabilités, pas des microservices autonomes. Les processus API, workers et Scheduler pourront être exécutés séparément sans dupliquer le package ni créer plusieurs projets Python indépendants au démarrage.
 8. **Le dépôt ne contient pas l'interface utilisateur EventLink.** L'expérience utilisateur, les écrans et les notifications visibles restent sous la responsabilité du projet EventLink. Ce dépôt expose les contrats et services nécessaires à son intégration.
@@ -5919,6 +5921,84 @@ backend/
 - L'emplacement des fichiers est validé, mais les fichiers ne sont pas créés dans cette décision.
 - Les versions précises des outils, groupes de dépendances, extras, commandes complètes, options de build/package, configuration d'installation src-layout, exclusions Git et étapes CI seront définis et contrôlés au fil de l'étape 3.
 - Les fichiers de secrets locaux restent exclus de Git conformément à la décision 17.35 ; leurs noms et leur mode d'exemple seront précisés dans la décision dédiée à la configuration applicative.
+
+### 18.3 Politique de dépendances entre modules
+
+**Décision validée le 14 décembre 2026 :** les modules internes de `backend/src/opportunity_agent/` respectent une architecture orientée vers le domaine et des ports/adaptateurs. Les dépendances de code vont vers les abstractions stables et le domaine, jamais depuis le domaine vers les frameworks, fournisseurs ou détails d'infrastructure. Cette politique s'applique aux imports Python, aux appels directs, aux contrats échangés et aux tests d'architecture.
+
+#### Direction des dépendances
+
+<pre>
+       API       MESSAGING       SCHEDULING
+         \           |              /
+          \          |             /
+           +---------v------------+
+                 APPLICATION
+                      |
+                      v
+                    DOMAIN
+
+       APPLICATION définit les PORTS
+          ^          ^          ^          ^
+          |          |          |          |
+      CONNECTORS     AI     INTEGRATIONS  PERSISTENCE
+</pre>
+
+Le dessin représente les frontières de dépendance et non une séquence d'exécution obligatoire. Les modules `api/` et `scheduling/` sont des adaptateurs entrants qui déclenchent les cas d'utilisation. `messaging/` a deux rôles explicitement séparés : recevoir les tâches dans les workers comme adaptateur entrant, et implémenter le port `TaskDispatcher` pour publier les tâches demandées par l'application. Les modules `connectors/`, `ai/`, `integrations/` et `persistence/` sont des adaptateurs sortants qui réalisent les capacités demandées par l'application. Les contrats sont définis du côté de `application/`, dans `application/ports/` ; ce sous-répertoire est un emplacement logique à créer dans la structure détaillée, sans modifier les dix modules racine approuvés en 18.1.
+
+#### Règles obligatoires par module
+
+| Module | Dépendances autorisées | Dépendances interdites |
+|---|---|---|
+| `domain/` | Ses propres objets, types et règles ; bibliothèque standard lorsque nécessaire | Tout autre module applicatif ; FastAPI, SQLAlchemy, PostgreSQL, Dramatiq, RabbitMQ, LiteLLM, fournisseurs IA ou SDK externes |
+| `application/` | `domain/`, ses propres cas d'utilisation, DTO internes et contrats de `application/ports/` | Implémentations concrètes de `connectors/`, `ai/`, `integrations/`, `persistence/`, `messaging/` ; frameworks HTTP et détails de stockage |
+| `api/` | `application/`, contrats d'entrée/sortie HTTP propres à l'API et dépendances FastAPI | Accès direct à `persistence/`, `connectors/`, `ai/` ou aux tables SQL ; logique métier dupliquée |
+| `messaging/` | `application/`, contrats de messages et bibliothèques de transport nécessaires | Accès direct aux dépôts SQL ou contournement des cas d'utilisation pour exécuter la logique métier |
+| `scheduling/` | `application/`, contrats de planification et APScheduler | Appels directs aux connecteurs, à l'IA ou à la persistance pour réaliser un cas d'utilisation |
+| `connectors/` | Ports applicatifs concernés, types métier nécessaires et bibliothèques de transport/parsing autorisées | `api/`, accès direct à `persistence/`, couplage direct à un autre connecteur ou décision métier |
+| `ai/` | Ports applicatifs concernés, types métier nécessaires et SDK IA encapsulés | `api/`, `persistence/`, intégrations concrètes ou règles métier faisant autorité |
+| `integrations/` | Ports applicatifs concernés, contrats d'échange et SDK des systèmes externes | `api/`, `persistence/`, orchestration directe de cas d'utilisation ou couplage avec un autre adaptateur |
+| `persistence/` | Ports de dépôt définis par l'application, types métier nécessaires, SQLAlchemy et Psycopg | `api/`, `connectors/`, `ai/`, `integrations/` ou logique d'orchestration |
+| `observability/` | API/SDK d'instrumentation, conventions de télémétrie et interfaces techniques nécessaires | Décisions métier, dépendance depuis `domain/` ou import circulaire vers les modules instrumentés |
+
+#### Contrats des ports applicatifs
+
+Les ports expriment les capacités dont les cas d'utilisation ont besoin. Ils ne décrivent pas la technologie utilisée pour les fournir. Les noms ci-dessous sont des exemples de contrats conceptuels ; leurs signatures, regroupements et noms définitifs seront détaillés lors des décisions suivantes.
+
+- `OpportunityRepository` : enregistrer, retrouver et faire évoluer les opportunités canoniques.
+- `SourceConnector` : exécuter une collecte auprès d'une source autorisée et retourner des éléments normalisés avec leur provenance.
+- `OpportunityAnalyzer` : demander une analyse ou une extraction structurée à une capacité IA.
+- `EventLinkGateway` : transmettre à EventLink les données ou commandes prévues par le contrat d'intégration.
+- `TaskDispatcher` : demander l'exécution asynchrone d'un travail selon un contrat de tâche défini.
+- Des ports spécifiques supplémentaires pourront être créés lorsqu'un cas d'utilisation en démontre le besoin ; aucun port générique artificiel n'est ajouté par anticipation.
+
+Les implémentations concrètes résident dans leurs modules adaptateurs respectifs. L'application importe les abstractions ; la composition de l'application reliera les abstractions à leurs implémentations au démarrage. Le lieu exact et le mécanisme d'assemblage seront arrêtés dans une décision dédiée. Les ports ne doivent pas devenir un dépôt global de types sans propriétaire : chaque contrat appartient au cas d'utilisation ou au sous-domaine qui en a besoin.
+
+#### Interdictions transversales
+
+1. **Aucun cycle d'import Python.** Le graphe des dépendances entre modules doit être acyclique. Les imports différés ne servent pas à masquer un cycle architectural.
+2. **Aucun contournement de l'application.** Les adaptateurs entrants déclenchent les cas d'utilisation ; ils ne réalisent pas eux-mêmes les opérations métier ni ne pilotent directement les adaptateurs sortants.
+3. **Aucun accès SQL hors persistance.** Seul `persistence/` manipule les sessions SQLAlchemy, les modèles ORM et les détails PostgreSQL. Les modèles ORM ne sont jamais retournés par les ports.
+4. **Aucun objet de transport au cœur métier.** Les objets Request/Response FastAPI, objets Dramatiq/RabbitMQ et modèles de fournisseurs externes sont convertis aux frontières et ne traversent pas les contrats applicatifs.
+5. **Aucun couplage direct entre adaptateurs.** Un connecteur n'appelle pas un autre connecteur ; l'IA ne choisit pas elle-même un fournisseur concret ; une intégration ne contourne pas l'application pour appeler une autre intégration. La coordination appartient au cas d'utilisation et aux ports.
+6. **Aucune règle métier dupliquée dans les adaptateurs.** Les adaptateurs valident les contraintes propres au protocole ou au fournisseur ; les invariants métier restent dans `domain/` et les décisions de workflow dans `application/`.
+7. **Observabilité par composition et instrumentation.** La télémétrie peut instrumenter les frontières et appels techniques, mais `domain/` n'importe pas le SDK d'observabilité. Les besoins de journalisation ou de métriques métier passent par des abstractions explicitement définies si cela devient nécessaire.
+8. **Pas de dépendance inversée cachée.** Une dépendance circulaire ne devient pas acceptable parce qu'elle est déplacée dans un callback, un import dynamique ou un accès global. Les interactions doivent rester visibles dans les contrats et la composition.
+
+#### Contrôle et critères d'acceptation
+
+- Le graphe d'import des modules doit être vérifié automatiquement ; toute dépendance interdite ou tout cycle bloque la validation.
+- Des tests d'architecture doivent vérifier au minimum l'indépendance de `domain/`, l'absence d'import direct des adaptateurs par `application/`, l'absence de dépendances croisées entre adaptateurs et l'absence de modèles ORM dans les contrats.
+- Les revues de code doivent vérifier que chaque nouvel import respecte la direction des dépendances et que chaque port correspond à un besoin réel d'un cas d'utilisation.
+- Le mécanisme et l'outil de contrôle architectural, les chemins exacts, les exceptions strictement nécessaires et leur justification seront fixés avant la clôture de l'étape 3. Aucun outil supplémentaire n'est sélectionné par cette décision.
+- Les tests doivent démontrer qu'un remplacement d'adaptateur de stockage, de fournisseur IA ou de source ne nécessite pas de modification des règles métier ni des cas d'utilisation consommateurs du contrat.
+
+#### Conséquences et limites
+
+- Cette politique complète les frontières racine de 18.1 et ne change pas l'arborescence des modules approuvée.
+- `application/ports/` est un sous-répertoire logique de `application/`, pas un nouveau module racine.
+- Cette décision ne choisit pas encore le conteneur d'injection, le point de composition, les signatures des ports, les DTO détaillés ni l'outil de test d'architecture.
+- Aucun dossier, fichier de code ou dépendance n'est créé par cette décision ; l'étape 3 reste une phase de conception et l'implémentation demeure soumise à la règle de passage des étapes 1 à 4.
 
 ## Règle de maintenance du document
 
