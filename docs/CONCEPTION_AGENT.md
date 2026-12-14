@@ -2331,7 +2331,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; versions exactes, compatibilité, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5, après les scénarios de l’étape 4** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
-| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.9 validées le 2026-12-14 ; découverte, traitement canonique, recherche, veille, synchronisation, assistance, actualisation, résolution autonome et gestion transversale des erreurs documentés ; reprise après incident à formaliser** |
+| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.10 validées le 2026-12-14 ; workflows métier, actualisation, résolution autonome, gestion des erreurs et plan logique de reprise après incident documentés ; revue transversale de cohérence et clôture de l'étape à effectuer** |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
 ### Politique de commits Git
@@ -2508,6 +2508,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Actualisation et revalidation périodique des opportunités | Surveillance ciblée des opportunités et de leurs sources ; priorités de fraîcheur adaptatives selon criticité, échéance et volatilité ; vérification autorisée des versions ; séparation changement cosmétique/métier ; absence d'accès ou fetch partiel sans expiration automatique ; pipeline partagé 19.1/19.2 ; réévaluation des recommandations et synchronisation 19.5 | **VALIDÉ — section 19.7** |
 | Résolution autonome des ambiguïtés et contradictions | Dossiers de résolution automatiques déclenchés par des champs critiques manquants/contradictoires ou un matching incertain ; recherche ciblée autorisée ; comparaison de preuves par autorité, fraîcheur, indépendance et portée ; réévaluation champ par champ ; maintien prudent en REVIEW_REQUIRED si non résolu ; aucune dépendance à un opérateur humain ni publication par expiration du délai | **VALIDÉ — section 19.8** |
 | Gestion transversale des erreurs et politiques de reprise | Catégories d'erreurs normalisées et codes stables ; distinction contrat/métier/temporaire/permanente/inattendue ; politique par opération et idempotence ; retries HTTP courts sans amplification avec Dramatiq ; 429 séparé et Retry-After respecté ; circuit breakers indépendants ; résultats partiels/absence de résultat/annulation/indisponibilité séparés ; dead-letter/quarantaine et diagnostics sécurisés | **VALIDÉ — section 19.9** |
+| Reprise après incident et continuité des opérations | PostgreSQL reste la source de vérité ; sauvegardes chiffrées hors hôte et restauration isolée/intégrité vérifiée ; RabbitMQ reconstruit à partir des définitions sauvegardées puis réconcilié avec PostgreSQL ; reprise des tâches, outbox et confirmations EventLink sans effets doublons ; rattrapage planifié coalescé/priorisé ; bascule contrôlée et vérifications avant réouverture des écritures ; RPO/RTO et fréquences chiffrés mesurés à l'étape 5 | **VALIDÉ — section 19.10** |
 
 ## 15. Journal des décisions
 | Date | Décision / évolution | Conséquence |
@@ -2656,6 +2657,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de l'actualisation et de la revalidation périodique des opportunités (décision 19.7). | L'actualisation est un parcours ciblé distinct de la découverte générale. Les opportunités à vérifier sont sélectionnées selon une politique de fraîcheur fondée sur la catégorie, la criticité des champs, l'approche des échéances, la volatilité et les limites des sources. Les sources originales et versions connues sont vérifiées après contrôle de gouvernance. Les réponses 304 ou contenus inchangés ne créent pas de version métier ; les changements cosmétiques restent documentaires ; les changements significatifs sont ingérés et traités par le pipeline 19.1/19.2. Une source inaccessible, un résultat partiel ou une publication absente ne provoque jamais à lui seul une expiration ou annulation. Les preuves, recommandations affectées et livraisons EventLink sont actualisées de façon idempotente et traçable. |
 | 2026-12-14 | Validation de la résolution autonome des ambiguïtés et contradictions (décision 19.8). | REVIEW_REQUIRED déclenche un parcours automatique de recherche, comparaison et réévaluation des preuves, jamais une tâche humaine obligatoire. Les champs critiques et questions factuelles sont isolés ; les preuves disponibles sont réutilisées avant toute collecte complémentaire officielle ou indépendante autorisée. Les nouvelles observations suivent le pipeline normal et chaque champ est réévalué selon l'autorité, la fraîcheur, l'indépendance et la portée des preuves. Les preuves concordantes et suffisantes permettent de lever le blocage par une transition métier normale ; une information facultative manquante peut rester explicitement inconnue si les critères minimaux sont satisfaits ; une contradiction critique non résolue reste bloquée et non publiée comme vérifiée. Les rapprochements incertains restent séparés sans fusion automatique. Les relances et budgets sont bornés, les dossiers sont repris uniquement après un changement pertinent, et le propriétaire peut consulter/intervenir à titre facultatif sans devenir une dépendance opérationnelle. |
 | 2026-12-14 | Validation de la gestion transversale des erreurs et politiques de reprise (décision 19.9). | Les composants classent les erreurs en validation/contrat, métier, temporaire, permanente/configuration et inattendue/indéterminée. Les erreurs sont traduites en codes stables et comportements par opération ; seules les erreurs temporaires explicitement réessayables déclenchent des reprises bornées. Les retries HTTP courts ne se multiplient pas avec les retries Dramatiq ; budgets et tentatives sont partagés ou réconciliés. Les 429 et quotas suivent la limitation de débit et Retry-After, sans alimenter aveuglément le circuit breaker. Les effets distants incertains sont réconciliés avant rejeu. Les workflows distinguent succès complet, résultat partiel, absence de résultat exhaustive, annulation, indisponibilité et état inconnu ; les erreurs permanentes/poison sont mises en quarantaine ou dead-letter avec diagnostic et redrive contrôlé après correction. Les erreurs publiques utilisent Problem Details, les traces app.outcome respectent leur énumération et les logs masquent secrets et données personnelles. |
+| 2026-12-14 | Validation de la reprise après incident et de la continuité des opérations (décision 19.10). | PostgreSQL reste la source de vérité des tâches, transitions, outbox, événements et états métier ; RabbitMQ transporte les travaux et peut être reconstruit à partir de ses définitions sauvegardées, puis réalimenté uniquement après réconciliation avec PostgreSQL. La reprise après perte d'hôte suit une séquence contrôlée : containment et arrêt des producteurs planifiés, récupération des sauvegardes et clés, restauration isolée de PostgreSQL, vérification d'intégrité et compatibilité des migrations, reconstruction du broker, redémarrage des adaptateurs/workers, réconciliation des tâches et effets distants, puis réactivation graduelle du Scheduler et des écritures. Les messages redélivrés ne relancent pas les tâches terminées ; les résultats et livraisons incertains sont vérifiés selon 19.5. Les échéances manquées sont coalescées et priorisées, pas rejouées toutes aveuglément. Les objectifs RPO/RTO, cadence, rétention et paramètres restent à mesurer et tester à l'étape 5. |
 | 2026-12-14 | Définition des contrôles d'architecture et de conformité du dépôt (décision 18.22). | Un contrôle interne AST/graphe d'imports, exécuté localement et dans pytest/CI, vérifie frontières, cycles, imports interdits, modèles ORM et secrets. Les contrôles rapides de qualité, tests, sécurité, build et Compose deviennent bloquants avant fusion ; les campagnes lentes restent séparées. |
 | 2026-12-14 | Validation de `icalendar` pour le parsing initial des calendriers — décision 17.85. | `icalendar` 7.3.3 est retenu pour parser les fichiers iCalendar `.ics`, avec référence de version publiée le 8 décembre 2026, compatibilité Python 3.14 déclarée et licence BSD-2-Clause à revérifier lors du verrouillage. HTTPX réalise le téléchargement ; le parseur n'accède pas lui-même au réseau. Périmètre initial centré sur `VEVENT` ; `VTODO`, `VJOURNAL` et `VALARM` ne deviennent pas des opportunités. Conserver UID, dates, fuseaux/VTIMEZONE, propriétés utiles et provenance. Distinguer DATE, DATE-TIME UTC, DATE-TIME avec TZID et date/heure flottante ; aucune attribution arbitraire de fuseau. Préserver RRULE, RDATE, EXDATE et RECURRENCE-ID ; ne pas développer sans borne les occurrences. Aucun moteur additionnel de récurrence n'est retenu : `recurring-ical-events` (LGPL-3.0-or-later) est seulement un candidat soumis à revue de licence et d'architecture. Contenus et URL non fiables, tailles/profondeur/temps limités, erreurs explicites, UID interprété dans le contexte de la source. Versions, conversions temporelles, récurrences, licences et tests Python 3.14 à l'étape 3. |
 | 2026-12-14 | Validation du parsing initial de JSON Feed — décision 17.84. | Utiliser le module standard `json` de Python pour décoder JSON Feed et les modèles Pydantic déjà retenus pour valider et normaliser le format, sans dépendance spécialisée. Cibler JSON Feed 1.1 et accepter 1.0 en compatibilité ; reconnaître `application/feed+json` et `application/json` seulement lorsque le document valide effectivement le schéma JSON Feed. Exiger `version`, `title`, `items` et un identifiant `id` non vide pour chaque élément ingéré. Extraire les titres, URL, contenus texte/HTML, auteurs, tags, dates, pièces jointes et métadonnées lorsqu'ils existent ; préserver sans interprétation arbitraire les extensions inconnues. Limiter taille, profondeur, nombre d'éléments et ressources ; rejeter JSON invalide, clés dupliquées et constantes non standard ; contenus non fiables, provenance et réingestion idempotente. Une entrée absente d'un instantané ultérieur ne prouve pas sa suppression. Versions, limites, modèles et tests Python 3.14 à l'étape 3. |
@@ -4524,7 +4526,7 @@ Aucun Redis ni service de limitation de débit supplémentaire n'est ajouté au 
 - Les restaurations sont d’abord réalisées sur un environnement isolé afin de ne pas écraser les données de production et de pouvoir contrôler l’intégrité avant toute remise en service.
 - Les contrôles après restauration comprennent au minimum le démarrage du service PostgreSQL, la présence et la cohérence du schéma, les vérifications d’intégrité retenues, l’accès aux données essentielles et l’exécution de tests applicatifs ciblés.
 - La restauration des données est coordonnée avec les versions des migrations Alembic et des composants applicatifs. Une incompatibilité de version doit être détectée et traitée selon une procédure documentée avant la remise en service.
-- Les étapes de bascule, de limitation des écritures pendant la reprise, de vérification métier et de retour au fonctionnement normal seront précisées dans le plan de reprise à l’étape 4.
+La séquence logique de bascule, gel/limitation des écritures, restauration isolée, vérification métier, réconciliation des tâches et effets externes, réouverture graduelle et retour au fonctionnement normal est formalisée en section 19.10. Les procédures exécutables, paramètres et preuves de test restent à valider à l’étape 5.
 
 #### 3. Rétention, surveillance et objectifs de reprise
 
@@ -4571,14 +4573,14 @@ Aucun Redis ni service de limitation de débit supplémentaire n'est ajouté au 
 - La republication est idempotente : chaque tâche possède une identité stable, les transitions métier sont protégées contre les doubles exécutions et les opérations à effet externe vérifient leur état avant rejeu.
 - Les tâches terminées ne sont pas relancées simplement parce qu’un message réapparaît ; les tâches ambiguës sont vérifiées ou mises en quarantaine selon leur contrat, plutôt que répétées aveuglément.
 - Les messages transportent de préférence des identifiants et références durables vers les données PostgreSQL plutôt que des copies faisant autorité sur l’état métier.
-- Les messages non traitables, épuisés ou rejetés suivent une politique explicite de quarantaine ou de dead-letter, de diagnostic et de reprise manuelle contrôlée ; les détails et délais seront formalisés à l’étape 4.
+- Les messages non traitables, épuisés ou rejetés suivent la politique de dead-letter/quarantaine et de redrive contrôlé définie en section 19.9 ; après restauration ou perte du broker, la reconstruction et la réconciliation avec l'état durable PostgreSQL suivent la section 19.10. Le fonctionnement normal ne dépend d'aucune reprise humaine obligatoire.
 
 #### 4. Surveillance et tests de reprise
 
 - Les métriques surveillent au minimum l’état du broker, les connexions, la profondeur et l’ancienneté des files, les messages non acquittés, les taux de publication/consommation, les rejeux et les messages dead-letter lorsqu’ils sont activés. Des seuils d’alerte seront définis sur la base du trafic réel.
 - Des tests couvrent le redémarrage normal, la perte du conteneur, la restauration des définitions, l’indisponibilité temporaire du broker, les messages persistants, les confirmations, les acquittements, les doublons, les messages non traitables et la réconciliation des tâches avec PostgreSQL.
 - Un exercice de restauration vérifie la reconstruction du broker, la reconnexion des services et la reprise cohérente des tâches sans perte métier silencieuse ni double effet. La fréquence des exercices, les objectifs de reprise et les rapports attendus seront fixés à l’étape 5.
-- Les versions, commandes, destinations, chiffrement, rétention, type de files, paramètres de persistance, alertes et procédures détaillées seront définis et testés dans les scénarios de l’étape 4 puis valider à l’étape 5.
+- La stratégie de reconstruction et de réconciliation après incident est formalisée en section 19.10 ; les versions, commandes, destinations, chiffrement, rétention, type de files, paramètres de persistance, alertes et procédures exécutables restent à verrouiller et tester à l’étape 5.
 
 **Périmètre initial :** files durables et messages persistants selon le contrat, confirmations de publication et acquittements contrôlés, volumes Docker persistants, sauvegarde protégée des définitions/configuration RabbitMQ, procédure de reconstruction et réconciliation idempotente des tâches avec PostgreSQL après incident. Les données internes actives du broker ne seront pas copiées arbitrairement ; la méthode exacte de sauvegarde/restauration et ses tests seront définis selon la version et le mode de déploiement.
 
@@ -9099,6 +9101,146 @@ Cette décision verrouille les catégories, la politique qualitative et les comp
 Les éventuelles politiques spécifiques à un fournisseur ne peuvent qu'être plus restrictives que les règles communes ou justifiées par son contrat documenté. Aucun retry infini, fallback silencieux, état métier implicite ou service supplémentaire de retry n'est ajouté.
 
 Aucun code, worker, queue réelle, plugin, service de monitoring ou configuration d'infrastructure n'est créé par cette décision.
+
+### 19.10 Reprise après incident et continuité des opérations
+
+**DÉCISION VALIDÉE LE 14 DÉCEMBRE 2026.** Cette décision décrit la reprise logique d'Opportunity Agent après une interruption partielle ou une perte de l'hôte. PostgreSQL est la source de vérité des états métier et opérationnels ; RabbitMQ est un transport durable mais reconstructible. Les volumes persistants protègent contre certaines recréations de conteneurs, mais ne remplacent ni les sauvegardes externes ni les exercices de restauration prévus en 17.46 et 17.47.
+
+#### Objectifs et périmètre des incidents
+
+Le plan couvre :
+- l'arrêt ou redémarrage d'un processus API, Scheduler ou worker ;
+- l'indisponibilité temporaire de PostgreSQL ou RabbitMQ ;
+- la perte ou corruption du volume PostgreSQL ;
+- la perte du nœud/hôte ou de ses volumes Docker ;
+- la restauration de sauvegardes PostgreSQL et de définitions/configuration RabbitMQ ;
+- la perte ou rotation des secrets et clés nécessaires au déchiffrement et aux connexions ;
+- la divergence entre tâches, messages, outbox et effets déjà appliqués chez EventLink ;
+- le retard des échéances de veille, d'actualisation et des tâches planifiées pendant l'incident.
+
+La décision ne fixe pas de haute disponibilité multi-nœuds ni de réplication synchrone. Le socle initial reste une architecture contrôlée dont la restauration et la réconciliation sont testées. Les objectifs de perte de données et de délai de reprise ne sont pas supposés : RPO/RTO sont mesurés et approuvés à l'étape 5.
+
+#### Sources de vérité et règles de cohérence
+
+| Ressource | Source de vérité après incident | Règle de reprise |
+|---|---|---|
+| Opportunités canoniques, Source Items et versions | PostgreSQL et stockage documentaire versionné associé | Restaurer et vérifier avant de redémarrer les workflows qui mutent le catalogue |
+| Tâches, transitions, budgets, dépendances et leases | PostgreSQL | Réconcilier les états RUNNING/QUEUED et les leases expirées avant relance |
+| Outbox/inbox et intentions d'événements | PostgreSQL | Republier seulement les événements encore admissibles et non confirmés |
+| État EventLink externe | EventLink pour l'effet métier distant, avec journal local des identités/versions | Réconcilier les états inconnus avant tout renvoi |
+| Messages RabbitMQ | Broker comme transport, jamais source métier définitive | Les messages peuvent être redélivrés ou reconstruits depuis les tâches persistées |
+| Définitions RabbitMQ | Export versionné/protégé des définitions sans secrets | Reconstruire exchanges, queues, bindings, vhosts, policies et permissions avant reprise des producteurs/consommateurs |
+| Secrets, clés de chiffrement et identifiants | Mécanisme de secrets séparé | Restaurer ou faire tourner les secrets par procédure contrôlée ; aucune valeur en clair dans les sauvegardes versionnées |
+
+Un message RabbitMQ absent ne prouve pas qu'une tâche n'a jamais été créée. Un message présent ne prouve pas que la tâche est encore nécessaire. PostgreSQL permet de déterminer l'état métier, l'identité, les transitions et les effets attendus.
+
+#### Niveaux d'incident et comportement immédiat
+
+| Incident | Réponse immédiate |
+|---|---|
+| Processus API redémarré, PostgreSQL intact | Redémarrer l'API après health checks ; les tâches asynchrones continuent ou reprennent séparément |
+| Worker interrompu | Laisser expirer/réconcilier le lease ; reprendre depuis le dernier état durable sans répéter les étapes confirmées |
+| Scheduler arrêté | Ne pas supposer que les occurrences ont été exécutées ; reconstruire les échéances dues et les coalescer |
+| RabbitMQ indisponible, PostgreSQL intact | Persister les demandes/outbox ; suspendre les consommateurs et publications non possibles ; reprendre après health check et réconciliation |
+| PostgreSQL indisponible | Bloquer les mutations et transitions non persistables ; ne pas accepter une opération comme durable ; les résultats en mémoire ne sont pas réputés validés |
+| Hôte/volume perdu | Déclarer l'incident, isoler l'ancien environnement si son état est incertain et restaurer depuis les sauvegardes hors hôte |
+| Sauvegarde absente, corrompue ou clé indisponible | Ne pas lancer une restauration spéculative ; préserver les artefacts, identifier une génération exploitable et déclarer explicitement la limite de récupération |
+| EventLink indisponible | Les événements sortants demeurent en attente ; les collectes internes indépendantes peuvent continuer si leur état peut être persisté et si les budgets le permettent |
+
+Durant une restauration de PostgreSQL, les écritures applicatives sont désactivées ou limitées à un mode explicitement autorisé. Le système ne laisse pas des workers écrire dans une base en restauration ou dont l'intégrité n'a pas été vérifiée.
+
+#### Séquence de reprise après perte de l'hôte
+
+1. **Déclarer et contenir.** Identifier l'étendue de l'incident, empêcher les anciens processus de reprendre des écritures concurrentes et désactiver les déclenchements Scheduler. Conserver les identifiants d'incident et journaux disponibles.
+2. **Vérifier les ressources de récupération.** Identifier la dernière sauvegarde PostgreSQL exploitable, les générations disponibles, la méthode de restauration, les clés de déchiffrement, les secrets et les définitions RabbitMQ. Vérifier l'intégrité des archives avant usage.
+3. **Restaurer PostgreSQL en environnement isolé.** Restaurer la génération choisie sur un volume/base ne recevant pas le trafic normal. Si une restauration temporelle/PITR est configurée et testée, choisir le point cible selon l'incident et les journaux disponibles.
+4. **Valider les données et le schéma.** Vérifier le démarrage PostgreSQL, l'intégrité de base, les migrations Alembic, les versions de schéma attendues, les tables critiques, les identifiants, les contraintes et les relations outbox/inbox. Les migrations ne sont pas exécutées aveuglément sur une restauration potentiellement plus récente ou incompatible.
+5. **Vérifier les composants et secrets.** Restaurer les secrets par le canal séparé, vérifier les permissions, les certificats, les clés, les identifiants de service et les configurations. Une clé manquante ne peut pas être remplacée par une valeur arbitraire.
+6. **Reconstruire RabbitMQ.** Déployer la version compatible, restaurer ses définitions, vhosts, échanges, files, bindings, policies, utilisateurs et permissions, puis vérifier les connexions et confirmations de publication. Les fichiers de données internes ne sont restaurés que par une méthode explicitement compatible avec la version et testée.
+7. **Démarrer en mode contrôlé.** Démarrer d'abord les composants nécessaires aux health checks et à la lecture/réconciliation, sans réactiver immédiatement toutes les collectes ou tous les producteurs planifiés.
+8. **Réconcilier les tâches.** Comparer les tâches PostgreSQL aux leases, messages disponibles et états des workflows. Les tâches terminées ne sont jamais recréées ; les tâches en cours au moment de la panne sont vérifiées ; les tâches en attente sont remises en file uniquement si leur contrat et leur échéance le permettent.
+9. **Réconcilier les effets externes.** Examiner l'outbox, les livraisons PENDING/DELIVERED non CONFIRMED, les callbacks et les opérations distantes ambiguës. Utiliser les identifiants idempotents et le protocole 19.5 pour connaître l'état EventLink avant tout renvoi.
+10. **Rattraper les déclenchements manqués.** Reconstruire les occurrences Scheduler dues, coalescer celles qui portent sur une même veille/opportunité/source et appliquer la fraîcheur, la criticité, les budgets et la priorité. Ne pas exécuter toutes les occurrences manquées une par une si leur résultat est devenu redondant ou trop ancien.
+11. **Réactiver progressivement.** Réouvrir les écritures, consommateurs, connecteurs et Scheduler par étapes après validation des health checks, de la cohérence et des files. Surveiller erreurs, latences, âge des tâches, outbox et confirmations pendant la période de stabilisation.
+12. **Clôturer l'incident.** Documenter le point de restauration, les pertes éventuelles, le RPO/RTO mesuré, les écarts, tâches non récupérables, quarantaines et actions correctives. Une reprise partielle reste déclarée partielle.
+
+#### Reprise des tâches et messages
+
+- Chaque tâche a une identité stable, un état durable et un lease ou mécanisme équivalent permettant d'identifier un worker qui ne renouvelle plus sa réservation.
+- Une tâche RUNNING dont le lease est expiré n'est pas automatiquement déclarée échouée ; l'Orchestrator examine son dernier checkpoint et ses éventuels effets.
+- Les étapes terminées et confirmées sont réutilisées. Les étapes dont l'effet est incertain sont réconciliées. Les étapes non commencées sont replanifiées selon les budgets et échéances.
+- Les messages redélivrés par RabbitMQ peuvent être consommés à nouveau, mais la transition persistée et la clé d'idempotence empêchent de répéter un effet métier confirmé.
+- Une tâche déjà COMPLETED/SUCCEEDED selon le contrat n'est pas relancée simplement parce que le broker a conservé ou redélivré un message ancien.
+- La reconstruction d'une file à partir de PostgreSQL génère des messages de transport pour les tâches réellement admissibles ; elle ne copie pas aveuglément tous les anciens messages.
+- Les messages impossibles à rattacher à une tâche ou à une version compatible sont isolés, pas interprétés comme un nouveau travail.
+
+#### Outbox, EventLink et cohérence externe
+
+La reprise d'EventLink suit les règles 19.5 :
+- un événement outbox non envoyé demeure admissible si sa version et sa finalité sont encore actuelles ;
+- un événement DELIVERED sans confirmation métier ne devient pas automatiquement PENDING : l'agent consulte ou attend son état distant ;
+- un événement CONFIRMED n'est pas réémis comme une nouvelle opération ;
+- un conflit de versions est réconcilié avant de transmettre une correction ;
+- une recommandation personnalisée revalide le profil/veille, la version de critères et l'autorisation avant livraison ;
+- une révocation reçue pendant l'incident interdit la reprise de la livraison personnalisée concernée ;
+- une nouvelle opération corrective reçoit une identité versionnée et conserve la filiation.
+
+Les collectes et mises à jour communautaires peuvent continuer séparément pendant une indisponibilité EventLink seulement si PostgreSQL est sain, les politiques autorisent la persistance et les budgets de backlog sont respectés. Leur synchronisation reste en attente.
+
+#### Rattrapage du Scheduler et des veilles
+
+Après interruption, le Scheduler reconstruit les échéances à partir de l'état durable. Il ne rejoue pas mécaniquement chaque tick manqué.
+
+- Les occurrences équivalentes d'une même veille ou actualisation peuvent être coalescées.
+- Les échéances critiques et les changements récents sont priorisés.
+- Les échéances devenues obsolètes sont marquées comme dépassées ou ignorées selon la politique de la famille ; elles ne déclenchent pas une collecte sans valeur.
+- Les déclencheurs de 19.4 et les rafraîchissements de 19.7 réutilisent leurs clés d'idempotence et versions.
+- Les budgets globaux et par source restent actifs pendant le rattrapage ; la reprise n'autorise pas un pic de trafic incontrôlé.
+- Les autorisations et gouvernances de source sont revérifiées avant chaque nouvelle collecte.
+
+#### Objectifs de reprise, sauvegardes et preuves
+
+Les décisions 17.46 et 17.47 imposent sauvegardes cohérentes, chiffrées, hors hôte, plusieurs générations et tests de restauration isolée. Cette décision fixe la séquence de reprise logique, mais ne choisit pas :
+- la méthode finale PostgreSQL (sauvegarde logique, physique, WAL/PITR ou combinaison) ;
+- la cadence, la rétention, le stockage, les clés et la rotation ;
+- le type et la méthode de sauvegarde des données RabbitMQ ;
+- les valeurs numériques RPO et RTO ;
+- la fréquence minimale des exercices de restauration.
+
+Ces éléments sont fixés à l'étape 5 selon les coûts, la version, les volumes et les résultats des exercices. Une sauvegarde n'est considérée exploitable qu'après un test de restauration avec récupération des clés et vérification d'intégrité.
+
+Chaque exercice de reprise produit un rapport avec date, scénario, sauvegarde choisie, point temporel, durée réelle, pertes observées, vérifications réussies/échouées, tâches réconciliées, opérations quarantinées et actions correctives. Les durées mesurées servent à établir des objectifs RPO/RTO réalistes ; aucune valeur n'est annoncée avant mesure.
+
+#### Critères d'acceptation
+
+Le plan est accepté lorsque les essais démontrent que :
+
+1. PostgreSQL est traité comme source de vérité des états métier et tâches ;
+2. RabbitMQ peut être reconstruit à partir de définitions sauvegardées et ne devient pas une source de vérité métier ;
+3. les sauvegardes PostgreSQL sont restaurables en environnement isolé avec les clés nécessaires ;
+4. un schéma ou jeu de migrations incompatible empêche la réouverture des écritures ;
+5. une interruption de worker permet la reprise depuis l'état durable et le dernier point sûr ;
+6. une tâche terminée n'est pas relancée à cause d'un message redélivré ;
+7. une tâche au lease expiré est inspectée avant reprise ;
+8. les événements outbox non confirmés sont réconciliés avant renvoi ;
+9. les effets externes incertains sont contrôlés avec les identités idempotentes d'EventLink ;
+10. les révocations et nouvelles versions EventLink sont respectées pendant la reprise ;
+11. les occurrences planifiées manquées sont coalescées et priorisées sans rattrapage aveugle ;
+12. les budgets et quotas restent actifs pendant le rattrapage ;
+13. les secrets et clés sont récupérés par un canal séparé et jamais inclus en clair dans les sauvegardes versionnées ;
+14. l'API, workers, Scheduler et producteurs ne sont réactivés qu'après les contrôles adaptés ;
+15. une base indisponible ou non vérifiée ne reçoit pas de mutations métier ;
+16. l'absence de sauvegarde valide entraîne un état d'incident explicite et aucune fausse déclaration de restauration complète ;
+17. la reprise partielle est déclarée PARTIAL et les fonctions non disponibles restent suspendues ;
+18. un rapport d'exercice mesure le point restauré, la durée et les écarts RPO/RTO ;
+19. les quarantaines, messages sans tâche et résultats distants ambigus sont conservés sans rejeu aveugle ;
+20. aucune perte de broker ne provoque à elle seule la perte logique d'une tâche encore persistée dans PostgreSQL.
+
+#### Limites et décisions reportées
+
+Les valeurs RPO/RTO, fréquences de sauvegarde, rétention, destinations, chiffrement, procédures de rotation, commandes exactes, types de files, délais de lease, critères d'alerte et fréquences d'exercices sont finalisés et testés à l'étape 5. Les choix dépendront des capacités réelles de stockage et des versions PostgreSQL/RabbitMQ épinglées.
+
+La décision n'ajoute ni cluster HA, ni réplication synchrone, ni orchestrateur de déploiement, ni service supplémentaire de sauvegarde. Elle n'active aucune procédure de restauration réelle et ne crée pas de code ou configuration.
 
 ## Règle de maintenance du document
 
