@@ -1,6 +1,6 @@
-"""Auditable assertions and source-backed evidence for opportunities."""
+"""Auditable extraction assertions and source-backed evidence."""
 
-from .entities import Evidence, OpportunityAssertion
+from .entities import Evidence, ExtractedAssertion, FieldAssertionAssessment
 from .value_objects import AssertionStatus, EvidenceLocator, EvidenceLocatorKind
 
 __all__ = [
@@ -8,5 +8,6 @@ __all__ = [
     "Evidence",
     "EvidenceLocator",
     "EvidenceLocatorKind",
-    "OpportunityAssertion",
+    "ExtractedAssertion",
+    "FieldAssertionAssessment",
 ]

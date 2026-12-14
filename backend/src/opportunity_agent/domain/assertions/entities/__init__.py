@@ -1,6 +1,6 @@
 """Assertion entities and source evidence records."""
 
 from .evidence import Evidence
-from .opportunity_assertion import OpportunityAssertion
+from .extracted_assertion import ExtractedAssertion, FieldAssertionAssessment
 
-__all__ = ["Evidence", "OpportunityAssertion"]
+__all__ = ["Evidence", "ExtractedAssertion", "FieldAssertionAssessment"]
