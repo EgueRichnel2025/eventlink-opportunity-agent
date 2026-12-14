@@ -2331,7 +2331,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; versions exactes, compatibilité, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5, après les scénarios de l’étape 4** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
-| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.12 validées le 2026-12-14 ; workflows, actualisation, preuves, échéances, reprise et invariants transactionnels/concurrence documentés ; contrats de sécurité/API et transfert média restent à formaliser avant l'audit final** |
+| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.13 validées le 2026-12-14 ; workflows, actualisation, preuves, échéances, reprise, transactions et contrats interservices sécurisés documentés ; transfert média et audit final restent à formaliser** |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
 ### Politique de commits Git
@@ -2511,6 +2511,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Reprise après incident et continuité des opérations | PostgreSQL reste la source de vérité ; sauvegardes chiffrées hors hôte et restauration isolée/intégrité vérifiée ; RabbitMQ reconstruit à partir des définitions sauvegardées puis réconcilié avec PostgreSQL ; reprise des tâches, outbox et confirmations EventLink sans effets doublons ; rattrapage planifié coalescé/priorisé ; bascule contrôlée et vérifications avant réouverture des écritures ; RPO/RTO et fréquences chiffrés mesurés à l'étape 5 | **VALIDÉ — section 19.10** |
 | Sémantique des dates, échéances et fuseaux horaires | Distinction DATE/date seule et instant TIMESTAMPTZ ; provenance de l'expression temporelle ; fuseau IANA seulement lorsqu'il est explicitement justifié ; précision et inclusivité de l'échéance conservées ; heure ou fuseau manquant jamais inventé ; transitions d'expiration fondées sur une règle officielle et testable | **VALIDÉ — section 19.11** |
 | Frontières transactionnelles, concurrence et idempotence persistante | READ COMMITTED par défaut ; mutations métier et outbox atomiques ; inbox/idempotency records uniques ; transitions conditionnelles et contrôle de version ; réservations/leases atomiques ; résultats personnalisés persistés uniquement si leurs versions sont toujours actuelles ; quotas/budgets réservés sans dépassement ; verrous ciblés et transactions courtes ; aucune E/S réseau ou IA dans une transaction | **VALIDÉ — section 19.12** |
+| Contrats interservices, authentification et versionnement API/événements | API REST /api/v1 et schémas d'événements versionnés indépendamment ; évolutions additives compatibles et nouvelle majeure pour ruptures ; jetons Bearer opaques par service/environnement et autorisation par opération ; webhooks HMAC-SHA256 sur octets canoniques avec horodatage, event_id, anti-rejeu et rotation de clés ; limites d'entrée/débit par service et route ; Problem Details et contrats OpenAPI ; aucun endpoint EventLink supposé | **VALIDÉ — section 19.13** |
 
 ## 15. Journal des décisions
 | Date | Décision / évolution | Conséquence |
@@ -2662,6 +2663,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de la reprise après incident et de la continuité des opérations (décision 19.10). | PostgreSQL reste la source de vérité des tâches, transitions, outbox, événements et états métier ; RabbitMQ transporte les travaux et peut être reconstruit à partir de ses définitions sauvegardées, puis réalimenté uniquement après réconciliation avec PostgreSQL. La reprise après perte d'hôte suit une séquence contrôlée : containment et arrêt des producteurs planifiés, récupération des sauvegardes et clés, restauration isolée de PostgreSQL, vérification d'intégrité et compatibilité des migrations, reconstruction du broker, redémarrage des adaptateurs/workers, réconciliation des tâches et effets distants, puis réactivation graduelle du Scheduler et des écritures. Les messages redélivrés ne relancent pas les tâches terminées ; les résultats et livraisons incertains sont vérifiés selon 19.5. Les échéances manquées sont coalescées et priorisées, pas rejouées toutes aveuglément. Les objectifs RPO/RTO, cadence, rétention et paramètres restent à mesurer et tester à l'étape 5. |
 | 2026-12-14 | Validation de la sémantique des dates, échéances et fuseaux horaires (décision 19.11). | Les dates calendaires sans heure restent des DATE ; les instants précis sont stockés en UTC/TIMESTAMPTZ avec provenance du fuseau IANA lorsque celui-ci est établi. Les dates limites conservent leur texte d'origine, leur précision et la règle d'inclusivité/heure de clôture seulement si la source ou un contrat officiel la fournit. Aucun fuseau, heure de clôture, décalage ou instant UTC n'est inventé à partir de la langue, du domaine, de la géographie supposée ou du serveur. Les dates seules sont comparées dans leur contexte calendaire ; leur conversion en instant et toute expiration automatique attendent une règle officielle suffisamment claire. Les heures locales ambiguës ou inexistantes lors des changements d'heure restent à vérifier. Les échéances, alertes, actualisations et occurrences Scheduler utilisent les mêmes règles et conservent leur version tzdata lors de la reproduction. |
 | 2026-12-14 | Validation des frontières transactionnelles, de la concurrence et de l'idempotence persistante (décision 19.12). | Les transactions PostgreSQL restent courtes et suivent READ COMMITTED par défaut. La création/récupération d'une commande idempotente, la réservation d'une occurrence, les transitions d'une tâche, les leases, les quotas/budgets et la consommation des événements entrants sont protégés par des opérations atomiques, contraintes uniques et mises à jour conditionnelles. Une mutation canonique et son outbox sont persistées dans une même transaction ; les événements de recommandation et leurs intentions de livraison le sont également. Les workers calculent à partir de versions explicites et ne valident un résultat que si les versions de critères, opportunité et règles utilisées sont encore admissibles. Les courses concurrentes sont résolues par contrôle de version, réservation ou verrou ciblé ; les effets externes restent hors transaction et sont réconciliés en cas d'issue incertaine. Aucun appel réseau, LLM ou attente broker n'est exécuté dans une transaction ouverte. SERIALIZABLE n'est pas activé globalement ; son usage éventuel nécessite une justification et des tests propres à l'invariant. |
+| 2026-12-14 | Validation des contrats interservices, de l'authentification et du versionnement API/événements (décision 19.13). | L'API REST expose une version majeure explicite /api/v1 distincte de la version de schéma de chaque événement/webhook. Les changements additifs et non ambigus restent compatibles ; une rupture s'effectue sous une nouvelle version avec coexistence et dépréciation contrôlées. Les appels REST utilisent des jetons Bearer opaques par service et environnement, avec autorisation au niveau de chaque opération, rotation et révocation. Les webhooks s'appuient sur HMAC-SHA256 calculé sur une représentation canonique convenue incluant timestamp, event_id et octets exacts du corps ; la comparaison est en temps constant, l'horodatage est vérifié et event_id est dédupliqué de façon durable. La rotation permet une courte coexistence de clés identifiées. Les limites de débit et de taille sont coordonnées par service/route ; 429 expose Retry-After. OpenAPI, schémas d'événements, Problem Details et tests de compatibilité sont requis. Les noms d'endpoints et formats précis restent à convenir avec EventLink, sans supposer une API distante non confirmée. |
 | 2026-12-14 | Définition des contrôles d'architecture et de conformité du dépôt (décision 18.22). | Un contrôle interne AST/graphe d'imports, exécuté localement et dans pytest/CI, vérifie frontières, cycles, imports interdits, modèles ORM et secrets. Les contrôles rapides de qualité, tests, sécurité, build et Compose deviennent bloquants avant fusion ; les campagnes lentes restent séparées. |
 | 2026-12-14 | Validation de `icalendar` pour le parsing initial des calendriers — décision 17.85. | `icalendar` 7.3.3 est retenu pour parser les fichiers iCalendar `.ics`, avec référence de version publiée le 8 décembre 2026, compatibilité Python 3.14 déclarée et licence BSD-2-Clause à revérifier lors du verrouillage. HTTPX réalise le téléchargement ; le parseur n'accède pas lui-même au réseau. Périmètre initial centré sur `VEVENT` ; `VTODO`, `VJOURNAL` et `VALARM` ne deviennent pas des opportunités. Conserver UID, dates, fuseaux/VTIMEZONE, propriétés utiles et provenance. Distinguer DATE, DATE-TIME UTC, DATE-TIME avec TZID et date/heure flottante ; aucune attribution arbitraire de fuseau. Préserver RRULE, RDATE, EXDATE et RECURRENCE-ID ; ne pas développer sans borne les occurrences. Aucun moteur additionnel de récurrence n'est retenu : `recurring-ical-events` (LGPL-3.0-or-later) est seulement un candidat soumis à revue de licence et d'architecture. Contenus et URL non fiables, tailles/profondeur/temps limités, erreurs explicites, UID interprété dans le contexte de la source. Versions, conversions temporelles, récurrences, licences et tests Python 3.14 à l'étape 3. |
 | 2026-12-14 | Validation du parsing initial de JSON Feed — décision 17.84. | Utiliser le module standard `json` de Python pour décoder JSON Feed et les modèles Pydantic déjà retenus pour valider et normaliser le format, sans dépendance spécialisée. Cibler JSON Feed 1.1 et accepter 1.0 en compatibilité ; reconnaître `application/feed+json` et `application/json` seulement lorsque le document valide effectivement le schéma JSON Feed. Exiger `version`, `title`, `items` et un identifiant `id` non vide pour chaque élément ingéré. Extraire les titres, URL, contenus texte/HTML, auteurs, tags, dates, pièces jointes et métadonnées lorsqu'ils existent ; préserver sans interprétation arbitraire les extensions inconnues. Limiter taille, profondeur, nombre d'éléments et ressources ; rejeter JSON invalide, clés dupliquées et constantes non standard ; contenus non fiables, provenance et réingestion idempotente. Une entrée absente d'un instantané ultérieur ne prouve pas sa suppression. Versions, limites, modèles et tests Python 3.14 à l'étape 3. |
@@ -3906,7 +3908,7 @@ Aucun Redis ni service de limitation de débit supplémentaire n'est ajouté au 
 #### 2. Webhooks — signature HMAC-SHA256
 
 - L'émetteur calcule une signature HMAC-SHA256 à partir d'une représentation canonique convenue qui inclut au minimum l'horodatage, l'identifiant unique de l'événement et les octets exacts du corps transmis.
-- Le récepteur recalcule la signature sur les données reçues et compare les valeurs avec une comparaison en temps constant. Les noms d'en-têtes, l'encodage, le format de signature et la représentation canonique exacte seront définis dans le contrat d'événement de l'étape 4.
+- Le récepteur recalcule la signature sur les données reçues et compare les valeurs avec une comparaison en temps constant. La représentation canonique, l'encodage et les en-têtes sont définis fonctionnellement en section 19.13 ; leur chaîne d'octets exacte, noms d'en-têtes et valeurs de configuration seront arrêtés avec EventLink et testés à l'étape 5.
 - Le récepteur vérifie également que l'horodatage appartient à une fenêtre de fraîcheur acceptée et que l'identifiant d'événement n'a pas déjà été traité. L'identifiant et l'état de traitement sont conservés de manière durable afin de bloquer les rejeux et d'assurer l'idempotence.
 - Les clés HMAC sont secrètes, distinctes par environnement et renouvelables. Une transition de clé peut accepter temporairement une clé précédente identifiée explicitement, puis la retirer à la fin de la période de rotation.
 
@@ -3917,7 +3919,7 @@ Aucun Redis ni service de limitation de débit supplémentaire n'est ajouté au 
 - OAuth2 n'est pas retenu pour le socle initial : pour les deux services contrôlés, des identifiants techniques dédiés et à portée limitée répondent au besoin sans ajouter un serveur d'autorisation. Ce choix sera réévalué si l'écosystème accueille plusieurs clients tiers, une fédération d'identités ou des besoins de délégation plus complexes.
 - Les tests couvriront les jetons absents, invalides, expirés ou révoqués ; les signatures valides et altérées ; les horodatages trop anciens ou futurs ; les identifiants d'événement rejoués ; la rotation de clés ; les permissions insuffisantes ; et l'absence de fuite de secrets dans les journaux.
 
-**Périmètre initial :** jetons de service opaques en Bearer pour l'API REST et signatures HMAC-SHA256 pour les webhooks, sur HTTPS/TLS. Les durées de vie, formats d'en-têtes, règles précises de canonicalisation, fenêtre de fraîcheur, stockage des empreintes/identifiants, rotation et révocation seront détaillés à l'étape 4.
+**Périmètre initial :** jetons de service opaques en Bearer pour l'API REST et signatures HMAC-SHA256 pour les webhooks, sur HTTPS/TLS. Les exigences de portée, anti-rejeu, rotation et révocation sont formalisées en section 19.13 ; les durées, noms d'en-têtes, fenêtre numérique de fraîcheur, stockage exact des empreintes/identifiants et commandes de rotation sont verrouillés avec EventLink et testés à l'étape 5.
 
 ### 17.28 Observabilité et monitoring — logs JSON, Prometheus et historique PostgreSQL
 
@@ -4505,7 +4507,7 @@ Aucun Redis ni service de limitation de débit supplémentaire n'est ajouté au 
 
 - Les tests couvrent les limites par service et endpoint, les requêtes concurrentes entre instances, les réponses 429/Retry-After, les entrées invalides, les tailles limites et dépassées, les types de contenu, les permissions, les URL visant des ressources internes et les tentatives de contournement via des en-têtes non fiables.
 - Les métriques distinguent les refus d’authentification/permission, les rejets de validation, les dépassements de taille, les limites de débit et les réponses 429 ; les journaux ne contiennent pas de corps sensibles ni de jetons.
-- Les valeurs exactes, quotas par route, taille maximale des requêtes, délais, règles proxy, paramètres Pydantic et critères d’alerte ou de blocage seront précisés dans les contrats et l’arborescence dans les scénarios de l’étape 4 puis valider à l’étape 5.
+- Les responsabilités, portées et mécanismes de limitation par service/route sont formalisés en section 19.13. Les valeurs exactes, quotas par route, tailles, délais, configuration proxy, paramètres Pydantic et seuils d'alerte/blocage sont mesurés et verrouillés à l'étape 5.
 - Ces contrôles applicatifs réduisent les abus et les erreurs d’entrée, mais ne remplacent pas la sécurisation de l’hôte, du réseau de déploiement, des sauvegardes ou une protection anti-DDoS fournie par l’infrastructure.
 
 **Périmètre initial :** limitation de débit entrante par service et endpoint, coordonnée entre instances via PostgreSQL ; validation Pydantic stricte et limites de taille/complexité ; authentification et autorisation service-à-service ; HTTPS hors développement local ; restrictions réseau et protection contre l’accès aux ressources internes via des entrées non fiables. Aucun WAF ou service dédié n’est ajouté au départ. Les valeurs et contrats détaillés seront établis et testés dans les scénarios de l’étape 4 puis valider à l’étape 5.
@@ -4699,9 +4701,9 @@ La séquence logique de bascule, gel/limitation des écritures, restauration iso
 - Les tests de contrats couvrent les requêtes/réponses, erreurs, champs requis/facultatifs, valeurs nulles, extensions additives, compatibilité, versions inconnues et comportements incompatibles.
 - Les tests de webhooks couvrent la version d’enveloppe et de schéma, la signature, l’anti-rejeu, l’idempotence, les doublons, les événements anciens et les consommateurs en coexistence.
 - La CI vérifie les changements de contrat et signale les ruptures incompatibles ; toute évolution majeure nécessite une mise à jour explicite des contrats, de la documentation et des tests d’intégration avec EventLink.
-- Le préfixe de version initial, les conventions exactes de nommage, les schémas d’événements, la période de coexistence, la stratégie de dépréciation et les règles de compatibilité détaillées seront formalisés dans les scénarios de l’étape 4 puis valider à l’étape 5.
+- Les règles fonctionnelles de version majeure REST, de version de schéma événementielle indépendante, de compatibilité additive, de rupture et de coexistence sont formalisées en section 19.13. Les schémas exacts, noms de champs, périodes chiffrées de coexistence/dépréciation et tests de compatibilité sont verrouillés avec EventLink à l'étape 5.
 
-**Périmètre initial :** API REST versionnée par majeure dans le chemin (`/api/v1`) ; schémas de webhooks/événements dotés de leur propre version explicite ; changements compatibles uniquement additifs et non ambigus ; changements incompatibles sous nouvelle version ; documentation OpenAPI et tests de contrats ; période de coexistence et dépréciation avant retrait d’une version. Les conventions exactes et contrats seront détaillés dans les scénarios de l’étape 4 puis valider à l’étape 5.
+**Périmètre initial :** API REST versionnée par majeure dans le chemin (`/api/v1`) ; schémas de webhooks/événements dotés de leur propre version explicite ; changements compatibles uniquement additifs et non ambigus ; changements incompatibles sous nouvelle version ; documentation OpenAPI et tests de contrats ; période de coexistence et dépréciation avant retrait d’une version. Les règles de compatibilité et de versionnement sont formalisées en section 19.13 ; les contrats précis et périodes de transition restent soumis à accord EventLink et aux tests de l'étape 5.
 
 
 ### 17.51 Format standardisé des erreurs API — Problem Details (RFC 9457)
@@ -9461,6 +9463,134 @@ Cette décision fixe les frontières et invariants transactionnels. Les schémas
 Aucune isolation SERIALIZABLE globale, transaction distribuée, verrou longue durée, service de coordination séparé ou garantie d'atomicité entre deux systèmes indépendants n'est introduit.
 
 Aucune migration, table réelle, index, contrainte ou code applicatif n'est créé par cette décision.
+
+### 19.13 Contrats interservices, authentification et versionnement API/événements
+
+**DÉCISION VALIDÉE LE 14 DÉCEMBRE 2026.** Les échanges entre EventLink et Opportunity Agent sont des échanges service-à-service sur HTTPS/TLS, gouvernés par des contrats versionnés et des autorisations distinctes par opération. Cette décision formalise l'application de 17.27, 17.45, 17.50 et 17.51. Elle ne crée pas d'endpoint distant non confirmé et ne conçoit pas l'interface utilisateur EventLink.
+
+#### Types d'échanges et responsabilités
+
+| Échange | Sens | Mécanisme | Sémantique |
+|---|---|---|---|
+| Commande ou requête de service | EventLink → Opportunity Agent | API REST HTTPS | Authentifier le service, autoriser l'opération, valider la version et accepter/refuser une commande |
+| Réponse synchrone | Opportunity Agent → EventLink | Réponse REST HTTPS | Confirmer le résultat synchrone ou l'acceptation durable d'une tâche, sans prétendre que le travail asynchrone est achevé |
+| Événement ou résultat sortant | Opportunity Agent → EventLink | Webhook HTTPS signé et/ou contrat de livraison défini en 19.5 | Transmettre un changement métier immuable, versionné et idempotent |
+| Confirmation ou événement entrant | EventLink → Opportunity Agent | API/webhook selon contrat explicite | Authentifier, dédupliquer durablement, enregistrer la confirmation et déclencher la suite du workflow |
+| Réconciliation | Chaque service interroge l'autre selon son rôle | HTTPS limité | Résoudre un état distant incertain ; ne remplace pas la livraison normale |
+
+EventLink possède l'identité utilisateur, l'interface, les profils, les conversations, les préférences, les veilles et les notifications. Opportunity Agent expose uniquement des capacités techniques autorisées, sans devenir un fournisseur d'identité ni un frontend alternatif.
+
+#### Versionnement de l'API REST et des messages
+
+- La première version majeure des routes REST est /api/v1. Les versions mineures/correctives compatibles ne changent pas le préfixe.
+- La version de l'API REST et la version du schéma d'un webhook/événement sont indépendantes ; chaque événement porte sa propre version explicite.
+- Une évolution additive est compatible seulement si elle ne change pas le sens, le type, les unités, la nullabilité, les champs requis ou les garanties idempotentes existantes.
+- Un consommateur peut ignorer un champ facultatif inconnu uniquement lorsque le contrat de cette version le déclare sûr ; une valeur ou un type requis non compris est rejeté ou mis en quarantaine, jamais interprété silencieusement.
+- Une suppression, un changement de type/sémantique, une nouvelle obligation incompatible ou une modification des garanties d'opération exige une nouvelle version majeure ou de schéma.
+- Les versions supportées et leur coexistence sont explicites ; un producteur ne retire pas une version consommée sans vérifier la migration et l'accord des systèmes concernés.
+- Les événements déjà émis conservent leur version, contenu et sens. Une nouvelle définition de schéma ne réécrit pas l'historique.
+- OpenAPI documente les contrats REST ; les enveloppes et payloads d'événements sont documentés dans un référentiel versionné et testable distinct.
+
+Aucun endpoint EventLink n'est inventé. Les routes exactes, méthodes, payloads, réponses et capacités effectivement disponibles sont confirmés par le contrat de l'autre système avant implémentation.
+
+#### Authentification des appels REST
+
+- Les appels REST utilisent un jeton Bearer opaque de service, propre à l'environnement et à l'identité technique appelante.
+- Le serveur associe le jeton à une identité de service, un environnement et des autorisations minimales ; l'authentification ne suffit jamais à autoriser toutes les opérations.
+- Les autorisations sont appliquées par famille d'opérations : commande de recherche, gestion de veille, assistance, synchronisation, confirmation et réconciliation ont des portées distinctes.
+- Les jetons ne sont placés ni dans les URL, ni dans les payloads métier, ni dans les logs ou traces ; HTTPS/TLS est obligatoire hors environnement local isolé.
+- Les environnements dev/test/prod disposent de secrets distincts. Les secrets sont conservés côté serveur et injectés via la configuration sécurisée.
+- La rotation crée un nouveau secret, vérifie les appels avec celui-ci, permet une courte coexistence contrôlée si nécessaire, puis révoque l'ancien. Un jeton révoqué n'est pas traité comme une erreur temporaire à réessayer.
+- Aucun secret réel, jeton ou clé HMAC n'est stocké dans Git, les images ou les documents de contrats.
+
+Les portées précises et le cycle de vie des jetons sont contractuels ; aucune authentification de fin d'utilisateur n'est ajoutée à Opportunity Agent.
+
+#### Signature et protection contre le rejeu des webhooks
+
+L'émetteur et le récepteur conviennent d'une représentation canonique stable pour HMAC-SHA256. Elle inclut au minimum :
+- la version de signature ;
+- un horodatage explicite ;
+- un identifiant d'événement unique et stable ;
+- les octets exacts du corps HTTP transmis.
+
+L'éventuelle inclusion de la méthode, de la cible HTTP ou d'un digest explicite est décidée dans le contrat partagé ; aucune re-sérialisation JSON ne peut remplacer les octets effectivement signés.
+
+Le récepteur :
+1. vérifie l'identifiant de clé et retrouve une clé active autorisée pour l'environnement ;
+2. reconstruit la représentation canonique à partir des octets reçus ;
+3. calcule HMAC-SHA256 et compare la signature en temps constant ;
+4. vérifie que l'horodatage se situe dans la fenêtre de fraîcheur contractuelle ;
+5. vérifie l'unicité durable de event_id dans son périmètre ;
+6. persiste l'événement et son résultat d'authentification/déduplication avant d'acquitter ou de déclarer la commande prise en compte.
+
+Un même event_id reçu de nouveau avec un contenu identique retrouve le résultat antérieur ; un identifiant réutilisé avec un contenu différent est rejeté et diagnostiqué. Les protections contre le rejeu restent actives après redémarrage.
+
+Les clés HMAC sont distinctes par environnement. Une rotation peut accepter temporairement une ancienne et une nouvelle clé identifiées, mais la période de chevauchement est bornée ; l'ancienne clé est ensuite révoquée. Les noms d'en-têtes, l'encodage, le format textuel de signature, la fenêtre numérique et les identifiants de clé sont convenus avec EventLink et testés à l'étape 5.
+
+#### Limitation de débit et validation des entrées
+
+- Les limites d'entrée sont coordonnées par service appelant et endpoint/route, avec état partagé dans PostgreSQL afin que plusieurs instances appliquent une même politique.
+- La limitation couvre au minimum le débit, les rafales, la concurrence et les tailles/coûts d'entrée qui peuvent saturer un traitement.
+- Les demandes sont validées par schéma strict, taille maximale, profondeur/complexité, types de contenu et nombre d'éléments avant d'être mises en file.
+- Les commandes longues sont acceptées durablement puis exécutées de façon asynchrone ; une requête HTTP ne retient pas le serveur jusqu'à la fin d'une collecte, d'un RAG ou d'une veille.
+- Lorsqu'une limite est atteinte, l'API retourne un refus explicite 429 et Retry-After lorsque possible. Le client respecte cette indication ; une limite ne doit pas provoquer un retry accéléré ou un contournement par un autre fournisseur.
+- Les limites de l'API entrante, les quotas des sources et les quotas des fournisseurs sont des budgets distincts coordonnés par l'Orchestrator.
+- Les données utilisateur et URL sont non fiables ; l'agent applique les validations et protections SSRF/outbound déjà prévues et n'autorise pas une URL de requête à contourner la gouvernance des sources.
+
+Les seuils, tailles, fenêtres, délais, politiques de rafale et quotas par route sont calibrés à l'étape 5 à partir des contrats et essais de charge. Aucun WAF ou service de limitation supplémentaire n'est ajouté au socle initial.
+
+#### Erreurs, réponses et corrélation
+
+- Les erreurs HTTP suivent Problem Details RFC 9457 et la classification commune de 19.9.
+- Une réponse d'acceptation asynchrone distingue la commande acceptée, son identifiant de tâche et le résultat non encore disponible.
+- request_id, correlation_id, event_id et idempotency_key ont des finalités distinctes et ne sont pas substitués l'un à l'autre.
+- Les codes d'erreur sont stables et lisibles par machine ; les messages publics ne divulguent pas les classes internes, secrets, payloads ou détails d'infrastructure.
+- Un accusé HTTP confirme seulement le niveau d'acceptation annoncé par le contrat ; la confirmation métier de synchronisation reste gérée selon 19.5.
+- Les contrats d'erreur documentent validation, autorisation, version incompatible, idempotency conflict, limitation, résultat partiel et état distant inconnu.
+
+#### Compatibilité et évolution des contrats
+
+- Les contrats sont versionnés, relus et testés indépendamment des modèles internes et des structures SQLAlchemy.
+- Les DTO REST ne sont pas dérivés automatiquement des entités de domaine.
+- Les changements sont classés compatibles ou incompatibles avant fusion ; un changement de sens ou une valeur requise ajoutée n'est pas présenté comme une évolution additive.
+- Les versions de producteurs et consommateurs peuvent coexister selon une matrice explicite ; les tests couvrent la version courante, la version précédente supportée et les valeurs inconnues.
+- La dépréciation inclut annonce, migration, vérification des consommateurs et retrait après période convenue avec EventLink.
+- Les paramètres et événements de contrat sont aussi suivis dans le journal de version ; l'historique d'une livraison n'est jamais modifié rétroactivement.
+
+#### Critères d'acceptation
+
+Le scénario est accepté lorsque les tests démontrent que :
+
+1. les appels REST exigent un jeton de service valide sur HTTPS/TLS ;
+2. l'identité du service et les permissions d'opération sont vérifiées séparément ;
+3. un jeton révoqué ou hors portée est rejeté sans retry automatique ;
+4. les secrets diffèrent entre environnements et ne sont jamais journalisés ;
+5. la rotation permet une coexistence bornée puis la révocation de l'ancienne clé ;
+6. une signature HMAC valide est acceptée et un corps modifié est rejeté ;
+7. les octets exacts du corps sont utilisés pour vérifier la signature ;
+8. les comparaisons de signature sont en temps constant ;
+9. un timestamp expiré ou futur hors fenêtre est rejeté ;
+10. un event_id déjà traité retrouve un résultat idempotent ;
+11. un event_id réutilisé avec un corps différent est rejeté ;
+12. une redélivrance après redémarrage ne contourne pas l'anti-rejeu durable ;
+13. les API REST et schémas d'événements portent des versions indépendantes ;
+14. une modification additive conserve la compatibilité réelle des consommateurs ;
+15. une modification incompatible exige une nouvelle version et une période de coexistence ;
+16. une version inconnue ou un champ requis incompatible n'est pas interprété silencieusement ;
+17. les endpoints et payloads EventLink non confirmés ne sont pas supposés ;
+18. la limitation par service/route fonctionne entre instances et renvoie 429/Retry-After ;
+19. les entrées dépassant taille/complexité sont rejetées avant mise en file ;
+20. Problem Details, codes stables et identifiants de corrélation respectent 19.9 ;
+21. une commande longue renvoie son acceptation/tâche sans attendre l'exécution complète ;
+22. les contrats sont documentés dans OpenAPI/schémas versionnés et couverts par des tests de compatibilité.
+
+#### Limites et décisions reportées
+
+Cette décision fixe les responsabilités, mécanismes et règles de compatibilité. Les noms finaux d'endpoints, méthodes, en-têtes, payloads, DTO, scopes, noms de clés, canonicalisation exacte, fenêtre temporelle de signature, paramètres de jeton, tailles, quotas, limites, durées de coexistence et mappings OpenAPI sont arrêtés avec EventLink et testés à l'étape 5.
+
+Aucun serveur OAuth2, fournisseur d'identité, service WAF, API non confirmée ou composant de gestion de secrets supplémentaire n'est ajouté par cette décision.
+
+Aucun endpoint, jeton, secret, webhook, migration ou fichier de code n'est créé.
 
 ## Règle de maintenance du document
 
