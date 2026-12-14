@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from math import isfinite
 
 from opportunity_agent.domain.matching.entities.match_basis import MatchBasis
@@ -70,6 +71,9 @@ class OpportunityMatchDecision:
                 raise InvalidValueObject(
                     "Similarity score must be a finite number from zero to one."
                 )
+            score_exponent = Decimal(str(self.similarity_score)).normalize().as_tuple().exponent
+            if not isinstance(score_exponent, int) or score_exponent < -18:
+                raise InvalidValueObject("Similarity score supports at most 18 decimal places.")
             object.__setattr__(self, "similarity_score", float(self.similarity_score))
 
         MatchDecisionPolicy.validate(self.outcome, self.basis)

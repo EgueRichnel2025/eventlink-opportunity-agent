@@ -176,7 +176,7 @@ def test_decision_rejects_invalid_pairs_actor_timestamp_and_scores() -> None:
             cannot_link_constraints=(),
         )
 
-    for score in (-0.01, 1.01, nan, True):
+    for score in (-0.01, 1.01, nan, True, 1e-19):
         with pytest.raises(InvalidValueObject):
             OpportunityMatchDecision.create(
                 opportunity_a_id=new_entity_id(),
