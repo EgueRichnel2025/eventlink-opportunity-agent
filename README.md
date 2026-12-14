@@ -112,7 +112,7 @@ Les versions exactes, la compatibilité réelle, les paramètres et les performa
 | 2 | Choix technologiques — 84 décisions | **Terminée** |
 | 3 | Arborescence et responsabilités — 23 décisions | **Terminée** |
 | 4 | Scénarios et workflows — 15 décisions, 275 critères d'acceptation | **Terminée** |
-| 5 | Implémentation, tests et validation d'exécution | **EN COURS — domaine et premiers cas d'usage applicatifs validés** |
+| 5 | Implémentation, tests et validation d'exécution | **EN COURS — domaine, cas d'usage et persistance du matching codés ; PostgreSQL réel en attente** |
 
 ### Démarrage de l'environnement de développement
 
@@ -137,13 +137,14 @@ Le premier script installe le runtime Python 3.14.11 géré par uv et synchronis
 - MatchCandidate : candidats de comparaison versionnés par version de SourceItem et d'opportunité, avec méthode de récupération et score éventuel. Un candidat sert à organiser les comparaisons, sans établir une identité.
 - Contraintes `CANNOT_LINK` : séparation durable d'une paire seulement après une décision `DISTINCT_OPPORTUNITY` étayée ; les contraintes sont versionnées, symétriques, peuvent être levées après une réévaluation décisive et bloquent les décisions `SAME_OPPORTUNITY` tant qu'elles sont actives. La liste des contraintes doit être fournie explicitement à chaque création de décision.
 - Couche application initiale : contrats de commandes/résultats, ports de repositories et d'unité de travail, cas d'usage asynchrones pour enregistrer une décision et pour libérer une contrainte après revue humaine. La décision et la révision de contrainte sont écrites dans une même frontière transactionnelle.
+- Persistance PostgreSQL du matching : modèles SQLAlchemy pour les candidats, les décisions append-only, les agrégats de contraintes et leurs révisions immuables ; repositories asynchrones ; MatchingUnitOfWork avec commit/rollback ; moteur Psycopg 3 et session factory ; migration Alembic initiale.
 - Garde-fous architecturaux : tests AST interdisant à l'application de dépendre des frameworks et adaptateurs externes.
-- Contrôles exécutés le 14 décembre 2026 : 152 tests réussis, couverture 96,07 %, Ruff et Pyright strict sans erreur.
+- Contrôles exécutés le 14 décembre 2026 : 180 tests réussis, 2 tests PostgreSQL ignorés faute de configuration, couverture 94,44 %, Ruff et Pyright strict sans erreur. Le SQL de migration a été généré en mode offline ; son application sur PostgreSQL réel reste à valider.
 
 ### Prochaines tâches
 
 1. Étendre les ports et cas d'usage à l'ingestion, à la validation des assertions, au cycle de vie du catalogue et aux workflows de découverte.
-2. Implémenter les repositories PostgreSQL, les modèles ORM et les migrations Alembic, puis les valider sur PostgreSQL réel.
+2. Étendre la persistance PostgreSQL aux entités source et opportunité ; appliquer les migrations sur PostgreSQL réel et valider les contraintes, transactions et courses concurrentes.
 3. Mettre en place l'orchestration, les workers Dramatiq/RabbitMQ et le Scheduler.
 4. Ajouter les connecteurs, le catalogue, les recommandations, le RAG et l'intégration EventLink.
 5. Finaliser Compose, la CI, les validations de sécurité, les mesures de performance et les exercices de résilience.
@@ -177,7 +178,7 @@ Les messages de commit suivent une convention lisible, par exemple `docs:`, `fea
 
 ## État actuel du dépôt
 
-Le dépôt est passé du stade de conception au **début de l'implémentation**. Le backend et plusieurs fondations du domaine sont exécutables et testés. L'API, la persistance, les migrations, les workers, les connecteurs, Docker/Compose et la CI ne sont pas encore opérationnels ; aucune intégration réelle à EventLink n'est déclarée validée.
+Le dépôt est passé du stade de conception à une première implémentation exécutable : fondations du domaine, premiers workflows applicatifs et persistance PostgreSQL du matching. L'application réelle des migrations et les courses concurrentes restent à valider sur une base PostgreSQL autorisée. L'API, la persistance des entités source/opportunité, les workers, les connecteurs, Docker/Compose et la CI ne sont pas encore opérationnels ; aucune intégration réelle à EventLink n'est déclarée validée.
 
 ---
 

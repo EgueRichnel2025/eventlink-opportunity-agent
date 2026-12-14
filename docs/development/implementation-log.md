@@ -109,3 +109,36 @@ Les interfaces de repository et d'unité de travail sont des Protocols : aucune 
 - La clé d'identité du candidat inclut les versions des deux entités ; un changement de version produit donc un nouveau candidat logique, sans réutiliser silencieusement le résultat précédent.
 - Le candidat n'expose ni outcome ni identifiant de décision. Son score sert au classement des comparaisons à examiner, jamais à certifier une identité ou autoriser une fusion.
 - Tests dédiés : 8 tests collectés pour ce modèle. La suite globale validée reste à 152 tests et 96,07 % de couverture, avec Ruff et Pyright strict sans erreur.
+
+## 14 décembre 2026 — première persistance PostgreSQL du matching
+
+### Modèle relationnel
+
+- match_candidates conserve chaque observation de recherche avec un identifiant d'observation, les versions exactes de SourceItem et d'opportunité, les méthodes de récupération, la version de l'algorithme, l'horodatage et un score facultatif en NUMERIC(20, 18). Le candidat n'est pas une décision d'identité.
+- opportunity_match_decisions conserve l'historique append-only des décisions et leurs bases d'assertions en JSONB, le motif, l'acteur, l'autorité, l'instant et le score facultatif en NUMERIC(20, 18). Les candidats et décisions utilisent ainsi la même précision de stockage ; les scores candidats et les scores de décisions qui dépasseraient 18 décimales sont refusés au niveau du domaine plutôt que tronqués en base.
+- cannot_link_constraints est le pointeur courant d'un agrégat stable par paire canonique ; cannot_link_constraint_revisions conserve l'historique immuable. Le pointeur courant utilise une clé étrangère composite différée vers (constraint_id, version, status), afin que le pointeur courant ne puisse pas diverger du statut de sa révision.
+- Une contrainte unique partielle ne permet qu'une seule contrainte active par paire. Une clé étrangère composite sur (constraint_id, previous_revision_id) interdit de relier une révision à un prédécesseur appartenant à un autre agrégat. Les paires sont stockées dans un ordre canonique et les statuts autorisés sont bornés par des CHECK constraints.
+
+### Adaptateurs et transactions
+
+- SqlAlchemyOpportunityMatchDecisionRepository sérialise les bases d'assertions en JSONB et append les décisions sans les committer.
+- SqlAlchemyMatchCandidateRepository append les observations et les relit par identifiant et version de SourceItem.
+- SqlAlchemyCannotLinkConstraintRepository lit l'agrégat avec sa révision courante, crée l'agrégat et sa première révision dans la même transaction, puis utilise pg_advisory_xact_lock sur la paire canonique pour sérialiser les lectures/créations et SELECT ... FOR UPDATE avec contrôle de version/révision attendue pour ajouter les révisions suivantes. Seule la violation de l'index unique des paires actives est traduite en ActiveConstraintConflict.
+- Les conflits de contrainte active, de concurrence et de reconstruction de données possèdent des erreurs de persistance distinctes.
+- SqlAlchemyMatchingUnitOfWork crée une unique AsyncSession, appelle begin() explicitement, partage les trois repositories, puis commit ou rollback et ferme la session. autoflush=False impose des flush() explicites dans les repositories.
+- Le moteur SQLAlchemy n'accepte que PostgreSQL avec Psycopg 3 ; le pool est borné et paramétrable par processus, le contrôle pool_pre_ping est activé et les paramètres de requêtes sont masqués dans les logs.
+- SQLAlchemy utilise l'extra asyncio afin d'installer et verrouiller greenlet, requis par le module asynchrone.
+
+### Alembic et vérifications
+
+- backend/alembic.ini, migrations/env.py et la révision 0001_matching_persistence créent les quatre tables, leurs index, contraintes et relations. Les migrations exigent explicitement EVENTLINK_DATABASE_URL ; elles utilisent une connexion Psycopg synchrone dédiée, séparée des sessions applicatives asynchrones.
+- Génération DDL PostgreSQL offline : réussie. Les quatre CREATE TABLE, l'index unique partiel et la FK différée du pointeur courant (versions et statuts cohérents) ont été vérifiés dans le SQL généré.
+- Deux tests d'intégration opt-in appliquent Alembic, couvrent le cycle de vie persistant et vérifient la sérialisation des décisions concurrentes. Ils exigent EVENTLINK_TEST_DATABASE_URL pointant vers une base de test dédiée suffixée _test et ont été ignorés dans cet environnement.
+- Tests ciblés de persistance : 28 réussis.
+- Suite complète : 180 tests réussis et 2 tests PostgreSQL optionnels ignorés faute d'EVENTLINK_TEST_DATABASE_URL ; couverture 94,44 %.
+- Ruff lint/format : réussis ; Pyright strict : 0 erreur, 0 avertissement.
+- Build wheel et source distribution : réussis dans un répertoire temporaire.
+
+### Limites et validation encore requise
+
+Le serveur local répond au contrôle de disponibilité, mais l'environnement ne fournit pas de rôle/identifiants PostgreSQL de test autorisés ; la connexion sous le compte utilisateur local échoue faute de rôle correspondant. Le daemon Docker demeure inaccessible. En conséquence, aucune migration n'a été appliquée à une base réelle et aucun test d'intégration ou de concurrence n'a été exécuté contre PostgreSQL. Les doubles de session, le DDL compilé et la génération offline ne sont pas présentés comme une validation PostgreSQL réelle. La prochaine étape est d'obtenir un accès autorisé à une base de test, d'appliquer la migration, puis de tester les transactions, index partiels, verrous et courses entre deux sessions.
