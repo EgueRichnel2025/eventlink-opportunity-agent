@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1, 18.2 et 18.3 validées le 2026-12-14 ; séparation des stacks, emplacement Python et politique de dépendances définis ; détail des modules, fichiers et contrôles automatiques à poursuivre** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.4 validées le 2026-12-14 ; séparation des stacks, configuration Python, dépendances entre modules et organisation interne d'application/ définies ; détail des autres modules, fichiers et contrôles automatiques à poursuivre** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2480,6 +2480,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Séparation des stacks et arborescence racine | backend/ pour l'application Python, infrastructure/ pour les configurations d'exécution des services, docs/, scripts/ et .github/ pour leurs responsabilités dédiées ; frontières internes explicites entre API, application, domaine, connecteurs de sources, IA, intégrations, persistance, messagerie, planification et observabilité | **VALIDÉ — section 18.1** |
 | Emplacement de la configuration du projet Python | Un seul projet uv dans backend/ ; pyproject.toml, uv.lock, .python-version et .venv/ regroupés dans ce répertoire ; configuration Ruff, Pyright et pytest dans pyproject.toml ; commandes depuis la racine avec --project backend | **VALIDÉ — section 18.2 ; fichiers à créer et versions à verrouiller lors de la mise en place du backend à l'étape 3** |
 | Politique de dépendances entre modules | Domaine indépendant ; application dépend du domaine et définit ses ports ; API, messagerie et planification sont des adaptateurs entrants ; connecteurs, IA, intégrations et persistance implémentent les ports ; aucune dépendance des adaptateurs vers les détails des autres adaptateurs ; observabilité transversale injectée sans contaminer le domaine | **VALIDÉ — section 18.3** |
+| Organisation interne de application/ | Séparation en use_cases/, workflows/, ports/, contracts/ et errors/ ; cas d'utilisation regroupés par capacité métier ; workflows composés et reprenables ; ports classés par capacité externe ; contrats séparés en commandes, requêtes et résultats ; erreurs applicatives structurées | **VALIDÉ — section 18.4** |
 
 ## 15. Journal des décisions
 
@@ -2488,6 +2489,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de la séparation des stacks et de l'arborescence racine du dépôt (décision 18.1). | Le backend Python et l'infrastructure sont séparés au niveau racine ; les frontières internes sont nommées explicitement. Le dépôt reste initialement une seule application backend modulaire, sans microservices prématurés ni interface utilisateur propre. Le détail des sous-modules et fichiers reste à concevoir à l'étape 3. La politique de travail impose des commits petits, fréquents, cohérents et validés. |
 | 2026-12-14 | Validation de l'emplacement des fichiers de configuration Python (décision 18.2). | Le projet uv unique est installé dans backend/. Les fichiers pyproject.toml, uv.lock et .python-version y sont regroupés ; l'environnement virtuel local .venv/ y réside et reste ignoré par Git. Ruff, Pyright et pytest sont configurés dans le pyproject.toml du backend. Depuis la racine, les commandes uv ciblent explicitement backend/ avec --project backend. Aucun projet Python parallèle n'est créé à la racine. |
 | 2026-12-14 | Validation de la politique de dépendances entre modules (décision 18.3). | Le domaine ne dépend d'aucune technologie externe ; application définit les ports et orchestre les cas d'utilisation. API, messagerie et planification sont des adaptateurs entrants ; connecteurs, IA, intégrations et persistance implémentent les ports applicatifs. Les adaptateurs ne se couplent pas directement entre eux et aucun modèle ORM ni objet HTTP ne traverse les frontières. L'observabilité est transversale et injectée, sans dépendance du domaine. Les cycles d'import et violations seront contrôlés automatiquement avant la clôture de l'étape 3. |
+| 2026-12-14 | Validation de l'organisation interne de application/ (décision 18.4). | application/ est structurée en use_cases/, workflows/, ports/, contracts/ et errors/. Les cas d'utilisation expriment les intentions applicatives ; les workflows coordonnent les parcours composés et reprenables ; les ports définissent les capacités requises ; les contrats transportent les commandes, requêtes et résultats sans exposer les modèles techniques ; les erreurs applicatives portent des catégories et codes stables. Les règles de dépendance 18.3 restent obligatoires. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5824,7 +5826,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.3 validées par l'utilisateur le 2026-12-14.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.4 validées par l'utilisateur le 2026-12-14.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -5999,6 +6001,111 @@ Les implémentations concrètes résident dans leurs modules adaptateurs respect
 - `application/ports/` est un sous-répertoire logique de `application/`, pas un nouveau module racine.
 - Cette décision ne choisit pas encore le conteneur d'injection, le point de composition, les signatures des ports, les DTO détaillés ni l'outil de test d'architecture.
 - Aucun dossier, fichier de code ou dépendance n'est créé par cette décision ; l'étape 3 reste une phase de conception et l'implémentation demeure soumise à la règle de passage des étapes 1 à 4.
+
+### 18.4 Organisation interne du module application/
+
+**Décision validée le 14 décembre 2026 :** le module application/ est organisé en cinq sous-ensembles dont les noms indiquent immédiatement leur responsabilité : use_cases/, workflows/, ports/, contracts/ et errors/. Cette organisation précise la structure interne sans modifier les dix modules racine approuvés en 18.1 et respecte les directions de dépendances de 18.3.
+
+#### Arborescence approuvée
+
+<pre>
+application/
+│
+├── use_cases/
+│   ├── discovery/                  # Démarrer et piloter une intention de recherche
+│   ├── opportunity_lifecycle/      # Valider et faire évoluer une opportunité
+│   ├── candidate_matching/         # Mettre en correspondance opportunités et profils
+│   ├── recommendations/            # Créer et gérer les recommandations
+│   └── eventlink_synchronization/  # Demander et suivre la synchronisation EventLink
+│
+├── workflows/
+│   ├── discovery/                  # Parcours composé de découverte
+│   ├── opportunity_processing/     # Enrichissement et traitement des résultats
+│   └── recommendation_delivery/   # Préparer et transmettre les recommandations
+│
+├── ports/
+│   ├── repositories/               # Contrats de lecture et d'écriture
+│   ├── source_connectors/          # Capacités de collecte des sources
+│   ├── ai/                         # Capacités d'analyse et d'extraction IA
+│   ├── integrations/               # Communication avec les systèmes externes
+│   ├── task_dispatching/           # Publication et demande de tâches asynchrones
+│   └── transactions/               # Transaction et Unit of Work
+│
+├── contracts/
+│   ├── commands/                   # Données d'entrée exprimant une action
+│   ├── queries/                    # Données d'entrée exprimant une lecture
+│   └── results/                    # Résultats applicatifs normalisés
+│
+└── errors/                         # Erreurs applicatives et codes stables
+</pre>
+
+Ces répertoires constituent les frontières de responsabilité approuvées. Les fichiers Python, classes, fonctions et éventuels sous-dossiers plus fins seront précisés dans des décisions ultérieures ; aucun fichier vide ou dossier supplémentaire n'est créé par cette décision.
+
+#### Responsabilités sans chevauchement
+
+| Sous-module | Responsabilité | Ne doit pas contenir |
+|---|---|---|
+| use_cases/ | Exprimer les intentions applicatives et exécuter une opération identifiable en coordonnant le domaine et les ports | Endpoints FastAPI, requêtes SQL directes, SDK fournisseurs ou orchestration propre au broker |
+| workflows/ | Coordonner des parcours composés de plusieurs étapes, pouvant être asynchrones, interrompus, repris ou achevés partiellement | Configuration RabbitMQ/Dramatiq, état durable conservé uniquement en mémoire, accès direct aux adaptateurs concrets |
+| ports/ | Définir les interfaces des capacités requises par les cas d'utilisation et workflows | Clients HTTP, implémentations SQLAlchemy, SDK IA, code fournisseur ou configuration d'infrastructure |
+| contracts/ | Définir les données typées qui entrent dans l'application ou en sortent, de façon indépendante du transport | Schémas FastAPI, modèles ORM, messages sérialisés propres à RabbitMQ ou objets natifs d'un fournisseur |
+| errors/ | Définir les erreurs applicatives, catégories et codes stables utiles aux appelants | Exceptions natives non normalisées d'un fournisseur, erreurs HTTP ou tracebacks exposés comme contrat |
+
+#### Règles internes des cas d'utilisation et workflows
+
+- **Un cas d'utilisation exprime une intention précise.** Exemples : démarrer une recherche, valider une opportunité, demander une analyse, créer une recommandation ou synchroniser un résultat avec EventLink. Son entrée est une commande ou une requête typée ; sa sortie est un résultat applicatif explicite.
+- **Un workflow représente un parcours composé.** Il coordonne plusieurs étapes métier ou applicatives, gère les résultats partiels et les transitions de parcours, et peut demander l'exécution différée de tâches par un port. Les durées d'attente et les états nécessaires à la reprise ne reposent pas uniquement sur la mémoire du processus ; leur persistance suit les décisions métier et PostgreSQL déjà retenus.
+- **Les cas d'utilisation peuvent déclencher les workflows.** La dépendance interne autorisée va de use_cases/ vers workflows/ lorsque le scénario le justifie. Un workflow ne réimporte pas les classes de cas d'utilisation pour construire une dépendance circulaire ; il utilise le domaine et les ports dont son parcours a besoin.
+- **Aucun doublon de logique.** Une règle métier appartient à domain/, l'intention applicative à use_cases/, la coordination longue à workflows/, l'accès externe à l'implémentation d'un port et le transport à l'adaptateur correspondant.
+- **Les groupes sont fonctionnels, pas technologiques.** use_cases/ et workflows/ sont regroupés par capacités métier (découverte, cycle de vie, rapprochement, recommandations, synchronisation), jamais par fournisseur IA, base de données ou framework Web.
+
+#### Organisation des ports
+
+Les ports sont classés par capacité, de façon à ce qu'un lecteur distingue immédiatement ce que l'application demande à l'extérieur :
+
+- **repositories/** : contrats de lecture/écriture des agrégats et données applicatives. Les interfaces portent des intentions métier et ne retournent jamais de modèles ORM.
+- **source_connectors/** : contrats de découverte ou collecte auprès de sources autorisées. Les résultats retournés sont normalisés et conservent leur provenance ; les connecteurs concrets restent dans connectors/.
+- **ai/** : contrats d'analyse, d'extraction, de classification, d'embeddings ou d'autres capacités IA nécessaires aux cas d'utilisation ; les appels réels aux modèles restent dans ai/.
+- **integrations/** : contrats de communication avec EventLink et d'autres systèmes externes ; les protocoles et clients concrets restent dans integrations/.
+- **task_dispatching/** : contrat permettant de demander un travail asynchrone sans importer Dramatiq ou RabbitMQ dans les cas d'utilisation ; l'implémentation de transport reste dans messaging/.
+- **transactions/** : contrat de frontière transactionnelle/Unit of Work lorsque plusieurs opérations doivent partager une transaction cohérente ; l'implémentation de la transaction et des sessions reste dans persistence/.
+
+Un port n'est ajouté que si un cas d'utilisation ou un workflow en a réellement besoin. Les ports ne forment pas un catalogue théorique exhaustif et ne doivent pas dupliquer les contrats d'événements ou de messages propres aux adaptateurs. Le point de composition qui relie ces interfaces à leurs implémentations sera décidé séparément.
+
+#### Contrats de commandes, requêtes et résultats
+
+- **commands/** contient les données nécessaires à une intention qui peut produire un effet : identifiants opaques, paramètres explicites et contexte nécessaire. Une commande n'est pas elle-même une requête HTTP ou un message RabbitMQ.
+- **queries/** contient les critères et le contexte nécessaires à une lecture sans intention de modifier l'état métier. Les règles d'autorisation et de visibilité demeurent vérifiées par les cas d'utilisation et le domaine concernés.
+- **results/** contient les résultats applicatifs normalisés : entités/références, statut, complétude, avertissements, informations de provenance et codes pertinents lorsqu'ils sont nécessaires. Un résultat ne contient pas de modèle ORM, réponse FastAPI ou objet fournisseur brut.
+
+Cette séparation commandes/requêtes ne constitue **pas** l'adoption d'un CQRS complet : aucun modèle de lecture séparé, stockage indépendant ou bus de commandes supplémentaire n'est introduit. Il s'agit uniquement de rendre les intentions et les données d'échange explicites.
+
+Les schémas d'API HTTP restent dans api/ et sont convertis vers/depuis les contrats applicatifs. Les enveloppes et schémas de messages propres au broker restent dans messaging/. Les événements métier et invariants appartenant au domaine restent dans domain/. Cette séparation évite de faire de contracts/ un dossier générique où tous les modèles du projet seraient déposés.
+
+#### Erreurs applicatives
+
+application/errors/ contient les erreurs que les cas d'utilisation et workflows peuvent exprimer de manière stable et indépendante des frameworks. Les règles suivantes s'appliquent :
+
+1. Les violations d'invariants et refus métier restent définis dans domain/ ; l'application les propage ou les traduit sans en redéfinir la sémantique.
+2. Les adaptateurs convertissent leurs erreurs natives (HTTPX, SDK IA, PostgreSQL, broker, etc.) vers des catégories internes adaptées avant qu'elles ne franchissent leur frontière.
+3. Les erreurs applicatives distinguent au minimum les familles déjà validées en 17.62 : validation/contrat, métier, technique temporaire, technique permanente/configuration et inattendue/indéterminée. Les états partiel, annulé, indisponible ou en quarantaine restent des résultats/statuts explicites lorsqu'ils ne représentent pas une exception.
+4. Chaque erreur exposée ou persistée possède un code stable, indépendant du texte ; aucune décision métier ni politique de retry ne dépend du contenu d'un message d'exception.
+5. api/ mappe les erreurs pertinentes vers Problem Details RFC 9457 (application/problem+json) selon la décision 17.51. application/ ne dépend pas du format HTTP et ne connaît pas les statuts ni les classes d'exception FastAPI.
+
+#### Règles de dépendance et critères d'acceptation
+
+- use_cases/, workflows/, ports/, contracts/ et errors/ restent à l'intérieur de application/ ; aucun de ces sous-ensembles ne dépend de api/, messaging/, scheduling/, connectors/, ai/, integrations/, persistence/ ou observability/ comme implémentations concrètes.
+- Les cas d'utilisation et workflows dépendent de domain/ et des contrats applicatifs appropriés. Les ports ne dépendent pas de leurs implémentations ; les adaptateurs techniques réalisent les ports selon 18.3.
+- Les commandes, requêtes et résultats sont indépendants des transports et bibliothèques de persistance ; aucune requête FastAPI, classe SQLAlchemy, exception de fournisseur ou enveloppe RabbitMQ ne traverse ces contrats.
+- Le graphe d'import doit rester acyclique. Une vérification automatique devra empêcher les dépendances inverses, les imports circulaires et le couplage des cas d'utilisation aux détails techniques.
+- Des tests d'architecture vérifieront les frontières entre les cinq sous-ensembles et les dix modules racine ; les noms précis des tests et l'outil de contrôle seront décidés avant la clôture de l'étape 3.
+
+#### Conséquences et limites
+
+- Cette décision complète 18.1 et 18.3 ; elle ne change ni le nom de application/ ni les dix modules racine approuvés.
+- Les cinq sous-ensembles et les groupes métier/techniques listés ci-dessus sont approuvés ; la liste des classes, fichiers et signatures sera décidée progressivement.
+- La séparation commandes/requêtes/résultats ne crée pas un CQRS complet ni des bases de données distinctes.
+- Aucun dossier, fichier applicatif, dépendance ou service n'est créé par cette décision. L'étape 3 reste une étape de conception et l'implémentation reste bloquée jusqu'à la validation suffisante des étapes 1 à 4.
 
 ## Règle de maintenance du document
 
