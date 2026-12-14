@@ -136,17 +136,17 @@ Le premier script installe le runtime Python 3.14.11 géré par uv et synchronis
 - Matching : décisions `SAME_OPPORTUNITY`, `DISTINCT_OPPORTUNITY`, `UNCERTAIN_MATCH` et `CANNOT_LINK`, avec critères et références d'assertions audités. Un score de similarité seul ne peut pas autoriser une fusion.
 - MatchCandidate : candidats de comparaison versionnés par version de SourceItem et d'opportunité, avec méthode de récupération et score éventuel. Un candidat sert à organiser les comparaisons, sans établir une identité.
 - Contraintes `CANNOT_LINK` : séparation durable d'une paire seulement après une décision `DISTINCT_OPPORTUNITY` étayée ; les contraintes sont versionnées, symétriques, peuvent être levées après une réévaluation décisive et bloquent les décisions `SAME_OPPORTUNITY` tant qu'elles sont actives. La liste des contraintes doit être fournie explicitement à chaque création de décision.
-- Couche application initiale : contrats de commandes/résultats, ports de repositories et d'unité de travail, cas d'usage asynchrones pour enregistrer une décision et pour libérer une contrainte après revue humaine. La décision et la révision de contrainte sont écrites dans une même frontière transactionnelle.
+- Couche application initiale : contrats et cas d'usage asynchrones pour les décisions de matching, la libération contrôlée des contraintes et la persistance d'un SourceItem normalisé. `PersistNormalizedSourceItem` résout l'identité, évite une version inutile lorsque l'empreinte ne change pas, versionne un contenu modifié et enregistre l'observation dans la même transaction.
 - Persistance PostgreSQL du matching : modèles SQLAlchemy pour les candidats, les décisions append-only, les agrégats de contraintes et leurs révisions immuables ; repositories asynchrones ; MatchingUnitOfWork avec commit/rollback ; moteur Psycopg 3 et session factory ; migration Alembic initiale.
 - Persistance du catalogue : SourceItems avec identité contextualisée par source et versions de contenu immuables ; opportunités canoniques avec versions de détail/statut et rattachements datés à la version exacte de chaque SourceItem ; repositories asynchrones et CatalogUnitOfWork. Les écritures de versions utilisent des verrous de ligne et des versions attendues.
 - Schéma PostgreSQL : dix tables, trois migrations Alembic en chaîne, pointeurs de version différés, contraintes d'unicité source-scopées et clés étrangères reliant candidats/décisions/contraintes au catalogue canonique.
 - Garde-fous architecturaux : tests AST interdisant à l'application de dépendre des frameworks et adaptateurs externes.
-- Contrôles exécutés le 14 décembre 2026 : 220 tests réussis, dont les 3 tests d’intégration exécutés sur PostgreSQL 18.7 réel, couverture 94,04 %, Ruff et Pyright strict sans erreur. Les migrations 0001, 0002 et 0003 ont été appliquées à la base isolée `eventlink_test` ; la génération SQL offline en montée et en descente passe également.
+- Contrôles exécutés le 14 décembre 2026 : 228 tests réussis, dont les 4 tests d’intégration exécutés sur PostgreSQL 18.7 réel, couverture 94,21 %, Ruff et Pyright strict sans erreur. Les migrations 0001, 0002 et 0003 ont été appliquées à la base isolée `eventlink_test` ; la génération SQL offline en montée et en descente passe également.
 
 ### Prochaines tâches
 
-1. Étendre les ports et cas d'usage à l'ingestion, à la validation des assertions, au cycle de vie du catalogue et aux workflows de découverte.
-2. Construire les workflows applicatifs d’ingestion/découverte et d’extraction/validation en réutilisant les repositories et transactions désormais vérifiés sur PostgreSQL réel ; étendre ensuite les mêmes garanties aux autres agrégats.
+1. Construire le précontrôle de gouvernance et les contrats d'entrée des acquisitions avant la persistance du contenu normalisé.
+2. Ajouter l'extraction/validation des assertions, puis le cycle de vie et la consolidation du catalogue canonique en s'appuyant sur les transactions et les observations déjà persistées.
 3. Mettre en place l'orchestration, les workers Dramatiq/RabbitMQ et le Scheduler.
 4. Ajouter les connecteurs, le catalogue, les recommandations, le RAG et l'intégration EventLink.
 5. Finaliser Compose, la CI, les validations de sécurité, les mesures de performance et les exercices de résilience.
@@ -180,7 +180,7 @@ Les messages de commit suivent une convention lisible, par exemple `docs:`, `fea
 
 ## État actuel du dépôt
 
-Le dépôt est passé du stade de conception à une première implémentation exécutable : fondations du domaine, premiers workflows applicatifs et persistance PostgreSQL du matching et du catalogue canonique. Les migrations 0001/0002/0003 sont appliquées sur `eventlink_test` et les trois tests d'intégration passent sur PostgreSQL 18.7 réel, y compris le test de concurrence. L'API, les autres workflows applicatifs, les workers, les connecteurs, Docker/Compose et la CI ne sont pas encore opérationnels ; aucune intégration réelle à EventLink n'est déclarée validée.
+Le dépôt est passé du stade de conception à une première implémentation exécutable : fondations du domaine, premiers workflows applicatifs et persistance PostgreSQL du matching et du catalogue canonique, avec un cas d'usage idempotent pour persister les publications normalisées et leurs observations. Les migrations 0001/0002/0003 sont appliquées sur `eventlink_test` et les quatre tests d'intégration passent sur PostgreSQL 18.7 réel, y compris le test de concurrence et le parcours applicatif de déduplication/versionnement. L'API, les autres workflows applicatifs, les workers, les connecteurs, Docker/Compose et la CI ne sont pas encore opérationnels ; aucune intégration réelle à EventLink n'est déclarée validée.
 
 ---
 

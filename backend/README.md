@@ -50,7 +50,7 @@ Pour examiner le DDL sans connexion réseau :
 EVENTLINK_DATABASE_URL='postgresql+psycopg://user:password@127.0.0.1/database' uv run alembic -c alembic.ini upgrade head --sql
 ~~~
 
-La génération SQL offline de montée et de descente a été exécutée avec succès. Trois tests d'intégration PostgreSQL sont présents : ils appliquent Alembic sur une base dédiée, vérifient les révisions/contraintes de matching, provoquent une course entre deux transactions, valident la relecture historique des SourceItems/opportunités et vérifient les acquisitions répétées liées à une version exacte. Le 14 décembre 2026, les trois tests ont réussi sur PostgreSQL 18.7 dans la base isolée `eventlink_test`. Les tests unitaires vérifient aussi les mappings, le DDL PostgreSQL compilé, les conversions de lignes et les frontières transactionnelles avec des doubles ; ils ne remplacent pas les tests d'intégration exécutés contre PostgreSQL.
+La génération SQL offline de montée et de descente a été exécutée avec succès. Quatre tests d'intégration PostgreSQL sont présents : ils appliquent Alembic sur une base dédiée, vérifient les révisions/contraintes de matching, provoquent une course entre deux transactions, valident la relecture historique des SourceItems/opportunités et testent le cas d'usage applicatif d'ingestion normalisée et idempotente. Le 14 décembre 2026, les quatre tests ont réussi sur PostgreSQL 18.7 dans la base isolée `eventlink_test`. Les tests unitaires vérifient aussi les mappings, le DDL PostgreSQL compilé, les conversions de lignes et les frontières transactionnelles avec des doubles ; ils ne remplacent pas les tests d'intégration exécutés contre PostgreSQL.
 
 ### Persistance des publications et du catalogue canonique
 
@@ -85,6 +85,6 @@ EVENTLINK_TEST_DATABASE_URL='postgresql+psycopg://user:password@127.0.0.1/eventl
   tests/integration/persistence
 ~~~
 
-Les trois tests couvrent le cycle matching/contraintes/candidats, la sérialisation concurrente d'une paire et le versionnement SourceItem/opportunité, y compris les acquisitions répétées reliées à la version exacte du contenu. Ils sont ignorés automatiquement lorsque EVENTLINK_TEST_DATABASE_URL n'est pas configuré vers une base suffixée _test. Le nettoyage utilise TRUNCATE ... CASCADE uniquement après validation stricte du suffixe _test.
+Les quatre tests couvrent le cycle matching/contraintes/candidats, la sérialisation concurrente d'une paire, le versionnement SourceItem/opportunité et le cas d'usage applicatif d'ingestion idempotente (création, contenu inchangé, contenu modifié). Ils sont ignorés automatiquement lorsque EVENTLINK_TEST_DATABASE_URL n'est pas configuré vers une base suffixée _test. Le nettoyage utilise TRUNCATE ... CASCADE uniquement après validation stricte du suffixe _test.
 
 La validation du 14 décembre 2026 est suivie dans le journal d'implémentation ; elle inclut les tests PostgreSQL exécutés réellement, Ruff, Pyright strict, les migrations et la construction du paquet.

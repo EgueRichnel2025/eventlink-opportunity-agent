@@ -227,3 +227,26 @@ Cette validation couvre les migrations, les contraintes relationnelles, les tran
 ### Limites
 
 Cette tranche persiste les faits d'acquisition mais ne déclenche pas encore les connecteurs ni les workflows d'ingestion. Les politiques de fréquence, la déduplication en amont et la planification des collectes restent à implémenter dans les cas d'usage et workers.
+
+
+## 14 décembre 2026 — premier cas d'usage applicatif d'ingestion normalisée
+
+### Contrat et comportement
+
+- `PersistNormalizedSourceItemCommand` reçoit un `SourceItem` candidat de version 1, déjà normalisé par un composant amont. Le cas d'usage ne réalise aucune récupération réseau, extraction, inférence IA ou validation de gouvernance.
+- `PersistNormalizedSourceItem` résout l'identité contextualisée par source dans le `CatalogUnitOfWork`. Une nouvelle identité crée un SourceItem et sa première version ; une identité connue avec la même empreinte réutilise la version existante ; une empreinte différente ajoute une nouvelle version par compare-and-swap.
+- Chaque acquisition acceptée ajoute une `SourceItemObservation` liée à la version exacte, y compris lorsque le contenu n'a pas changé. La mutation de publication et l'observation sont commitées ensemble.
+- Une empreinte absente pour une publication déjà connue est refusée : sans empreinte fiable, le cas d'usage ne prétend ni que le contenu est inchangé ni qu'il justifie une nouvelle version. Un candidat qui n'est pas en version 1 est également rejeté.
+- Le résultat distingue explicitement `CREATED`, `UNCHANGED` et `REVISED`, et retourne la publication persistée ainsi que l'observation d'acquisition. La fabrique de `SourceItemObservation` reçoit le `SourceItem` lui-même et refuse une provenance issue d'une autre source.
+
+### Tests et validation
+
+- Sept tests unitaires couvrent création, répétition inchangée, nouvelle version, rollback si l'observation échoue, candidat de version invalide, empreinte absente sur une publication connue et provenance d'observation issue d'une autre source.
+- Un quatrième test d'intégration PostgreSQL exécute réellement le cas d'usage : trois acquisitions de même identité aboutissent à un seul SourceItem, deux versions de contenu et trois observations référencées `[1, 1, 2]`.
+- Suite qualité complète : 228 tests réussis, dont quatre tests d'intégration PostgreSQL réels (aucun ignoré), couverture 94,21 %.
+- Ruff lint/format : réussis ; Pyright strict : 0 erreur, 0 avertissement.
+- Migrations Alembic offline en montée/descente et build wheel/source distribution : réussis.
+
+### Frontières restantes
+
+Le cas d'usage suppose que l'URL, l'identité, le contenu, les métadonnées et l'empreinte ont déjà été contrôlés/normalisés. Le contrôle d'autorisation de la source, le contrat commun des résultats de connecteurs, les limites de taille/type/URL, le nettoyage/extraction, le calcul fiable d'empreinte, les erreurs d'ingestion et les statuts techniques restent à implémenter. La prochaine tranche est le précontrôle de gouvernance et le contrat d'entrée du pipeline, sans intégrer prématurément de connecteur externe.
