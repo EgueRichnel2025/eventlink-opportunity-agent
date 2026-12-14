@@ -2331,7 +2331,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; versions exactes, compatibilité, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5, après les scénarios de l’étape 4** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
-| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
+| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décision 19.1 validée le 2026-12-14 ; cycle de découverte communautaire documenté ; autres parcours, contrats détaillés et scénarios de résilience à formaliser** |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
 ### Politique de commits Git
@@ -2499,6 +2499,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Scripts, documentation et automatisation | docs/ séparé par architecture, développement, intégrations et opérations ; scripts courts sans logique métier ; GitHub Actions quality/security/container ; configuration Python unique backend/pyproject.toml et lock uv, actions/outils épinglés et secrets absents | **VALIDÉ — section 18.21** |
 | Contrôles d'architecture et conformité du dépôt | Vérification interne AST/graphe d'imports et tests pytest ; dépendances autorisées/interdites, cycles, modèles ORM, secrets, frontières et checks CI bloquants | **VALIDÉ — section 18.22** |
 | Audit transversal et clôture de l'étape 3 | Cohérence des 22 décisions, alignement des arborescences, règles statiques d'import et de cycle, checks de CI bloquants, séparation entre conception clôturée et validations d'exécution à venir | **VALIDÉ — section 18.23 ; étape 3 terminée, étape 4 ouverte** |
+| Cycle complet de découverte communautaire | Déclenchement idempotent par Scheduler/Orchestrator ; planification des sources autorisées ; collecte, ingestion, extraction et analyse sourcées ; rapprochement distinct de la recommandation ; validation déterministe ; mise à jour versionnée du catalogue ; synchronisation EventLink séparée ; traitement partiel, erreurs et annulation | **VALIDÉ — section 19.1** |
 
 ## 15. Journal des décisions
 | Date | Décision / évolution | Conséquence |
@@ -2638,6 +2639,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Définition de l'organisation d'infrastructure/ (décision 18.20). | infrastructure/ contient les configurations Docker/Compose, PostgreSQL, RabbitMQ et observabilité, sans code métier ni secret. Les profils dev/test/prod, images épinglées, services privés, volumes persistants, limites de ressources, healthchecks, sauvegardes et migrations de release sont séparés et testables. |
 | 2026-12-14 | Définition des scripts, de la documentation et de l'automatisation du dépôt (décision 18.21). | Les responsabilités de docs/, scripts/ et .github/ sont séparées. La CI qualité, sécurité et conteneur reproduit les contrôles locaux ; backend/pyproject.toml et uv.lock restent les seules références Python ; les actions et outils externes sont épinglés, les secrets et données locales exclus, et aucun déploiement production automatique n'est permis. |
 | 2026-12-14 | Audit transversal et clôture de l'étape 3 (décision 18.23), réalisés dans le cadre du mandat de traiter tous les points restants de cette phase. | Les décisions structurelles 18.1 à 18.22 sont approuvées comme référence de conception. L'arborescence racine est alignée sur application/orchestration/, configuration/, bootstrap/, infrastructure/, les scripts et les fichiers de contribution/sécurité. Le contrôle d'architecture est défini par analyse AST standard-library et détection de cycles ; les checks qualité, intégration, sécurité et conteneur constituent les contrôles requis avant fusion. L'étape 3 est close sur le plan documentaire ; aucune implémentation ni validation d'exécution n'est déclarée. Les scénarios détaillés sont transférés à l'étape 4 et les tests réels à l'étape 5. |
+| 2026-12-14 | Validation du cycle complet de découverte communautaire (décision 19.1). | Le Scheduler déclenche une occurrence persistée et idempotente ; l'Agent Orchestrator accepte et supervise le cycle selon les priorités, budgets et limites. Le Search Planner prépare un plan compatible avec la gouvernance des sources ; les connecteurs produisent des Source Items sourcés, analysés et persistés. Le matching reste distinct du classement personnalisé ; les règles déterministes valident les opportunités avant l'actualisation du catalogue. La synchronisation vers EventLink demeure un workflow distinct, durable et réconciliable. Les états de tâche, complétude, validation métier et livraison restent séparés ; les résultats partiels, erreurs, reprises et annulations sont explicites. |
 | 2026-12-14 | Définition des contrôles d'architecture et de conformité du dépôt (décision 18.22). | Un contrôle interne AST/graphe d'imports, exécuté localement et dans pytest/CI, vérifie frontières, cycles, imports interdits, modèles ORM et secrets. Les contrôles rapides de qualité, tests, sécurité, build et Compose deviennent bloquants avant fusion ; les campagnes lentes restent séparées. |
 | 2026-12-14 | Validation de `icalendar` pour le parsing initial des calendriers — décision 17.85. | `icalendar` 7.3.3 est retenu pour parser les fichiers iCalendar `.ics`, avec référence de version publiée le 8 décembre 2026, compatibilité Python 3.14 déclarée et licence BSD-2-Clause à revérifier lors du verrouillage. HTTPX réalise le téléchargement ; le parseur n'accède pas lui-même au réseau. Périmètre initial centré sur `VEVENT` ; `VTODO`, `VJOURNAL` et `VALARM` ne deviennent pas des opportunités. Conserver UID, dates, fuseaux/VTIMEZONE, propriétés utiles et provenance. Distinguer DATE, DATE-TIME UTC, DATE-TIME avec TZID et date/heure flottante ; aucune attribution arbitraire de fuseau. Préserver RRULE, RDATE, EXDATE et RECURRENCE-ID ; ne pas développer sans borne les occurrences. Aucun moteur additionnel de récurrence n'est retenu : `recurring-ical-events` (LGPL-3.0-or-later) est seulement un candidat soumis à revue de licence et d'architecture. Contenus et URL non fiables, tailles/profondeur/temps limités, erreurs explicites, UID interprété dans le contexte de la source. Versions, conversions temporelles, récurrences, licences et tests Python 3.14 à l'étape 3. |
 | 2026-12-14 | Validation du parsing initial de JSON Feed — décision 17.84. | Utiliser le module standard `json` de Python pour décoder JSON Feed et les modèles Pydantic déjà retenus pour valider et normaliser le format, sans dépendance spécialisée. Cibler JSON Feed 1.1 et accepter 1.0 en compatibilité ; reconnaître `application/feed+json` et `application/json` seulement lorsque le document valide effectivement le schéma JSON Feed. Exiger `version`, `title`, `items` et un identifiant `id` non vide pour chaque élément ingéré. Extraire les titres, URL, contenus texte/HTML, auteurs, tags, dates, pièces jointes et métadonnées lorsqu'ils existent ; préserver sans interprétation arbitraire les extensions inconnues. Limiter taille, profondeur, nombre d'éléments et ressources ; rejeter JSON invalide, clés dupliquées et constantes non standard ; contenus non fiables, provenance et réingestion idempotente. Une entrée absente d'un instantané ultérieur ne prouve pas sa suppression. Versions, limites, modèles et tests Python 3.14 à l'étape 3. |
@@ -7401,6 +7403,155 @@ Aucun dossier backend/, infrastructure/, scripts/ ou .github/ n'est créé par l
 - Aucune implémentation n'a été engagée par anticipation.
 
 **Conclusion : l'étape 3 est TERMINÉE. L'étape 4 peut commencer. L'étape 5 reste bloquée jusqu'à la validation de l'étape 4.**
+
+## 19. Étape 4 — Scénarios et workflows métier complets
+
+**ÉTAT : EN COURS — décision 19.1 validée le 14 décembre 2026.** Cette étape formalise les parcours de bout en bout, les interactions inter-modules, les préconditions, les contrats, les états, les branches d'erreur, les effets durables et les critères d'acceptation. Elle complète les principes métier des sections 5 et 16, les choix technologiques de l'étape 2 et l'organisation des modules de l'étape 3. Elle ne crée aucun code et ne remplace pas les tests d'exécution de l'étape 5.
+
+### 19.1 Cycle complet de découverte communautaire
+
+**DÉCISION VALIDÉE LE 14 DÉCEMBRE 2026.** Le cycle de découverte communautaire alimente le catalogue commun d'opportunités canoniques. Il est indépendant des profils personnels et des recommandations individualisées. Il peut être déclenché par une échéance planifiée ou par une commande applicative autorisée réutilisant le même parcours métier.
+
+#### Objectif et périmètre
+
+Le scénario couvre le chemin depuis l'arrivée d'une échéance de découverte jusqu'à la collecte des publications, leur traitement, leur validation, l'actualisation du catalogue et la préparation de la synchronisation avec EventLink.
+
+Il ne couvre pas le calcul des recommandations personnalisées, l'affichage des opportunités, les notifications aux utilisateurs ni le transport HTTP concret vers EventLink. Ces responsabilités restent dans les scénarios et modules dédiés.
+
+#### Acteurs et responsabilités
+
+| Acteur | Responsabilité dans le scénario |
+|---|---|
+| APScheduler | Détecter l'arrivée d'une échéance technique et réveiller le Scheduler applicatif |
+| Scheduler applicatif | Vérifier la planification, les fenêtres, limites et occurrences ; créer ou retrouver l'occurrence persistée et déclencher l'Orchestrator |
+| Agent Orchestrator | Accepter ou différer le travail ; contrôler priorité, budgets, concurrence, dépendances, annulation et cycle de vie durable |
+| Search Planner | Définir les catégories, zones, langues, requêtes, sources cibles et limites de la recherche |
+| Source Governance | Vérifier que la source et l'opération précise sont approuvées et encore autorisées |
+| Connectors | Acquérir les contenus par les méthodes autorisées et retourner des observations normalisées avec provenance |
+| Ingestion et AI | Identifier, normaliser, extraire et analyser les contenus sans faire de décision métier finale |
+| Matching Engine | Évaluer les liens entre Source Items et opportunités canoniques sans confondre similarité et identité |
+| Opportunity Engine / Domain | Appliquer les invariants, statuts et règles déterministes de validation et de cycle de vie |
+| Persistence | Conserver de manière transactionnelle les Source Items, preuves, versions, décisions, états et outbox |
+| EventLink Synchronization | Préparer et suivre les événements de synchronisation, séparément du cycle métier de découverte |
+| Dramatiq / RabbitMQ | Transporter les unités de travail asynchrones ; ne détiennent pas la vérité métier |
+
+#### Préconditions
+
+- Le cycle et son périmètre sont configurés et actifs.
+- Les sources candidates disposent d'un état de gouvernance APPROVED pour la méthode et la finalité concernées.
+- Les politiques opérationnelles (robots, quotas, limitations par origine, budgets et délais) sont disponibles.
+- L'Orchestrator, PostgreSQL et le mécanisme durable de dispatch sont disponibles, ou le cycle est différé sans être déclaré exécuté.
+- Une clé d'idempotence stable identifie l'occurrence logique ; la fenêtre temporelle ne suffit pas à elle seule comme identité métier.
+- Aucun profil ou critère personnel n'est nécessaire pour la découverte communautaire.
+
+Aucune fréquence fixe n'est imposée ici. L'hypothèse d'un cycle toutes les six heures n'est pas validée par cette décision.
+
+#### Séquence nominale de bout en bout
+
+1. **Déclenchement.** APScheduler signale une échéance. Le Scheduler charge la planification et vérifie qu'elle est active, arrivée à échéance et dans son périmètre autorisé.
+2. **Occurrence durable.** Le Scheduler crée ou retrouve dans PostgreSQL une occurrence identifiée par une clé logique unique. Une occurrence déjà créée, terminée ou en cours n'est pas dupliquée par un redémarrage ou un déclenchement répété.
+3. **Demande d'orchestration.** Le Scheduler demande à l'Agent Orchestrator de créer ou retrouver la tâche correspondante. L'Orchestrator vérifie les priorités, dépendances, limites de concurrence, budgets globaux et tâches équivalentes.
+4. **Acceptation ou report.** Si les conditions sont satisfaites, l'Orchestrator accepte le travail et prépare les unités de travail. Sinon, il enregistre un report ou un refus explicite avec un motif, sans considérer le cycle comme exécuté.
+5. **Planification de recherche.** Le Search Planner détermine les catégories, thèmes, zones géographiques, langues, requêtes, priorités et sources candidates. Le plan est borné par le budget et les capacités autorisées ; il ne vise pas une indexation universelle du Web.
+6. **Contrôle source par source.** Avant chaque acquisition, le système vérifie la gouvernance de la source et de la méthode, l'état opérationnel, robots.txt lorsque requis, les restrictions d'accès, les limites de débit et les budgets. Une source accessible mais non approuvée n'est jamais interrogée.
+7. **Collecte et parsing.** Les connecteurs acquièrent les contenus via HTTPX en priorité ; Playwright ne sert de repli que si le rendu JavaScript est réellement nécessaire et explicitement autorisé. Les parseurs spécialisés ne réalisent pas eux-mêmes le transport réseau. Les limites de taille, profondeur, durée et mémoire sont appliquées.
+8. **Création des Source Items.** Chaque observation est identifiée dans le contexte de sa source, associée à son URL ou identifiant d'origine, sa provenance, sa date de collecte et ses métadonnées. L'ingestion est idempotente ; une nouvelle version de contenu est distinguée d'une répétition identique.
+9. **Extraction et analyse.** Les contenus passent par la normalisation et l'extraction des champs utiles : titre, organisateur, dates, échéance, éligibilité, financement, lieu, liens et documents. Les faits extraits, inférences, informations inconnues et contradictions sont conservés séparément et rattachés à leurs preuves.
+10. **Rapprochement.** Le Matching Engine recherche les opportunités canoniques candidates et évalue les preuves d'identité. Une correspondance forte peut rattacher un Source Item à une opportunité existante ; une nouvelle opportunité distincte peut être créée ; une ambiguïté reste séparée et peut déclencher une vérification complémentaire. La similarité seule ne provoque pas de fusion.
+11. **Validation métier.** Les règles déterministes vérifient les champs essentiels, les preuves, la fraîcheur, les contradictions critiques, la gouvernance et les transitions autorisées. Un modèle IA peut proposer une extraction ou un rapprochement, mais ne décide pas seul de la validité, de la fusion, du rejet ou de la publication.
+12. **Actualisation du catalogue.** Les changements validés sont enregistrés avec leur version, provenance, historique et motif. Les opérations sans changement métier réel ne créent pas une nouvelle version inutile. Les Source Items originaux et la filiation sont conservés selon les règles de gouvernance et de rétention.
+13. **Préparation de la synchronisation.** Lorsqu'une opportunité satisfait les critères de publication, la transaction persiste l'état métier et l'événement outbox nécessaire. Le workflow de synchronisation distinct prend ensuite en charge la livraison et la réconciliation avec EventLink.
+14. **Clôture du cycle.** L'Orchestrator calcule l'état final de la tâche, sa complétude et son résultat synthétique à partir des unités de travail et des résultats persistés. Il ne déduit pas une réussite complète du seul fait que certaines opportunités ont été produites.
+
+#### Décisions métier sur les résultats
+
+| Situation observée | Décision et effet |
+|---|---|
+| Source Item identique déjà ingéré | Réutiliser l'identité existante ; ne pas créer de doublon ni retraiter inutilement si le contenu utile n'a pas changé |
+| Source Item modifié | Ajouter une version ou une observation selon le contrat de persistance ; réanalyser les champs concernés |
+| Correspondance canonique suffisamment établie | Rattacher le Source Item à l'opportunité identifiée et réévaluer les données affectées |
+| Opportunité nouvelle et distincte | Créer un nouvel identifiant canonique et appliquer le cycle de validation normal |
+| Correspondance incertaine ou contradictoire | Ne pas fusionner ; conserver les dossiers séparés et demander une vérification automatique bornée |
+| Champs essentiels fiables, informations facultatives absentes | Autoriser la publication si les critères minimaux sont remplis ; signaler les champs inconnus sans les inventer |
+| Contradiction critique non résolue | Maintenir REVIEW_REQUIRED ; ne pas transmettre comme opportunité publiable |
+| Contenu clairement invalide ou hors périmètre | Rejeter selon une règle explicite, avec motif et provenance de la décision |
+| Source non approuvée ou permission révoquée | Bloquer l'acquisition concernée ; examiner séparément les contenus déjà collectés selon la politique de conservation |
+| Aucune corroboration supplémentaire | Ne pas interpréter l'absence de réponse comme une preuve de fausseté ; une source unique de qualité suffisante peut justifier la publication |
+
+#### Gestion des résultats partiels, des erreurs et de l'annulation
+
+| Incident ou condition | Comportement requis |
+|---|---|
+| Une source est temporairement indisponible | Circuit breaker et reprises bornées ; les autres sources indépendantes peuvent continuer si budgets et pertinence le permettent |
+| Source définitivement inaccessible ou authentification requise | Ne pas contourner ; marquer la source en état opérationnel adapté et terminer le cycle en partiel si utile |
+| Source non autorisée, robots interdit ou accès révoqué | Bloquer toute nouvelle collecte dans le périmètre concerné ; aucune bascule vers Playwright ou une autre méthode pour contourner le refus |
+| Contenu mal formé ou suspect | Isoler le contenu ; erreur explicite ou quarantaine ; ne pas écraser une donnée antérieure vérifiée |
+| Parsing partiel | Conserver le résultat comme partiel avec les erreurs et champs non interprétables ; n'en déduire aucun fait manquant |
+| Fournisseur IA temporairement indisponible | Reprise bornée si le budget le permet ; sinon conserver l'élément en attente ou partiel sans inventer de résultat |
+| Quota, budget ou limite de concurrence atteint | Ne lancer aucune requête excédentaire ; arrêter ou différer le travail concerné ; préserver les résultats valides déjà obtenus |
+| Contradiction métier ou preuve insuffisante | Placer ou maintenir l'opportunité en REVIEW_REQUIRED et planifier une vérification ciblée bornée si elle peut apporter une preuve utile |
+| PostgreSQL indisponible | Ne pas prétendre qu'un effet durable a eu lieu ; ne pas acquitter une unité de travail avant la persistance requise ; reprise après retour du service |
+| RabbitMQ ou dispatch indisponible | Garder l'intention de travail durable en outbox ; republier de façon idempotente après rétablissement |
+| Message ou tâche redélivré | Vérifier l'identifiant, la clé d'idempotence et l'état persistant avant d'appliquer un effet ; aucune duplication de Source Item ou de transition |
+| Annulation du cycle | Bloquer les nouvelles unités de travail et demander l'annulation des enfants annulables ; conserver les effets métier déjà validés et empêcher la livraison personnalisée ou finale interdite |
+| Crash ou redémarrage | Reprendre depuis l'état durable connu ; réconcilier outbox, tâches et résultats avant de redémarrer une étape ; ne pas repartir de zéro si des effets ont déjà été confirmés |
+
+Une réponse partielle peut contenir des résultats validés, mais elle doit exposer les catégories de sources non consultées ou les limites qui empêchent de qualifier le cycle de complet lorsque ces éléments sont connus et utiles. Les candidats non validés ne sont jamais présentés comme des opportunités confirmées.
+
+#### États et données de sortie
+
+Les dimensions suivantes restent distinctes :
+
+| Dimension | Exemples de valeurs ou de résultats | Propriétaire |
+|---|---|---|
+| État de la tâche | ACCEPTED, QUEUED, RUNNING, WAITING, SUCCEEDED, PARTIALLY_SUCCEEDED, FAILED, CANCELLED, EXPIRED | Agent Orchestrator |
+| Complétude | COMPLETE, PARTIAL, UNKNOWN ; une tâche PARTIALLY_SUCCEEDED peut porter un résultat PARTIAL | Résultat du workflow |
+| État de validation | CANDIDATE, REVIEW_REQUIRED, PUBLISHABLE, REJECTED ou états de validation explicitement définis | Opportunity Engine / Domain |
+| État d'opportunité | Cycle de vie métier canonique | Domain / Opportunity Engine |
+| État de Source Item | Identité, version, traitement et rattachement de la publication | Source Items / Persistence |
+| État de livraison | PENDING, SENT/DELIVERED, CONFIRMED, RETRY_PENDING, REJECTED ou QUARANTINED selon le contrat | EventLink Synchronization |
+| État d'exécution d'une unité | Tentative, délai, erreur, reprise et acquittement | Dramatiq / Task Execution |
+
+Le résultat de cycle contient au minimum l'identifiant de l'occurrence et de la tâche, l'identifiant de tentative, la période ou portée explorée, le plan exécuté, les sources tentées et leurs résultats, les limites atteintes, les Source Items nouveaux ou mis à jour, les rapprochements effectués, les opportunités créées ou actualisées, les dossiers en attente, les rejets et la complétude.
+
+Les réponses et journaux n'embarquent pas inutilement les contenus complets, secrets, clés d'accès ou données personnelles. Les preuves et références sont conservées selon les règles de minimisation et de rétention.
+
+#### Transactions, idempotence et effets durables
+
+- L'occurrence de planification est créée ou retrouvée sous contrainte d'unicité dans PostgreSQL.
+- Une commande reçue plusieurs fois avec la même identité logique retourne ou reprend l'exécution existante au lieu de créer un cycle parallèle.
+- L'ingestion d'un Source Item utilise une identité contextualisée par la source et une version/contenu permettant de distinguer répétition et modification.
+- Les créations, rattachements, transitions et versions canoniques vérifient leurs préconditions et contraintes d'unicité au niveau transactionnel.
+- Les transactions PostgreSQL restent courtes ; aucune transaction n'est ouverte durant une collecte réseau, un appel IA ou une attente RabbitMQ.
+- L'intention de dispatch et l'événement de synchronisation sont persistés dans l'outbox dans la même frontière transactionnelle que l'état qu'ils rendent publiable.
+- Toute livraison externe incertaine est vérifiée ou réconciliée avant une nouvelle émission logique ; les répétitions conservent la même identité d'événement.
+- Les clés d'idempotence de la tâche, de l'ingestion, de la transition métier et de l'événement externe restent distinctes parce qu'elles protègent des effets différents.
+
+#### Critères d'acceptation
+
+Le scénario est accepté lorsque les tests de conception et, ultérieurement, les tests d'exécution démontrent que :
+
+1. une échéance répétée ou un redémarrage du Scheduler ne crée pas deux occurrences métier ;
+2. une occurrence acceptée ne déclenche pas plusieurs tâches logiques équivalentes ;
+3. aucune source non approuvée ou méthode interdite n'est interrogée ;
+4. une permission révoquée bloque les acquisitions futures et les replis de méthode ;
+5. les connecteurs retournent des observations et des preuves, sans décider de la validité métier ;
+6. les Source Items restent distincts des opportunités canoniques ;
+7. une identité forte est nécessaire pour rattacher automatiquement et une ambiguïté conserve les dossiers séparés ;
+8. une analyse IA ne peut pas autoriser seule une fusion, un rejet ou une publication ;
+9. chaque information publiée est traçable jusqu'à une ou plusieurs preuves et sa provenance ;
+10. les informations inconnues ou contradictoires ne sont jamais complétées par invention ;
+11. les résultats partiels et les motifs d'incomplétude sont conservés et exposés explicitement ;
+12. la redélivrance d'une tâche ne duplique ni les publications, ni les transitions, ni les événements ;
+13. une annulation bloque les nouveaux effets non autorisés mais ne détruit pas les effets métier validés ;
+14. l'indisponibilité d'EventLink ne fait pas perdre les changements du catalogue ni l'intention de synchronisation ;
+15. les états de tâche, complétude, validation, opportunité, Source Item et livraison peuvent évoluer indépendamment sans contradiction.
+
+#### Limites et décisions reportées
+
+Cette décision fixe le parcours métier de référence, pas les signatures exactes des méthodes, les champs complets des DTO, les schémas PostgreSQL, les endpoints, les en-têtes, les formats de signature, les délais HTTP, les nombres de reprises, les quotas, les budgets chiffrés ou les fréquences de planification. Ces contrats et paramètres seront définis dans les décisions de l'étape 4 concernées puis vérifiés à l'étape 5.
+
+Aucun code, dossier d'implémentation, migration ou fichier de configuration n'est créé par cette décision. La découverte communautaire est un scénario distinct de la recherche personnalisée, du calcul de recommandations et de la synchronisation technique avec EventLink.
 
 ## Règle de maintenance du document
 
