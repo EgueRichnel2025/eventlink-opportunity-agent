@@ -2331,7 +2331,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; versions exactes, compatibilité, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5, après les scénarios de l’étape 4** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
-| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.13 validées le 2026-12-14 ; workflows, actualisation, preuves, échéances, reprise, transactions et contrats interservices sécurisés documentés ; transfert média et audit final restent à formaliser** |
+| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.14 validées le 2026-12-14 ; workflows, actualisation, preuves, échéances, reprise, transactions, contrats interservices et transfert média documentés ; audit transversal final et clôture à effectuer** |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
 ### Politique de commits Git
@@ -2512,6 +2512,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Sémantique des dates, échéances et fuseaux horaires | Distinction DATE/date seule et instant TIMESTAMPTZ ; provenance de l'expression temporelle ; fuseau IANA seulement lorsqu'il est explicitement justifié ; précision et inclusivité de l'échéance conservées ; heure ou fuseau manquant jamais inventé ; transitions d'expiration fondées sur une règle officielle et testable | **VALIDÉ — section 19.11** |
 | Frontières transactionnelles, concurrence et idempotence persistante | READ COMMITTED par défaut ; mutations métier et outbox atomiques ; inbox/idempotency records uniques ; transitions conditionnelles et contrôle de version ; réservations/leases atomiques ; résultats personnalisés persistés uniquement si leurs versions sont toujours actuelles ; quotas/budgets réservés sans dépassement ; verrous ciblés et transactions courtes ; aucune E/S réseau ou IA dans une transaction | **VALIDÉ — section 19.12** |
 | Contrats interservices, authentification et versionnement API/événements | API REST /api/v1 et schémas d'événements versionnés indépendamment ; évolutions additives compatibles et nouvelle majeure pour ruptures ; jetons Bearer opaques par service/environnement et autorisation par opération ; webhooks HMAC-SHA256 sur octets canoniques avec horodatage, event_id, anti-rejeu et rotation de clés ; limites d'entrée/débit par service et route ; Problem Details et contrats OpenAPI ; aucun endpoint EventLink supposé | **VALIDÉ — section 19.13** |
+| Transfert conditionnel des médias vers EventLink | Référence originale par défaut ; téléchargement temporaire uniquement pour un besoin prouvé et autorisé ; Source Governance, droits/conditions, SSRF, type réel, taille et ressources contrôlés ; transfert durable uniquement vers le stockage EventLink et si conservation/réutilisation permises ; checksum, idempotence, version et confirmation distinctes ; purge fiable des temporaires ; échec média isolé du cycle métier lorsque le média n'est pas essentiel | **VALIDÉ — section 19.14** |
 
 ## 15. Journal des décisions
 | Date | Décision / évolution | Conséquence |
@@ -2664,6 +2665,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de la sémantique des dates, échéances et fuseaux horaires (décision 19.11). | Les dates calendaires sans heure restent des DATE ; les instants précis sont stockés en UTC/TIMESTAMPTZ avec provenance du fuseau IANA lorsque celui-ci est établi. Les dates limites conservent leur texte d'origine, leur précision et la règle d'inclusivité/heure de clôture seulement si la source ou un contrat officiel la fournit. Aucun fuseau, heure de clôture, décalage ou instant UTC n'est inventé à partir de la langue, du domaine, de la géographie supposée ou du serveur. Les dates seules sont comparées dans leur contexte calendaire ; leur conversion en instant et toute expiration automatique attendent une règle officielle suffisamment claire. Les heures locales ambiguës ou inexistantes lors des changements d'heure restent à vérifier. Les échéances, alertes, actualisations et occurrences Scheduler utilisent les mêmes règles et conservent leur version tzdata lors de la reproduction. |
 | 2026-12-14 | Validation des frontières transactionnelles, de la concurrence et de l'idempotence persistante (décision 19.12). | Les transactions PostgreSQL restent courtes et suivent READ COMMITTED par défaut. La création/récupération d'une commande idempotente, la réservation d'une occurrence, les transitions d'une tâche, les leases, les quotas/budgets et la consommation des événements entrants sont protégés par des opérations atomiques, contraintes uniques et mises à jour conditionnelles. Une mutation canonique et son outbox sont persistées dans une même transaction ; les événements de recommandation et leurs intentions de livraison le sont également. Les workers calculent à partir de versions explicites et ne valident un résultat que si les versions de critères, opportunité et règles utilisées sont encore admissibles. Les courses concurrentes sont résolues par contrôle de version, réservation ou verrou ciblé ; les effets externes restent hors transaction et sont réconciliés en cas d'issue incertaine. Aucun appel réseau, LLM ou attente broker n'est exécuté dans une transaction ouverte. SERIALIZABLE n'est pas activé globalement ; son usage éventuel nécessite une justification et des tests propres à l'invariant. |
 | 2026-12-14 | Validation des contrats interservices, de l'authentification et du versionnement API/événements (décision 19.13). | L'API REST expose une version majeure explicite /api/v1 distincte de la version de schéma de chaque événement/webhook. Les changements additifs et non ambigus restent compatibles ; une rupture s'effectue sous une nouvelle version avec coexistence et dépréciation contrôlées. Les appels REST utilisent des jetons Bearer opaques par service et environnement, avec autorisation au niveau de chaque opération, rotation et révocation. Les webhooks s'appuient sur HMAC-SHA256 calculé sur une représentation canonique convenue incluant timestamp, event_id et octets exacts du corps ; la comparaison est en temps constant, l'horodatage est vérifié et event_id est dédupliqué de façon durable. La rotation permet une courte coexistence de clés identifiées. Les limites de débit et de taille sont coordonnées par service/route ; 429 expose Retry-After. OpenAPI, schémas d'événements, Problem Details et tests de compatibilité sont requis. Les noms d'endpoints et formats précis restent à convenir avec EventLink, sans supposer une API distante non confirmée. |
+| 2026-12-14 | Validation du transfert conditionnel des médias vers EventLink (décision 19.14). | Le référencement des médias d'origine et de leur provenance reste le comportement par défaut. Un téléchargement temporaire ou un transfert durable n'est déclenché que si le média apporte une valeur fonctionnelle et que l'accès, l'usage, la conservation et le transfert sont autorisés. Les URL, redirections, protocoles, type réel, taille, dimensions, ressources et contenus non fiables sont contrôlés ; aucun contournement de refus ou de droits n'est permis. Les copies durables utiles et permises sont transférées vers le stockage détenu par EventLink, jamais vers un stockage objet permanent propre à Opportunity Agent. L'identité du transfert, la version, l'empreinte et la confirmation distante empêchent les doublons ; un résultat incertain est réconcilié avant renvoi. Les temporaires, miniatures et caches sont purgés selon une durée contrôlée, même après erreur/annulation. Un échec média ne bloque pas une opportunité indépendante lorsque le média n'est pas essentiel. |
 | 2026-12-14 | Définition des contrôles d'architecture et de conformité du dépôt (décision 18.22). | Un contrôle interne AST/graphe d'imports, exécuté localement et dans pytest/CI, vérifie frontières, cycles, imports interdits, modèles ORM et secrets. Les contrôles rapides de qualité, tests, sécurité, build et Compose deviennent bloquants avant fusion ; les campagnes lentes restent séparées. |
 | 2026-12-14 | Validation de `icalendar` pour le parsing initial des calendriers — décision 17.85. | `icalendar` 7.3.3 est retenu pour parser les fichiers iCalendar `.ics`, avec référence de version publiée le 8 décembre 2026, compatibilité Python 3.14 déclarée et licence BSD-2-Clause à revérifier lors du verrouillage. HTTPX réalise le téléchargement ; le parseur n'accède pas lui-même au réseau. Périmètre initial centré sur `VEVENT` ; `VTODO`, `VJOURNAL` et `VALARM` ne deviennent pas des opportunités. Conserver UID, dates, fuseaux/VTIMEZONE, propriétés utiles et provenance. Distinguer DATE, DATE-TIME UTC, DATE-TIME avec TZID et date/heure flottante ; aucune attribution arbitraire de fuseau. Préserver RRULE, RDATE, EXDATE et RECURRENCE-ID ; ne pas développer sans borne les occurrences. Aucun moteur additionnel de récurrence n'est retenu : `recurring-ical-events` (LGPL-3.0-or-later) est seulement un candidat soumis à revue de licence et d'architecture. Contenus et URL non fiables, tailles/profondeur/temps limités, erreurs explicites, UID interprété dans le contexte de la source. Versions, conversions temporelles, récurrences, licences et tests Python 3.14 à l'étape 3. |
 | 2026-12-14 | Validation du parsing initial de JSON Feed — décision 17.84. | Utiliser le module standard `json` de Python pour décoder JSON Feed et les modèles Pydantic déjà retenus pour valider et normaliser le format, sans dépendance spécialisée. Cibler JSON Feed 1.1 et accepter 1.0 en compatibilité ; reconnaître `application/feed+json` et `application/json` seulement lorsque le document valide effectivement le schéma JSON Feed. Exiger `version`, `title`, `items` et un identifiant `id` non vide pour chaque élément ingéré. Extraire les titres, URL, contenus texte/HTML, auteurs, tags, dates, pièces jointes et métadonnées lorsqu'ils existent ; préserver sans interprétation arbitraire les extensions inconnues. Limiter taille, profondeur, nombre d'éléments et ressources ; rejeter JSON invalide, clés dupliquées et constantes non standard ; contenus non fiables, provenance et réingestion idempotente. Une entrée absente d'un instantané ultérieur ne prouve pas sa suppression. Versions, limites, modèles et tests Python 3.14 à l'étape 3. |
@@ -3735,7 +3737,7 @@ L’API REST transporte les commandes et demandes ; les webhooks signalent les �
 
 #### 4. Périmètre et évolutions possibles
 
-Aucun stockage objet propre à Opportunity Agent (S3 ou compatible) n’est ajouté au socle initial. Il pourra être réévalué uniquement si un besoin démontré de volume, de performance ou d’indépendance du stockage le justifie, après comparaison et validation séparées. Le mécanisme exact de transfert, les tailles maximales, les formats autorisés, la durée de vie des temporaires et les politiques de purge seront détaillés dans les contrats et workflows des étapes 3 et 4.
+Aucun stockage objet propre à Opportunity Agent (S3 ou compatible) n’est ajouté au socle initial. Il pourra être réévalué uniquement si un besoin démontré de volume, de performance ou d’indépendance du stockage le justifie, après comparaison et validation séparées. Le parcours fonctionnel de transfert, les conditions d'autorisation, les contrôles de sécurité, l'idempotence, les confirmations et la purge sont formalisés en section 19.14. Les formats effectivement acceptés par EventLink, limites numériques, tailles, dimensions, délais, durée de vie des temporaires et commandes d'API sont confirmés dans le contrat interservices puis verrouillés et testés à l'étape 5.
 
 **Périmètre initial :** PostgreSQL pour les métadonnées et références ; espace local temporaire avec purge automatique pour les traitements nécessaires ; stockage durable des médias conservés dans EventLink après transfert autorisé via son API sécurisée.
 
@@ -9591,6 +9593,141 @@ Cette décision fixe les responsabilités, mécanismes et règles de compatibili
 Aucun serveur OAuth2, fournisseur d'identité, service WAF, API non confirmée ou composant de gestion de secrets supplémentaire n'est ajouté par cette décision.
 
 Aucun endpoint, jeton, secret, webhook, migration ou fichier de code n'est créé.
+
+### 19.14 Transfert conditionnel des médias vers EventLink
+
+**DÉCISION VALIDÉE LE 14 DÉCEMBRE 2026.** Opportunity Agent ne crée pas une bibliothèque permanente indépendante de médias. Il conserve par défaut les références et métadonnées des médias d'origine. Lorsqu'une copie durable apporte une valeur réelle à EventLink et que l'accès, l'usage, la conservation et le transfert sont autorisés, l'agent transfère la copie vers le stockage détenu par EventLink conformément à la décision 17.23 et aux contrats interservices 19.13.
+
+#### Principes et conditions d'admissibilité
+
+Le transfert média suit les principes suivants :
+1. **Référence par défaut :** URL d'origine, Source Item, source, provenance, date de collecte, type de média et restrictions connues sont conservés ; aucun téléchargement automatique n'est présumé nécessaire.
+2. **Nécessité fonctionnelle :** télécharger ou transférer uniquement si cela sert un cas d'usage EventLink concret (illustration, aperçu, pièce autorisée) ou une étape de traitement explicitement prévue.
+3. **Autorisation distincte :** le droit de consulter une URL n'implique pas le droit de stocker durablement, transformer, redistribuer ou transférer le média. Les conditions de la source, licence, droits, consentement et restrictions connus sont vérifiés.
+4. **Destination EventLink :** les copies durables autorisées sont transférées vers le service de stockage/gestion média d'EventLink ; Opportunity Agent ne maintient pas de bucket ou stockage objet permanent dans le socle initial.
+5. **Refus prudent :** si les droits, conditions ou possibilités de transfert sont incertains ou interdits, conserver uniquement la référence permise et signaler la limitation ; ne pas contourner la restriction.
+6. **Indépendance du métier :** le transfert d'un média facultatif ne bloque pas la publication ou mise à jour d'une opportunité dont les informations essentielles sont valides. Si un média est explicitement requis par un contrat, son absence est représentée comme une dépendance non satisfaite, pas masquée.
+
+#### Provenance et métadonnées du média
+
+Chaque référence média conserve, lorsque disponible :
+- identifiant stable du média et Source Item/opportunité associés ;
+- URL originale et référence de provenance ;
+- organisme/source, date de récupération et version du document/publication ;
+- type déclaré et type MIME réellement détecté ;
+- taille, dimensions, durée, codec ou autres métadonnées utiles selon le type ;
+- empreinte cryptographique du contenu téléchargé (SHA-256) ;
+- droits, licence, restrictions et décision d'autorisation applicables ;
+- statut de l'accès, du téléchargement temporaire, du transfert et de la confirmation EventLink ;
+- identifiant de transfert/idempotence, version et référence média retournée par EventLink ;
+- date de purge prévue pour tout artefact temporaire.
+
+Une URL temporaire, un jeton d'accès, une signature d'URL ou des informations d'authentification ne sont jamais exposés comme référence publique durable ni consignés dans les logs.
+
+#### Contrôles avant accès et téléchargement
+
+Avant tout téléchargement :
+1. le cas d'usage justifie le média et sa destination ;
+2. Source Governance vérifie la source, son état, ses conditions d'utilisation et les autorisations applicables ;
+3. les contrôles d'URL et de redirection limitent SSRF, réseaux privés, adresses locales, protocoles non autorisés et changements d'origine non approuvés ;
+4. l'accès suit HTTP-first et les règles robots/quotas/limitation de débit déjà approuvées ; Playwright n'est pas un moyen de contourner un refus ;
+5. le connecteur contrôle le statut, les redirections, l'en-tête et surtout le type réel du contenu téléchargé ;
+6. la taille, le nombre de pages/frames, les dimensions, la durée, la profondeur de décodage et les ressources CPU/mémoire sont bornés selon le type ;
+7. les fichiers mal formés, polyglottes, trompeurs, exécutables ou non pris en charge sont rejetés ou isolés selon la politique de sécurité ;
+8. les contenus sont traités comme données non fiables ; aucune instruction embarquée dans un média ou métadonnée ne devient une autorisation opérationnelle.
+
+Les types de médias effectivement acceptés pour transfert sont limités à une allowlist définie par le contrat EventLink. Une extension de fichier ou un MIME déclaré par la source ne suffit jamais à établir le type réel. Les conversions et miniatures ne sont exécutées que si elles sont nécessaires, autorisées et effectuées par le pipeline sécurisé prévu.
+
+#### Séquence de transfert
+
+1. **Demande.** Un workflow métier crée une demande de transfert liée à un média, une version, un usage et une destination EventLink.
+2. **Autorisation.** Source Governance et la politique média déterminent si le média peut être accédé, copié, transformé et transféré. Les permissions d'accès, de conservation et de transfert sont évaluées séparément.
+3. **Prévalidation.** Le système vérifie URL, redirections, origine, type attendu, limites et présence éventuelle d'une copie déjà transférée pour la même version/empreinte.
+4. **Téléchargement temporaire.** HTTPX récupère le média dans un espace temporaire contrôlé. Toute navigation complémentaire éventuelle suit le périmètre et les autorisations existants.
+5. **Validation du contenu.** Le type réel, taille, dimensions, durée, structure et intégrité sont vérifiés. Une empreinte SHA-256 est calculée sur les octets validés.
+6. **Préparation.** Si nécessaire, les transformations autorisées produisent une variante temporaire avec sa propre empreinte, ses paramètres et le lien vers l'original.
+7. **Réservation idempotente.** Une identité de transfert stable est créée à partir du média/version/usage/destination et protégée par une contrainte d'unicité. Une répétition identique retrouve la demande existante.
+8. **Envoi.** L'adaptateur média EventLink transmet le fichier et les métadonnées via l'interface HTTPS sécurisée réellement convenue. L'appel réseau s'effectue hors transaction PostgreSQL.
+9. **Réception et confirmation.** Un accusé technique est distingué de la confirmation du stockage média. La référence EventLink, la version, l'empreinte retournée ou vérifiable et le statut final sont enregistrés.
+10. **Réconciliation.** Après timeout ou réponse perdue, interroger l'état distant par identifiant de transfert ou clé idempotente avant de renvoyer le contenu. Ne pas créer une seconde copie parce que l'accusé a été perdu.
+11. **Purge.** Les téléchargements, transformations, miniatures et caches temporaires sont supprimés après transfert confirmé ou selon le résultat terminal. Les échecs de purge sont détectés et repris de façon contrôlée.
+12. **Restitution.** Le workflow transmet à EventLink la référence durable confirmée et son statut ; EventLink gère affichage, association au compte et présentation.
+
+L'outbox et les états de livraison restent distincts des états du cycle de vie canonique, du téléchargement local et de la confirmation de stockage EventLink. Le transfert ne rend pas une opportunité publiable et une opportunité publiée ne prouve pas que son média est disponible.
+
+#### États et erreurs du transfert
+
+| État logique | Signification |
+|---|---|
+| NOT_REQUIRED | Une référence originale suffit ; aucune copie durable n'est nécessaire |
+| NOT_AUTHORIZED | Accès, conservation ou transfert non autorisé ; aucune tentative de contournement |
+| PENDING | Transfert justifié, autorisé et en attente |
+| DOWNLOADING | Récupération temporaire autorisée en cours |
+| VALIDATING | Contrôles de sécurité/intégrité du contenu en cours |
+| UPLOADING | Envoi à EventLink en cours |
+| DELIVERED | Accusé technique reçu ; stockage métier pas encore confirmé |
+| CONFIRMED | EventLink a confirmé la copie durable et retourné sa référence |
+| FAILED | Échec terminal selon les politiques de reprise |
+| QUARANTINED | Type, résultat distant, droits ou intégrité ambigus nécessitant une résolution contrôlée |
+| PURGE_PENDING | Artefact temporaire en attente de suppression |
+| PURGED | Artefact temporaire supprimé et purge vérifiée |
+
+Ces états n'ajoutent pas un cycle métier concurrent. Ils décrivent l'opération de transfert et restent distincts de la tâche, de la disponibilité de l'opportunité et de la confirmation d'autres événements EventLink.
+
+#### Stockage temporaire, rétention et purge
+
+- Les téléchargements et transformations se font dans un espace temporaire isolé et non servi publiquement.
+- Le nom de fichier fourni par la source n'est jamais utilisé directement comme chemin ; des noms internes aléatoires et des chemins confinés sont utilisés.
+- Les tailles, nombres de fichiers et ressources cumulées sont bornés par tâche et par source.
+- Les artefacts temporaires sont purgés après confirmation du transfert, après échec terminal ou après annulation dès que leur conservation n'est plus nécessaire à une reprise autorisée.
+- Une réponse ou une exception ne doit pas sauter la purge : le nettoyage est rattaché au cycle de vie durable et surveillé séparément.
+- Un échec de suppression place l'artefact en PURGE_PENDING, produit une métrique/alerte sans recopier le contenu et déclenche un nettoyage borné.
+- Les copies durables sont conservées dans EventLink. L'agent garde les seules métadonnées et références nécessaires, soumises à REV-06 et aux règles d'effacement.
+- Une suppression ou révocation applicable au média est propagée via les contrats EventLink et les règles de rétention ; elle ne doit pas supprimer un original externe ni un artefact hors du contrôle de l'agent sans autorisation.
+
+#### Résilience, idempotence et coûts
+
+- L'identité du transfert est stable pour une même version de média, finalité et destination ; une version ou empreinte nouvelle crée une nouvelle opération reliée à l'historique.
+- Une clé répétée avec un contenu différent est rejetée.
+- Les retries de téléchargement et d'envoi sont bornés, soumis à 19.9, aux quotas de source et aux budgets de transfert.
+- Les erreurs 403, refus de droits, type interdit et contrat incompatible ne déclenchent pas de retry automatique.
+- Les réponses 429 respectent Retry-After et les limites de débit ; le transfert ne contourne pas un quota via un autre connecteur.
+- Un transfert facultatif en échec conserve la référence autorisée et le motif, sans annuler l'opportunité.
+- Une réponse distante incertaine est réconciliée avec EventLink avant une nouvelle émission.
+- La reprise après incident (19.10) relit l'état durable du transfert, vérifie les artefacts temporaires, l'empreinte, l'autorisation et la confirmation distante avant de poursuivre.
+
+#### Critères d'acceptation
+
+Le scénario est accepté lorsque les tests démontrent que :
+
+1. une référence originale est préférée lorsqu'aucune copie durable n'est nécessaire ;
+2. un téléchargement ne débute qu'après justification fonctionnelle et contrôle de source ;
+3. accès, transformation, conservation et transfert sont autorisés séparément ;
+4. une interdiction ou incertitude de droits entraîne un refus prudent sans contournement ;
+5. les protections SSRF, redirections inter-origines, protocoles et réseaux privés sont appliquées ;
+6. le type réel est vérifié indépendamment de l'extension et du MIME déclaré ;
+7. les fichiers trop volumineux, mal formés ou non pris en charge sont rejetés/isolés ;
+8. les ressources de décodage et transformations sont bornées ;
+9. les empreintes SHA-256 lient le contenu validé et la version transférée ;
+10. une répétition identique du transfert retrouve la même opération distante ;
+11. une clé d'idempotence réutilisée avec des octets différents est rejetée ;
+12. un timeout après envoi déclenche une réconciliation avant renvoi ;
+13. un accusé technique n'est pas confondu avec CONFIRMED ;
+14. la référence durable EventLink est conservée après confirmation ;
+15. un échec de média facultatif ne bloque pas le cycle métier de l'opportunité ;
+16. les temporaires sont purgés après succès, échec ou annulation ;
+17. un échec de purge est détecté et repris sans divulguer le contenu ;
+18. aucune copie durable permanente n'est conservée dans un stockage propre à l'agent ;
+19. les révocations et suppressions applicables suivent les règles REV-06 ;
+20. les limites de source, budgets, 429/Retry-After et retries 19.9 sont respectés.
+
+#### Limites et décisions reportées
+
+Cette décision fixe les conditions d'admissibilité, responsabilités, contrôles, séquence, états et garanties d'idempotence. Les types et formats acceptés par EventLink, endpoints réels, champs de métadonnées, tailles/dimensions/durées maximales, délais, durée de vie des temporaires, formats de miniatures, politique de checksum distante et commandes d'effacement sont convenus avec EventLink puis verrouillés par tests à l'étape 5.
+
+Aucun stockage objet propre, service antivirus, CDN ou pipeline de transformation supplémentaire n'est ajouté au socle initial sans besoin démontré et décision distincte.
+
+Aucun média réel n'est téléchargé ou transféré pendant cette phase de conception ; aucun code ou configuration n'est créé.
 
 ## Règle de maintenance du document
 
