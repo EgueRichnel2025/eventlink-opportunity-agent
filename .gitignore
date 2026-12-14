@@ -150,7 +150,10 @@ activemq-data/
 *.sage.py
 
 # Environments
+# Local environment files and secrets
 .env
+.env.*
+!.env.example
 .envrc
 .venv
 env/
