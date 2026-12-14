@@ -5884,38 +5884,46 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 <pre>
 eventlink-opportunity-agent/
 │
-├── backend/                       # Application Python Opportunity Agent
+├── backend/                       # Projet Python unique Opportunity Agent
+│   ├── .python-version            # Python 3.14.11
+│   ├── pyproject.toml             # Dépendances et outils Python
+│   ├── uv.lock                    # Résolution reproductible
 │   ├── src/
 │   │   └── opportunity_agent/
-│   │       ├── api/               # API HTTP FastAPI et contrats d'entrée/sortie
+│   │       ├── api/               # Adaptateur HTTP entrant FastAPI
 │   │       ├── application/       # Cas d'utilisation, orchestration et workflows
 │   │       ├── domain/            # Entités, règles et invariants métier
-│   │       ├── connectors/        # Collecte entrante depuis les sources autorisées
+│   │       ├── connectors/        # Collecte depuis les sources autorisées
 │   │       ├── ai/                # Analyse, extraction, embeddings et RAG
-│   │       ├── integrations/      # Adaptateurs vers EventLink et fournisseurs externes
-│   │       ├── persistence/       # Accès PostgreSQL et implémentations de stockage
-│   │       ├── messaging/         # Tâches asynchrones et contrats de messages
-│   │       ├── scheduling/        # Déclenchements et planification applicative
-│   │       ├── observability/     # Instrumentation, logs, métriques et traces applicatives
-│   │       ├── configuration/    # Paramètres typés et chargement de configuration
-│   │       └── bootstrap/         # Composition des dépendances et démarrage des processus
+│   │       ├── integrations/      # Communications sortantes vers les systèmes externes
+│   │       ├── persistence/      # PostgreSQL et implémentations de stockage
+│   │       ├── messaging/         # Exécution asynchrone Dramatiq/RabbitMQ
+│   │       ├── scheduling/        # Déclenchements temporels APScheduler
+│   │       ├── observability/     # Instrumentation et conventions de télémétrie
+│   │       ├── configuration/    # Paramètres typés et secrets d'exécution
+│   │       └── bootstrap/         # Composition et démarrage des processus
 │   │
-│   ├── migrations/                # Révisions Alembic du schéma PostgreSQL
+│   ├── migrations/                # Révisions Alembic
 │   └── tests/                     # Tests du backend
 │
-├── infrastructure/                # Configuration des services et de l'exécution
-│   ├── docker/                    # Instructions et fichiers de construction des images
-│   ├── compose/                   # Fichiers Docker Compose et profils d'environnement
-│   ├── postgres/                  # Configuration et initialisation PostgreSQL
-│   ├── rabbitmq/                  # Configuration et définitions RabbitMQ
-│   └── observability/             # Configuration Prometheus, Collector et Jaeger
+├── infrastructure/                # Définitions des services et de l'exécution
+│   ├── docker/
+│   ├── compose/
+│   ├── postgres/
+│   ├── rabbitmq/
+│   └── observability/
 │
 ├── docs/                          # Documentation de conception et d'exploitation
-├── scripts/                       # Scripts explicites de développement et de maintenance
-├── .github/                       # Workflows GitHub Actions
+├── scripts/                       # Commandes de développement, qualité et opérations
+├── .github/                       # Workflows GitHub Actions et modèles de PR
 │
+├── .dockerignore
+├── .editorconfig
+├── .gitattributes
 ├── .gitignore
 ├── README.md
+├── CONTRIBUTING.md
+├── SECURITY.md
 └── LICENSE
 </pre>
 
@@ -5935,7 +5943,7 @@ eventlink-opportunity-agent/
 #### Conséquences et limites de cette décision
 
 - La séparation visible des stacks au premier niveau du dépôt est obligatoire et ne peut être réduite à une simple convention interne au code.
-- Les noms approuvés ci-dessus constituent la base de l'arborescence ; les sous-dossiers internes et fichiers précis seront décidés dans les décisions suivantes de l'étape 3.
+- Les noms approuvés ci-dessus constituent la base de l'arborescence ; les sous-dossiers internes et fichiers précis sont détaillés dans les décisions 18.2 à 18.21. Les fichiers d'implémentation et leurs versions reproductibles seront créés et qualifiés à l'étape 5.
 - Les dossiers ne sont pas créés et aucun composant n'est implémenté par la présente décision. L'étape 3 reste une étape de conception jusqu'à sa clôture ; l'implémentation demeure bloquée par la règle des étapes 1 à 4.
 - Toute évolution ultérieure de cette structure doit préciser le problème résolu, les frontières concernées, les dépendances autorisées et l'impact sur la lisibilité du dépôt.
 
@@ -6053,7 +6061,7 @@ Les implémentations concrètes résident dans leurs modules adaptateurs respect
 
 ### 18.4 Organisation interne du module application/
 
-**Décision validée le 14 décembre 2026 :** le module application/ est organisé en cinq sous-ensembles dont les noms indiquent immédiatement leur responsabilité : use_cases/, workflows/, ports/, contracts/ et errors/. Cette organisation précise la structure interne sans modifier les dix modules racine approuvés en 18.1 et respecte les directions de dépendances de 18.3.
+**Décision validée le 14 décembre 2026 :** le module application/ est organisé en six sous-ensembles dont les noms indiquent immédiatement leur responsabilité : use_cases/, orchestration/, workflows/, ports/, contracts/ et errors/. Cette organisation précise la structure interne sans modifier les dix modules applicatifs principaux ni les deux modules transversaux configuration/ et bootstrap/ définis en 18.1 ; elle respecte les directions de dépendances de 18.3.
 
 #### Arborescence approuvée
 
@@ -6100,6 +6108,7 @@ Ces répertoires constituent les frontières de responsabilité approuvées. Les
 | Sous-module | Responsabilité | Ne doit pas contenir |
 |---|---|---|
 | use_cases/ | Exprimer les intentions applicatives et exécuter une opération identifiable en coordonnant le domaine et les ports | Endpoints FastAPI, requêtes SQL directes, SDK fournisseurs ou orchestration propre au broker |
+| orchestration/ | Piloter le cycle de vie durable des tâches, priorités, budgets, dépendances, concurrence, annulation et reprise des exécutions | Définition détaillée des parcours métier, moteur de planification APScheduler ou exécution de tâches par Dramatiq |
 | workflows/ | Coordonner des parcours composés de plusieurs étapes, pouvant être asynchrones, interrompus, repris ou achevés partiellement | Configuration RabbitMQ/Dramatiq, état durable conservé uniquement en mémoire, accès direct aux adaptateurs concrets |
 | ports/ | Définir les interfaces des capacités requises par les cas d'utilisation et workflows | Clients HTTP, implémentations SQLAlchemy, SDK IA, code fournisseur ou configuration d'infrastructure |
 | contracts/ | Définir les données typées qui entrent dans l'application ou en sortent, de façon indépendante du transport | Schémas FastAPI, modèles ORM, messages sérialisés propres à RabbitMQ ou objets natifs d'un fournisseur |
@@ -6109,6 +6118,7 @@ Ces répertoires constituent les frontières de responsabilité approuvées. Les
 
 - **Un cas d'utilisation exprime une intention précise.** Exemples : démarrer une recherche, valider une opportunité, demander une analyse, créer une recommandation ou synchroniser un résultat avec EventLink. Son entrée est une commande ou une requête typée ; sa sortie est un résultat applicatif explicite.
 - **Un workflow représente un parcours composé.** Il coordonne plusieurs étapes métier ou applicatives, gère les résultats partiels et les transitions de parcours, et peut demander l'exécution différée de tâches par un port. Les durées d'attente et les états nécessaires à la reprise ne reposent pas uniquement sur la mémoire du processus ; leur persistance suit les décisions métier et PostgreSQL déjà retenus.
+- **orchestration/ pilote l'exécution, pas le contenu métier.** L'Agent Orchestrator accepte les demandes, contrôle l'état durable, les budgets, les dépendances, la concurrence, l'annulation et la reprise ; les workflows définissent les parcours, APScheduler déclenche les échéances et Dramatiq exécute les unités de travail.
 - **Les cas d'utilisation peuvent déclencher les workflows.** La dépendance interne autorisée va de use_cases/ vers workflows/ lorsque le scénario le justifie. Un workflow ne réimporte pas les classes de cas d'utilisation pour construire une dépendance circulaire ; il utilise le domaine et les ports dont son parcours a besoin.
 - **Aucun doublon de logique.** Une règle métier appartient à domain/, l'intention applicative à use_cases/, la coordination longue à workflows/, l'accès externe à l'implémentation d'un port et le transport à l'adaptateur correspondant.
 - **Les groupes sont fonctionnels, pas technologiques.** use_cases/ et workflows/ sont regroupés par capacités métier (découverte, cycle de vie, rapprochement des publications sources, recommandations, assistance documentaire et synchronisation), jamais par fournisseur IA, base de données ou framework Web.
@@ -6152,12 +6162,13 @@ application/errors/ contient les erreurs que les cas d'utilisation et workflows 
 - Les cas d'utilisation et workflows dépendent de domain/ et des contrats applicatifs appropriés. Les ports ne dépendent pas de leurs implémentations ; les adaptateurs techniques réalisent les ports selon 18.3.
 - Les commandes, requêtes et résultats sont indépendants des transports et bibliothèques de persistance ; aucune requête FastAPI, classe SQLAlchemy, exception de fournisseur ou enveloppe RabbitMQ ne traverse ces contrats.
 - Le graphe d'import doit rester acyclique. Une vérification automatique devra empêcher les dépendances inverses, les imports circulaires et le couplage des cas d'utilisation aux détails techniques.
-- Des tests d'architecture vérifieront les frontières entre les cinq sous-ensembles et les dix modules racine ; les noms précis des tests et l'outil de contrôle seront décidés avant la clôture de l'étape 3.
+- Le module application/ comprend les six sous-ensembles use_cases/, orchestration/, workflows/, ports/, contracts/ et errors/ ; l'orchestrateur peut coordonner les workflows via leurs contrats sans importer de mécanisme concret de transport ou de planification.
+- Des tests d'architecture vérifieront les frontières entre les six sous-ensembles et les dix modules applicatifs principaux, avec les deux modules transversaux configuration/ et bootstrap/.
 
 #### Conséquences et limites
 
-- Cette décision complète 18.1 et 18.3 ; elle ne change ni le nom de application/ ni les dix modules racine approuvés.
-- Les cinq sous-ensembles et les frontières de responsabilité sont approuvés ; les familles métier et les conventions de nommage de use_cases/ sont détaillées en 18.5. La liste des classes, fichiers et signatures sera décidée progressivement.
+- Cette décision complète 18.1 et 18.3 ; elle ne change ni le nom de application/ ni les dix modules applicatifs principaux et deux modules transversaux définis dans l'arborescence racine.
+- Les six sous-ensembles et leurs frontières de responsabilité sont approuvés ; les familles métier et les conventions de nommage de use_cases/ sont détaillées en 18.5. La liste des classes, fichiers et signatures sera décidée progressivement.
 - La séparation commandes/requêtes/résultats ne crée pas un CQRS complet ni des bases de données distinctes.
 - Aucun dossier, fichier applicatif, dépendance ou service n'est créé par cette décision. L'étape 3 reste une étape de conception et l'implémentation reste bloquée jusqu'à la validation suffisante des étapes 1 à 4.
 
