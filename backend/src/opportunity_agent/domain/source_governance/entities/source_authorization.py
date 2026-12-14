@@ -5,8 +5,8 @@ from datetime import datetime
 
 from opportunity_agent.domain.shared.errors import InvalidValueObject, InvariantViolation
 from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
-from opportunity_agent.domain.source_governance.value_objects.approved_scope import ApprovedScope
-from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+from opportunity_agent.domain.source_governance.value_objects import (
+    ApprovedScope,
     GovernanceStatus,
 )
 

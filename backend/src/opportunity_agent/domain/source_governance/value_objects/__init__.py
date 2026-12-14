@@ -1,6 +1,6 @@
-"""Source governance enums and immutable approval scope."""
+"""Source governance approval scopes, enums, and immutable value objects."""
 
-from .approved_scope import ApprovedScope
+from .approved_scope import ApprovedScope, ApprovedUse
 from .source_access_status import (
     GovernanceStatus,
     OperationalStatus,
@@ -10,6 +10,7 @@ from .source_access_status import (
 
 __all__ = [
     "ApprovedScope",
+    "ApprovedUse",
     "GovernanceStatus",
     "OperationalStatus",
     "SourceAccessMethod",
