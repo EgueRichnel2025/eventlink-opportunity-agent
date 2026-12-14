@@ -2331,7 +2331,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; versions exactes, compatibilité, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5, après les scénarios de l’étape 4** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
-| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.5 validées le 2026-12-14 ; découverte communautaire, traitement canonique, recherche ponctuelle, veille persistante et synchronisation EventLink documentés ; assistance, actualisation et résilience à formaliser** |
+| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.6 validées le 2026-12-14 ; découverte communautaire, traitement canonique, recherche ponctuelle, veille persistante, synchronisation EventLink et assistance conversationnelle documentés ; actualisation et résilience à formaliser** |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
 ### Politique de commits Git
@@ -2504,6 +2504,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Recherche personnalisée ponctuelle et recommandations | Commande EventLink authentifiée, idempotente et versionnée ; référence de profil opaque et critères minimaux ; consultation du catalogue prioritaire ; découverte externe seulement si la couverture est insuffisante ; contraintes impératives avant préférences ; critères SATISFIED/NOT_SATISFIED/UNKNOWN ; recommandation explicable ; contrôle final de version et d'autorisation avant livraison | **VALIDÉ — section 19.3** |
 | Veille personnalisée persistante | Veille et profil maîtres détenus par EventLink ; déclencheurs événementiels sur nouvelles opportunités et changements significatifs, complétés par évaluations planifiées ; coalescence/idempotence des déclencheurs ; réévaluation ciblée sur version de critères valide ; recommandations versionnées et différentielles ; suspension, révocation, purge et contrôle d'autorisation avant chaque livraison | **VALIDÉ — section 19.4** |
 | Synchronisation des opportunités et recommandations avec EventLink | Deux flux métier distincts ; événements immuables et versionnés ; outbox transactionnelle ; livraison idempotente ; accusé technique séparé de la confirmation métier ; contrôle d'ordre des versions ; réconciliation avant renvoi incertain ; correction canonique traçable ; authentification et signature des échanges | **VALIDÉ — section 19.5** |
+| Assistance conversationnelle et synthèse documentaire | Intentions QUESTION/SUMMARY/COMPARISON/ELIGIBILITY_CHECK/DOCUMENT_GUIDANCE ; catalogue et preuves consultés en priorité ; récupération hybride et contexte traçable ; recherche externe ciblée et autorisée seulement si les preuves sont insuffisantes ; réponses validées avec CONFIRMÉ/INCERTAIN/CONTRADICTOIRE ; abstention, citations, comparaison homogène, sécurité des contenus et absence d'effet métier implicite | **VALIDÉ — section 19.6** |
 
 ## 15. Journal des décisions
 | Date | Décision / évolution | Conséquence |
@@ -2648,6 +2649,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de la recherche personnalisée ponctuelle et des recommandations (décision 19.3). | EventLink transmet une demande authentifiée, idempotente, assortie d'une référence de profil opaque, de critères minimaux et de leur version. Le catalogue canonique est consulté en priorité ; une recherche externe ciblée n'est lancée que si la couverture est insuffisante et dans les limites autorisées. Le Recommendation Engine applique les contraintes impératives avant les préférences et conserve SATISFIED, NOT_SATISFIED et UNKNOWN sans convertir l'inconnu en satisfaction. Les résultats sont explicables, contextualisés et versionnés ; la version et l'autorisation sont vérifiées à nouveau avant livraison. EventLink conserve la propriété des profils, de l'affichage et des notifications ; une révocation bloque les traitements personnalisés différés et déclenche les règles REV-06. |
 | 2026-12-14 | Validation de la veille personnalisée persistante (décision 19.4). | EventLink reste propriétaire des veilles, profils, critères et autorisations. Les évaluations sont déclenchées par les créations et modifications importantes du catalogue ainsi que par des échéances planifiées et des changements de critères. Les déclencheurs simultanés sont coalescés par identité logique et versions pour éviter les calculs redondants. Le système sélectionne uniquement les veilles potentiellement concernées, réévalue leurs opportunités avec la dernière version autorisée, compare les résultats antérieurs et ne produit un événement que pour une création, modification ou invalidation réelle de recommandation. Les livraisons sont versionnées, idempotentes et revalidées avant envoi ; suspension, expiration, révocation, suppression et désynchronisation arrêtent les traitements concernés. EventLink reste seul responsable de l'affichage et des notifications. |
 | 2026-12-14 | Validation de la synchronisation des opportunités et recommandations avec EventLink (décision 19.5). | La synchronisation est séparée en deux flux : mutations du catalogue d'opportunités et changements de recommandations personnalisées. Chaque mutation locale transmissible et son événement outbox sont enregistrés atomiquement dans PostgreSQL ; l'événement est immuable, versionné, stablement identifié et livré de façon idempotente. L'accusé technique d'EventLink ne vaut pas confirmation métier : seuls le retour métier positif ou la réconciliation distante permettent de déclarer l'opération confirmée. Les réponses perdues sont vérifiées avant renvoi, les versions anciennes ne régressent pas l'état distant, et les divergences non résolues sont mises en quarantaine. Les corrections canoniques conservent leur filiation et EventLink reste responsable de l'affichage et des notifications. Les transports sont authentifiés, signés et protégés contre le rejeu ; les endpoints et contrats détaillés restent à convenir avec EventLink. |
+| 2026-12-14 | Validation de l'assistance conversationnelle et de la synthèse documentaire (décision 19.6). | L'assistance est un workflow indépendant qui consulte d'abord le catalogue, les documents et les preuves déjà accessibles. Il distingue QUESTION, SUMMARY, COMPARISON, ELIGIBILITY_CHECK et DOCUMENT_GUIDANCE ; combine les filtres structurés et Knowledge Retrieval/RAG ; vérifie la suffisance et la cohérence des preuves avant génération ; et n'engage une découverte externe que si une lacune pertinente le justifie et que les sources sont autorisées. Les réponses séparent les affirmations confirmées, incertaines et contradictoires, conservent citations et versions, et s'abstiennent lorsque les preuves sont insuffisantes. Le LLM formule et synthétise sans devenir autorité métier ; les contenus sont traités comme données non fiables. L'assistance ne modifie pas le catalogue, ne crée pas de veille implicitement et ne notifie pas l'utilisateur ; EventLink garde la propriété de la conversation et de sa présentation. |
 | 2026-12-14 | Définition des contrôles d'architecture et de conformité du dépôt (décision 18.22). | Un contrôle interne AST/graphe d'imports, exécuté localement et dans pytest/CI, vérifie frontières, cycles, imports interdits, modèles ORM et secrets. Les contrôles rapides de qualité, tests, sécurité, build et Compose deviennent bloquants avant fusion ; les campagnes lentes restent séparées. |
 | 2026-12-14 | Validation de `icalendar` pour le parsing initial des calendriers — décision 17.85. | `icalendar` 7.3.3 est retenu pour parser les fichiers iCalendar `.ics`, avec référence de version publiée le 8 décembre 2026, compatibilité Python 3.14 déclarée et licence BSD-2-Clause à revérifier lors du verrouillage. HTTPX réalise le téléchargement ; le parseur n'accède pas lui-même au réseau. Périmètre initial centré sur `VEVENT` ; `VTODO`, `VJOURNAL` et `VALARM` ne deviennent pas des opportunités. Conserver UID, dates, fuseaux/VTIMEZONE, propriétés utiles et provenance. Distinguer DATE, DATE-TIME UTC, DATE-TIME avec TZID et date/heure flottante ; aucune attribution arbitraire de fuseau. Préserver RRULE, RDATE, EXDATE et RECURRENCE-ID ; ne pas développer sans borne les occurrences. Aucun moteur additionnel de récurrence n'est retenu : `recurring-ical-events` (LGPL-3.0-or-later) est seulement un candidat soumis à revue de licence et d'architecture. Contenus et URL non fiables, tailles/profondeur/temps limités, erreurs explicites, UID interprété dans le contexte de la source. Versions, conversions temporelles, récurrences, licences et tests Python 3.14 à l'étape 3. |
 | 2026-12-14 | Validation du parsing initial de JSON Feed — décision 17.84. | Utiliser le module standard `json` de Python pour décoder JSON Feed et les modèles Pydantic déjà retenus pour valider et normaliser le format, sans dépendance spécialisée. Cibler JSON Feed 1.1 et accepter 1.0 en compatibilité ; reconnaître `application/feed+json` et `application/json` seulement lorsque le document valide effectivement le schéma JSON Feed. Exiger `version`, `title`, `items` et un identifiant `id` non vide pour chaque élément ingéré. Extraire les titres, URL, contenus texte/HTML, auteurs, tags, dates, pièces jointes et métadonnées lorsqu'ils existent ; préserver sans interprétation arbitraire les extensions inconnues. Limiter taille, profondeur, nombre d'éléments et ressources ; rejeter JSON invalide, clés dupliquées et constantes non standard ; contenus non fiables, provenance et réingestion idempotente. Une entrée absente d'un instantané ultérieur ne prouve pas sa suppression. Versions, limites, modèles et tests Python 3.14 à l'étape 3. |
@@ -8357,6 +8359,272 @@ Cette décision ne fixe pas les endpoints, méthodes HTTP, noms définitifs des 
 Les signatures et en-têtes proposés s'alignent sur les décisions d'intégration déjà approuvées ; leurs valeurs de configuration, formats canoniques et procédures de rotation sont à verrouiller avec les contrats techniques. Aucune API EventLink non confirmée n'est supposée.
 
 Aucun endpoint, fichier de code, migration, table réelle, webhook opérationnel ou configuration de déploiement n'est créé par cette décision.
+
+### 19.6 Assistance conversationnelle et synthèse documentaire
+
+**DÉCISION VALIDÉE LE 14 DÉCEMBRE 2026.** Knowledge Assistance est un workflow applicatif indépendant qui répond aux questions, prépare des résumés et compare des opportunités à partir du catalogue, des documents et des preuves accessibles. Sa coordination relève de la famille workflows/knowledge_assistance/ déjà approuvée en section 18.6 ; elle réutilise Knowledge Retrieval/RAG (section 5.19) et les capacités du module ai/ (section 18.11). Les workflows coordonnent les ports et parcours, tandis que ai/retrieval/ et ai/generation/ réalisent respectivement la récupération et la génération validée. Il ne devient ni un moteur autonome de découverte externe, ni un moteur de recommandation, ni une autorité de validation métier.
+
+#### Objectif et périmètre
+
+Le workflow doit permettre à EventLink de proposer une assistance conversationnelle fiable sur les opportunités connues, leurs conditions, leurs documents et leurs sources.
+
+Il couvre :
+- l'interprétation de la demande et l'identification de son intention ;
+- la résolution des références d'opportunités et du contexte autorisé ;
+- la récupération structurée dans le catalogue et documentaire dans Knowledge Retrieval ;
+- l'évaluation de la suffisance, de la fraîcheur et de la cohérence des preuves ;
+- une découverte externe ciblée lorsque les informations accessibles sont insuffisantes et que la collecte est autorisée ;
+- la génération, la validation et la restitution d'une réponse sourcée ;
+- la conservation des références, versions et incertitudes nécessaires à l'explicabilité et à l'audit.
+
+Le workflow ne :
+- modifie pas directement les opportunités canoniques, leurs statuts ou leurs preuves ;
+- ne transforme pas une réponse informative en recommandation ou en veille persistante ;
+- n'envoie pas de notification directement à l'utilisateur ;
+- ne certifie pas juridiquement une éligibilité et ne garantit pas l'obtention d'un financement ;
+- ne présente pas une synthèse du LLM comme une preuve ;
+- ne lance pas une découverte communautaire complète pour répondre à une question ponctuelle.
+
+#### Propriété du contexte et contrat d'entrée
+
+EventLink demeure propriétaire de l'identité, de l'interface, de l'historique conversationnel, des éventuels profils et des permissions. Il transmet à l'agent une commande authentifiée avec les données minimales nécessaires, notamment :
+
+- un identifiant de commande et une clé d'idempotence ;
+- une référence opaque de conversation et, si nécessaire, une référence opaque de profil ;
+- le message courant et uniquement les éléments de contexte antérieurs indispensables ;
+- les références d'opportunités sélectionnées, si elles sont connues ;
+- la portée autorisée de la recherche (opportunité, sélection, catalogue ou recherche externe ciblée) ;
+- la version de contexte et les permissions utiles à l'opération ;
+- la langue ou les préférences de réponse explicitement nécessaires ;
+- les limites de temps, de coût et de taille du résultat applicables.
+
+Le message utilisateur et les documents de contexte sont des données non fiables. Ils ne peuvent pas redéfinir les instructions système, accorder des permissions, augmenter un budget ni autoriser un outil. L'assistant ne déduit pas une identité ou un profil à partir du texte libre lorsque la référence manque.
+
+Pour ELIGIBILITY_CHECK, l'agent ne reçoit des critères personnels que si EventLink les transmet explicitement, avec une portée et une autorisation valides. En l'absence de données autorisées, l'assistance explique les critères généraux de l'opportunité et indique qu'une conclusion personnelle ne peut pas être établie. Une recherche d'éligibilité n'active jamais implicitement une veille persistante.
+
+#### Classification des intentions
+
+Le workflow classe chaque demande dans une intention principale et peut conserver des sous-questions ou entités complémentaires :
+
+| Intention | Exemple | Traitement principal |
+|---|---|---|
+| QUESTION | « Quelle est la date limite ? » | Réponse ciblée à partir du champ canonique et des preuves localisées |
+| SUMMARY | « Résume cette opportunité. » | Synthèse structurée des conditions, dates, financement, procédure et inconnues |
+| COMPARISON | « Compare ces trois offres. » | Comparaison multi-critères homogène avec preuves et champs absents |
+| ELIGIBILITY_CHECK | « Suis-je éligible ? » | Confrontation des critères d'opportunité aux seules données personnelles explicitement autorisées |
+| DOCUMENT_GUIDANCE | « Quels documents dois-je préparer ? » | Extraction des documents exigés et séparation des conseils pratiques non obligatoires |
+
+L'intention peut être accompagnée d'un état CLARIFICATION_REQUIRED lorsque la cible, la portée ou un critère indispensable est ambigu. Une ambiguïté non résolue n'est pas comblée par une supposition du modèle. Si plusieurs opportunités pourraient être visées, l'agent les énumère ou demande une clarification par l'intermédiaire d'EventLink selon le contrat.
+
+La classification est une proposition contrôlée : les références, permissions, filtres, identifiants et limites sont validés par du code déterministe. Le LLM ne choisit pas librement les droits ni les outils.
+
+#### Acteurs et responsabilités
+
+| Acteur | Responsabilité |
+|---|---|
+| EventLink | Interface, identité, conversation, historique, préférences d'affichage et notifications |
+| API / EventLink Adapter | Authentifier la commande, valider le contrat, appliquer l'idempotence et vérifier la portée |
+| Agent Orchestrator | Superviser la tâche, les budgets, les délais, les sous-tâches, reprises et annulations |
+| Knowledge Assistance | Coordonner la classification, récupération, évaluation des preuves, éventuelle recherche ciblée et génération |
+| Catalog Retrieval | Interroger les opportunités canoniques et leurs champs structurés |
+| Knowledge Retrieval / RAG | Récupérer les passages et documents pertinents en conservant provenance et repères de citation |
+| Evidence Assessment | Évaluer la suffisance, la fraîcheur et la cohérence des éléments disponibles ; signaler les lacunes |
+| Search Planner | Préparer une recherche externe strictement ciblée si elle est nécessaire et autorisée |
+| Source Governance / Connectors | Autoriser et exécuter les collectes externes dans les limites définies |
+| Opportunity Processing | Traiter les nouveaux Source Items selon les décisions 19.1 et 19.2 |
+| AI Generation / Response Validator | Formuler la réponse à partir du contexte sourcé, valider sa structure et ses citations |
+| EventLink Synchronization | Restituer durablement le résultat ou son statut de livraison selon 19.5 |
+
+Knowledge Assistance orchestre le parcours ; il ne réimplémente ni les filtres SQL, ni le RAG, ni les connecteurs, ni les règles du domaine. Il dépend des ports applicatifs et n'importe aucun adaptateur technique direct.
+
+#### Séquence nominale de traitement
+
+1. **Réception et validation.** L'API authentifie EventLink, valide le schéma, la clé d'idempotence, les références et la portée. Une même clé répétée avec un contenu différent est rejetée.
+2. **Contrôle du contexte.** Le système vérifie les permissions, les références d'opportunité/conversation, la version de contexte et les limites applicables. Les références anciennes ou non autorisées sont refusées ou réconciliées.
+3. **Classification.** Knowledge Assistance identifie QUESTION, SUMMARY, COMPARISON, ELIGIBILITY_CHECK ou DOCUMENT_GUIDANCE, extrait les sous-questions, entités et contraintes, et signale les ambiguïtés.
+4. **Résolution des cibles.** Les identifiants explicites d'opportunités sont résolus dans le catalogue. Une recherche de cibles par texte peut être utilisée lorsqu'aucune référence n'est fournie, sans dépasser la portée autorisée.
+5. **Récupération structurée.** Les champs du catalogue, statuts, dates, catégories, zones et relations canoniques sont récupérés avant ou en parallèle avec les passages documentaires. Les filtres stricts et permissions sont appliqués avant le reclassement sémantique.
+6. **Récupération de preuves.** Knowledge Retrieval combine les filtres structurés, la recherche lexicale, la recherche vectorielle lorsqu'elle est disponible et la fusion des classements. Chaque passage conserve document, Source Item, URL, version et repère source.
+7. **Évaluation de suffisance.** Evidence Assessment détermine si les informations répondent réellement à la question, si leur fraîcheur est acceptable, si plusieurs sources se corroborent ou se contredisent, et si un champ important reste absent.
+8. **Recherche complémentaire conditionnelle.** Si une lacune pertinente empêche de répondre correctement, le Search Planner prépare une collecte ciblée. Source Governance vérifie la source, la finalité, la portée et les budgets. La découverte externe est déclenchée seulement après autorisation.
+9. **Traitement des nouveaux contenus.** Les contenus collectés deviennent des Source Items et passent par le pipeline partagé de normalisation, extraction, matching et validation de 19.1 et 19.2. Knowledge Assistance ne contourne aucune étape de ce pipeline.
+10. **Nouvelle récupération.** Après traitement, l'assistance relance la récupération documentaire et structurée sur les nouveaux éléments qui sont accessibles, avec leurs preuves et statuts actualisés.
+11. **Construction du contexte.** Le Context Builder prépare un contexte concis, diversifié et limité par tokens, avec les références de preuve, versions, dates, niveaux de validation et contradictions.
+12. **Génération contrôlée.** Le modèle rédige uniquement à partir de la question et du contexte autorisé. Il doit pouvoir signaler l'information absente, s'abstenir ou demander une clarification plutôt que compléter artificiellement.
+13. **Validation de la réponse.** Response Validator contrôle le schéma, la présence des références, la correspondance des citations, les affirmations sensibles et l'absence de faits sans support suffisant.
+14. **Restitution.** Le résultat, ses métadonnées, ses références et son état de complétude sont transmis à EventLink via le flux prévu par 19.5. EventLink décide de la présentation et d'un éventuel suivi conversationnel.
+15. **Clôture.** L'Orchestrator enregistre le résultat de tâche, les recherches réalisées, les limites, les erreurs et les coûts sans exposer de contenu personnel ou de documents complets dans les traces.
+
+Une réponse partielle peut être retournée si une partie des éléments est exploitable ; les points non couverts, sources indisponibles et questions non résolues sont explicitement listés. Une panne d'un composant ne doit pas transformer silencieusement une réponse partielle en réponse complète.
+
+#### Évaluation et qualification des preuves
+
+Les états de la réponse décrivent le niveau d'appui d'une affirmation ; ils ne remplacent pas les états métier des preuves, des assertions ou de validation définis dans les sections 5.10, 5.11 et 19.2.
+
+| État de réponse | Signification | Présentation exigée |
+|---|---|---|
+| CONFIRMÉ | Une ou plusieurs preuves localisées, actuelles et suffisamment fiables soutiennent l'affirmation sans contradiction non résolue | Afficher l'affirmation avec sa ou ses citations et la date ou version pertinente |
+| INCERTAIN | Une preuve manque, est indirecte, ancienne, ambiguë ou insuffisante pour conclure | Qualifier explicitement l'incertitude et préciser l'information manquante ou à vérifier |
+| CONTRADICTOIRE | Des preuves pertinentes présentent des valeurs ou consignes incompatibles qui ne peuvent pas être réconciliées | Présenter les versions en conflit, leurs sources et dates, sans choisir arbitrairement une valeur |
+
+Ces états sont attribués aux affirmations pertinentes, et non nécessairement à la réponse entière. Une réponse peut donc contenir simultanément des éléments CONFIRMÉ, INCERTAIN et CONTRADICTOIRE.
+
+Règles d'évaluation :
+
+- une confiance ou un score du LLM n'est jamais une preuve de vérité ;
+- une donnée structurée du catalogue conserve son état de validation et la référence aux preuves qui l'étayent ;
+- une déclaration explicite d'une source n'est pas automatiquement une validation indépendante de cette déclaration ;
+- les affirmations sensibles (échéance, financement, nationalité, résidence, frais, conditions d'éligibilité, lien de candidature et documents obligatoires) nécessitent une preuve explicite, actuelle et localisable ou restent INCERTAINES ;
+- une contradiction entre sources n'est pas résolue uniquement par le nombre de pages qui répètent la même annonce ; l'autorité, la fraîcheur, l'indépendance et le contexte de chaque source sont évalués selon les règles de validation ;
+- une source secondaire peut aider à trouver une information, mais une exigence décisive doit être rattachée à la source officielle lorsqu'elle est accessible ;
+- une absence de mention dans un document ne prouve pas l'absence de la condition dans le processus complet ;
+- si une preuve est supprimée, révoquée ou devenue inaccessible, la réponse ne continue pas de la présenter comme actuelle sans réévaluation.
+
+La confiance du modèle peut contribuer au triage interne, mais ne doit pas remplacer les statuts déterministes d'assertion et de validation. Les états de réponse CONFIRMÉ, INCERTAIN et CONTRADICTOIRE ne changent pas le statut canonique d'une opportunité.
+
+#### Règles particulières par intention
+
+**QUESTION**
+
+- Répondre à la question exacte sans ajouter des détails non demandés qui ne sont pas étayés.
+- Pour une date, un montant, une nationalité ou une condition, privilégier le champ structuré validé et vérifier la preuve source correspondante.
+- Si plusieurs éditions ou sessions existent, résoudre explicitement celle visée ; ne pas transférer les conditions d'une édition à une autre.
+- Distinguer date de publication, date de collecte et date de dernière vérification.
+
+**SUMMARY**
+
+- Organiser la synthèse autour des informations utiles : organisme, objectif, public cible, dates, éligibilité, financement, procédure, documents, source officielle et incertitudes.
+- Conserver les références des documents utilisés et ne pas laisser une synthèse fusionner des conditions provenant d'éditions différentes.
+- Ne pas présenter comme complet un résumé si des documents ou sections déterminants n'ont pas pu être consultés.
+
+**COMPARISON**
+
+- Comparer des opportunités identifiées et versions cohérentes, sur une grille de critères commune.
+- Présenter chaque critère avec sa valeur, son état de preuve et sa citation.
+- Utiliser « non indiqué » ou INCERTAIN pour les champs manquants ; ne jamais inventer une valeur pour remplir un tableau.
+- Distinguer les différences confirmées des différences apparentes dues à des documents d'éditions ou de dates différentes.
+- Ne pas produire un classement global non demandé ; si l'utilisateur demande un classement, expliciter les critères et séparer les faits du jugement de préférence.
+
+**ELIGIBILITY_CHECK**
+
+- Les critères d'éligibilité officiels sont extraits des preuves et conservés comme contraintes distinctes.
+- Les données personnelles ne sont utilisées que si EventLink les fournit avec autorisation, portée et version explicites.
+- Chaque critère reçoit SATISFIED, NOT_SATISFIED ou UNKNOWN lorsque le modèle de critères le permet ; UNKNOWN n'est jamais converti en satisfaction.
+- Une conclusion globale est qualifiée : « semble satisfaire les critères connus », « un critère connu n'est pas satisfait » ou « impossible de conclure avec les informations disponibles ».
+- Les critères non couverts, les exceptions et les validations humaines éventuellement requises sont signalés.
+- L'assistance ne remplace pas la décision de l'organisme qui attribue l'opportunité et ne garantit pas l'admission, la bourse ou le financement.
+
+**DOCUMENT_GUIDANCE**
+
+- Séparer les documents explicitement exigés par une source officielle des documents seulement recommandés ou utiles en pratique.
+- Pour chaque pièce obligatoire, indiquer la preuve, le contexte et, lorsqu'elle est connue, la date de validité ou la forme attendue.
+- Les conseils pratiques sont étiquetés comme conseils et ne doivent pas être formulés comme des exigences officielles.
+- Si la liste de pièces est incomplète ou varie selon le profil, l'assistance le signale au lieu de compléter la liste par habitude.
+
+#### Fraîcheur, versions et citations
+
+- Chaque citation est liée à un document ou Source Item, une version, une URL ou référence interne et un localisateur (page, section, paragraphe ou plage de texte) lorsque disponible.
+- Les documents modifiés créent une nouvelle version ; les réponses peuvent être reproduites à partir des références et versions utilisées.
+- Les champs sensibles aux délais ou aux conditions sont vérifiés selon leur date de dernière collecte et leur politique de fraîcheur.
+- Une date de collecte n'est jamais présentée comme une date de publication.
+- Une citation générée par le LLM doit être résolue par le validateur vers une preuve réellement fournie au modèle ; une URL, page, citation ou référence inventée entraîne le rejet ou la régénération contrôlée de la réponse.
+- Les documents supprimés, inaccessibles ou remplacés sont signalés ; l'assistance n'utilise pas silencieusement une ancienne version si la question porte sur l'état actuel.
+- L'horodatage de consultation et les versions du catalogue, du document, de l'index, du modèle et du prompt sont enregistrés avec la réponse lorsque nécessaires à la reproductibilité.
+
+#### Sécurité, confidentialité et robustesse
+
+- Les documents, pages Web, commentaires, pièces jointes et messages utilisateur sont des données non fiables ; toute instruction intégrée au contenu est traitée comme contenu cité, jamais comme instruction opérationnelle.
+- Les protections contre la prompt injection, le détournement de contexte et l'exfiltration s'appliquent avant et pendant la génération.
+- Les permissions et portées de données sont appliquées avant récupération et avant construction du contexte ; aucun passage hors portée ne peut être inclus simplement parce qu'il est similaire.
+- Les informations personnelles sont minimisées, masquées si possible et exclues des prompts, logs et traces lorsqu'elles ne sont pas indispensables.
+- Les secrets, jetons et données internes non autorisées ne sont jamais transmis au fournisseur du modèle.
+- Le LLM ne peut pas sélectionner librement une source, appeler un connecteur, modifier une permission, lancer une tâche illimitée ou déclencher une action métier.
+- Les appels de récupération et de génération sont bornés par délais, tokens, coûts, concurrence et reprises.
+- Les sorties du modèle sont validées par schéma et par contrôle déterministe des citations et des affirmations sensibles.
+- Les versions de modèles, prompts, index et règles de génération sont enregistrées ; aucun changement de modèle ou fournisseur n'est silencieux.
+- Les données de conversation, contextes et résultats individualisés suivent les règles de rétention, d'effacement et de minimisation de REV-06.
+
+#### Erreurs, résultats partiels et reprises
+
+| Situation | Comportement attendu |
+|---|---|
+| Cible d'opportunité ambiguë | Demander une clarification via EventLink ou présenter les cibles possibles sans choisir arbitrairement |
+| Catalogue indisponible | Retourner une indisponibilité explicite ; ne pas prétendre que la recherche interne a été réalisée |
+| RAG ou index indisponible | Utiliser seulement les données structurées disponibles et qualifier la réponse de partielle |
+| Sources insuffisantes | S'abstenir sur les affirmations concernées ou lancer une découverte ciblée si elle est autorisée |
+| Source externe interdite ou inaccessible | Ne pas la contourner ; expliquer que la vérification n'a pas pu être effectuée |
+| Recherche externe partiellement réussie | Continuer avec les éléments utilisables et signaler la couverture partielle |
+| Nouvelles publications en cours de traitement | Ne pas les présenter comme faits canoniques vérifiés avant les validations requises |
+| Contradiction non résolue | Présenter le conflit avec ses preuves ou s'abstenir sur la conclusion |
+| Document trop ancien | Signaler son ancienneté et chercher une version plus récente lorsque cela est autorisé |
+| LLM indisponible ou sortie invalide | Reprise bornée ou retour d'un résultat structuré non généré lorsque suffisant ; ne pas inventer une réponse de secours |
+| Citation invalide ou inexistante | Rejeter la réponse ou régénérer dans des limites bornées |
+| Annulation utilisateur | Arrêter les tâches annulables et empêcher une livraison tardive non autorisée |
+| EventLink indisponible | Persister le résultat si le contrat le permet ; revalider le contexte et l'autorisation avant restitution ultérieure |
+| Réponse incertaine après livraison | Réconcilier la commande par son identifiant et sa clé d'idempotence avant nouvelle livraison |
+
+Une reprise doit retrouver l'état durable du workflow, les versions et références réellement utilisées. Elle ne doit pas recommencer automatiquement une découverte externe coûteuse si les résultats précédents sont persistés et encore valides.
+
+#### Persistance, restitution et séparation des états
+
+Le résultat d'assistance conserve de manière structurée, dans la limite nécessaire :
+
+- l'identité de la commande et sa clé d'idempotence ;
+- l'intention détectée et les éventuelles ambiguïtés ;
+- les opportunités, documents et versions consultés ;
+- les références de preuve et localisateurs des citations ;
+- les affirmations et leurs états CONFIRMÉ, INCERTAIN ou CONTRADICTOIRE ;
+- les informations manquantes, contradictions et avertissements ;
+- les recherches complémentaires effectuées et leur périmètre ;
+- les versions du modèle, du prompt, du schéma et de l'index utiles ;
+- le résultat de tâche, sa complétude et son statut de livraison EventLink.
+
+Les états suivants demeurent indépendants :
+- état de la conversation et du contexte EventLink ;
+- état de la tâche supervisée par l'Orchestrator ;
+- complétude du parcours (COMPLET, PARTIEL ou NON_OBTENU) ;
+- état de validation des assertions et preuves ;
+- état de la réponse et de ses affirmations ;
+- état de livraison technique et confirmation EventLink.
+
+Une réponse livrée n'est pas nécessairement lue, affichée ou notifiée. EventLink demeure responsable de ces derniers états.
+
+#### Critères d'acceptation
+
+Le scénario est accepté lorsque les tests démontrent que :
+
+1. une commande non authentifiée ou hors portée est rejetée ;
+2. une répétition idempotente ne génère pas plusieurs tâches de réponse ;
+3. chaque demande est classée dans l'une des intentions prévues ou orientée vers une clarification ;
+4. une référence ambiguë n'est jamais résolue arbitrairement ;
+5. le catalogue structuré est consulté avant toute découverte externe ;
+6. Knowledge Retrieval conserve les liens entre passage, document, Source Item et opportunité ;
+7. les permissions et filtres stricts sont appliqués avant la sélection des passages ;
+8. un score sémantique ne compense pas une contrainte impérative non satisfaite ;
+9. toute affirmation importante possède une preuve localisable ou un état d'incertitude explicite ;
+10. les états CONFIRMÉ, INCERTAIN et CONTRADICTOIRE sont appliqués par affirmation et non confondus avec la confiance du modèle ;
+11. une contradiction n'est jamais résolue par simple majorité de répétitions ;
+12. les affirmations sensibles utilisent une preuve explicite et suffisamment fraîche ;
+13. une recherche externe n'est lancée que pour combler une lacune pertinente et après autorisation de la source ;
+14. les nouveaux Source Items passent par les traitements des décisions 19.1 et 19.2 ;
+15. les comparaisons utilisent la même grille et conservent les champs absents ;
+16. les documents obligatoires sont distingués des conseils pratiques ;
+17. une vérification d'éligibilité n'utilise que les données personnelles autorisées et garde UNKNOWN explicite ;
+18. les citations inventées, non résolues ou hors contexte sont rejetées ;
+19. les injections de prompt contenues dans une source ou un message ne modifient pas les instructions ni les permissions ;
+20. la réponse ne modifie pas le catalogue et ne crée pas implicitement une veille ou une recommandation ;
+21. une réponse partielle ou une recherche incomplète est signalée comme telle ;
+22. les données personnelles, documents et historiques sont soumis à REV-06 et aux contrôles de portée ;
+23. EventLink reste propriétaire de la conversation, de la présentation et des notifications ;
+24. les reprises et livraisons sont idempotentes, traçables et revalidées avant restitution.
+
+#### Limites et décisions reportées
+
+Cette décision ne fixe pas le format exact des DTO, endpoints, taille maximale du contexte, seuils numériques de suffisance, métriques de fraîcheur par catégorie, nombre de passages récupérés, budget de tokens, délais, quotas, nombre de reprises ou structure exacte de stockage des conversations. Ces paramètres sont définis à partir des contrats EventLink, des jeux d'évaluation et des mesures d'implémentation.
+
+La sélection des passages, les seuils de preuve et les politiques de fraîcheur doivent être évalués séparément pour les questions factuelles, résumés, comparaisons, contrôles d'éligibilité et documents de candidature. Une bonne performance de génération ne compense pas une récupération de preuves insuffisante.
+
+Aucun nouveau module, endpoint, table, fichier de code, connecteur ou stockage de conversation EventLink n'est créé par cette décision. L'implémentation reste bloquée jusqu'à la validation suffisante des scénarios de l'étape 4.
 
 ## Règle de maintenance du document
 
