@@ -112,7 +112,7 @@ Les versions exactes, la compatibilité réelle, les paramètres et les performa
 | 2 | Choix technologiques — 84 décisions | **Terminée** |
 | 3 | Arborescence et responsabilités — 23 décisions | **Terminée** |
 | 4 | Scénarios et workflows — 15 décisions, 275 critères d'acceptation | **Terminée** |
-| 5 | Implémentation, tests et validation d'exécution | **À commencer** |
+| 5 | Implémentation, tests et validation d'exécution | **EN COURS — socle Python et fondations du domaine validés** |
 
 ### Démarrage de l'environnement de développement
 
@@ -125,16 +125,25 @@ Depuis la racine du dépôt, avec `uv` installé :
 
 Le premier script installe le runtime Python 3.14.11 géré par uv et synchronise les dépendances verrouillées. Le second exécute Ruff, Pyright, pytest et la mesure de couverture. Les détails et commandes individuelles sont disponibles dans [`docs/development/setup.md`](docs/development/setup.md).
 
+### Socle déjà implémenté
+
+- Runtime Python 3.14.11 géré par uv, dépendances déclarées/verrouillées et commandes reproductibles.
+- Identifiants UUIDv7, erreurs métier et objets-valeurs partagés (`DateRange`, `LanguageCode`, `Location`).
+- Gouvernance des sources : séparation disponibilité/autorisation et périmètres explicites par méthode, opération, type de contenu et finalité.
+- `SourceItem` : identité propre à une source, provenance de collecte et versionnement par empreinte de contenu.
+- `CanonicalOpportunity` : statuts métier, matrice de transitions, association aux publications sources et protection de l'activation par confirmation EventLink.
+- Contrôles exécutés : 87 tests réussis, couverture 95,76 %, Ruff et Pyright sans erreur.
+
 ### Prochaines tâches
 
-1. Compléter les primitives et invariants du domaine métier avec leurs tests unitaires.
-2. Définir les ports applicatifs et leurs contrats indépendamment des adaptateurs.
+1. Terminer les objets Assertion/Evidence, le matching et les règles `CANNOT_LINK`.
+2. Définir les ports applicatifs, les contrats de commandes/requêtes et les cas d'utilisation indépendamment des adaptateurs.
 3. Construire la persistance PostgreSQL et les migrations Alembic, puis les valider sur PostgreSQL réel.
-4. Mettre en place l'orchestration, les workers et le Scheduler.
+4. Mettre en place l'orchestration, les workers Dramatiq/RabbitMQ et le Scheduler.
 5. Ajouter les connecteurs, le catalogue, les recommandations, le RAG et l'intégration EventLink.
-6. Finaliser la CI, les validations de sécurité, les mesures de performance et les exercices de résilience.
+6. Finaliser Compose, la CI, les validations de sécurité, les mesures de performance et les exercices de résilience.
 
-Le dépôt ne doit pas être présenté comme opérationnel tant que les tests d'exécution et les intégrations concernées n'ont pas été réellement validés.
+Le dépôt ne doit pas être présenté comme opérationnel tant que les tests d'exécution et les intégrations concernées n'ont pas été réellement validés. Le détail des tranches construites et de leurs contrôles est suivi dans [`docs/development/implementation-log.md`](docs/development/implementation-log.md).
 
 ## Documentation de référence
 
@@ -163,7 +172,7 @@ Les messages de commit suivent une convention lisible, par exemple `docs:`, `fea
 
 ## État actuel du dépôt
 
-Ce dépôt est pour le moment un **dépôt de conception**. Le code applicatif, les migrations, les fichiers Docker/Compose, les tests exécutables et les workflows CI seront ajoutés au fil de l'étape 5. Les instructions de lancement seront publiées ici une fois qu'un environnement de développement reproductible aura été construit et testé.
+Le dépôt est passé du stade de conception au **début de l'implémentation**. Le backend et plusieurs fondations du domaine sont exécutables et testés. L'API, la persistance, les migrations, les workers, les connecteurs, Docker/Compose et la CI ne sont pas encore opérationnels ; aucune intégration réelle à EventLink n'est déclarée validée.
 
 ---
 

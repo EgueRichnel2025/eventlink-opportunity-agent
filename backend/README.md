@@ -19,3 +19,7 @@ Depuis la racine du dépôt :
 ```
 
 Les commandes individuelles sont décrites dans [`docs/development/setup.md`](../docs/development/setup.md). Les groupes `performance` et les dépendances spécialisées lourdes (extraction documentaire, navigateur et fournisseurs IA) sont installés séparément lorsqu'un composant les nécessite. Les services PostgreSQL et RabbitMQ ne sont pas démarrés par les commandes de qualité ; leur environnement Compose sera défini et validé dans `infrastructure/`.
+
+## Domaine actuellement disponible
+
+Le package comprend les identifiants partagés et objets-valeurs, la gouvernance des sources, les identités/provenances/versionnements de `SourceItem` et le cycle de vie de `CanonicalOpportunity`. Ces modules sont couverts par les tests unitaires et d'architecture. Les ports applicatifs, API, repositories, migrations, connecteurs et workers restent à implémenter.

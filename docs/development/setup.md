@@ -43,4 +43,6 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --no-sync pytest -p pytest_cov -p pytest
 
 ## État du backend
 
-Le backend est initialisé, le package et les groupes de dépendances sont verrouillés, et le premier composant du domaine partagé (identifiants UUIDv7) possède des tests. L'API, les workflows métier, les connecteurs, les migrations et les services Compose ne sont pas encore implémentés. PostgreSQL, RabbitMQ et EventLink ne sont pas démarrés ni contactés par les commandes de contrôle ci-dessus.
+Le backend est initialisé, le package et les groupes de dépendances sont verrouillés. Les fondations du domaine comprennent les UUIDv7, les objets-valeurs partagés, la gouvernance des sources, les publications SourceItem et le cycle de vie des opportunités canoniques. À la validation du 14 décembre 2026 : 87 tests passent, avec 95,76 % de couverture ; Ruff et Pyright strict passent également. L'API, les ports/cas d'utilisation complets, les repositories, les migrations, les connecteurs et les services Compose restent à implémenter. PostgreSQL, RabbitMQ et EventLink réels ne sont pas contactés par les commandes de contrôle ci-dessus.
+
+Le détail des travaux et des contrôles est tenu dans [`implementation-log.md`](implementation-log.md).
