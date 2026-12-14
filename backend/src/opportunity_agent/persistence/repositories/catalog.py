@@ -541,6 +541,10 @@ class SqlAlchemyCanonicalOpportunityRepository:
         )
         await self._session.flush()
         self._session.add(_opportunity_version_to_model(opportunity))
+        # The source-link rows have an immediate FK to this exact version.
+        # Flush the version before adding links; SQLAlchemy has no ORM
+        # relationship dependency to infer this insert ordering for us.
+        await self._session.flush()
         self._session.add_all(
             [
                 CanonicalOpportunitySourceLinkModel(
@@ -609,6 +613,8 @@ class SqlAlchemyCanonicalOpportunityRepository:
         aggregate.current_status = opportunity.status.value
         await self._session.flush()
         self._session.add(_opportunity_version_to_model(opportunity))
+        # Link rows reference the newly inserted version through an immediate FK.
+        await self._session.flush()
         self._session.add_all(
             [
                 CanonicalOpportunitySourceLinkModel(

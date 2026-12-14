@@ -485,7 +485,7 @@ async def test_canonical_opportunity_initial_insert_persists_versioned_source_li
     assert isinstance(links[0], CanonicalOpportunitySourceLinkModel)
     assert links[0].source_item_version == 3
     assert links[0].attached_in_version == 1
-    assert session.flush.await_count == 2
+    assert session.flush.await_count == 3
 
 
 @pytest.mark.asyncio
@@ -526,7 +526,7 @@ async def test_opportunity_revision_records_source_versions() -> None:
     assert len(links) == 1
     assert links[0].attached_in_version == 2
     assert links[0].source_item_version == 4
-    assert session.flush.await_count == 2
+    assert session.flush.await_count == 3
 
 
 @pytest.mark.asyncio
