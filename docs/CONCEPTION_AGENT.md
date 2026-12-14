@@ -2331,7 +2331,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; versions exactes, compatibilité, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5, après les scénarios de l’étape 4** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
-| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décision 19.1 validée le 2026-12-14 ; cycle de découverte communautaire documenté ; autres parcours, contrats détaillés et scénarios de résilience à formaliser** |
+| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 et 19.2 validées le 2026-12-14 ; découverte communautaire et traitement des publications/opportunités canoniques documentés ; parcours personnalisés, synchronisation, assistance, actualisation et résilience à formaliser** |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
 ### Politique de commits Git
@@ -2500,6 +2500,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Contrôles d'architecture et conformité du dépôt | Vérification interne AST/graphe d'imports et tests pytest ; dépendances autorisées/interdites, cycles, modèles ORM, secrets, frontières et checks CI bloquants | **VALIDÉ — section 18.22** |
 | Audit transversal et clôture de l'étape 3 | Cohérence des 22 décisions, alignement des arborescences, règles statiques d'import et de cycle, checks de CI bloquants, séparation entre conception clôturée et validations d'exécution à venir | **VALIDÉ — section 18.23 ; étape 3 terminée, étape 4 ouverte** |
 | Cycle complet de découverte communautaire | Déclenchement idempotent par Scheduler/Orchestrator ; planification des sources autorisées ; collecte, ingestion, extraction et analyse sourcées ; rapprochement distinct de la recommandation ; validation déterministe ; mise à jour versionnée du catalogue ; synchronisation EventLink séparée ; traitement partiel, erreurs et annulation | **VALIDÉ — section 19.1** |
+| Traitement des publications et constitution des opportunités canoniques | Déduplication technique des Source Items avant analyse ; versions de publication distinctes ; extraction par champ et preuves conservées ; rapprochement prudent avec contraintes CANNOT_LINK ; consolidation par champ sans écrasement d'une preuve supérieure ; validation et cycle de vie séparés ; correction des fusions traçable | **VALIDÉ — section 19.2** |
 
 ## 15. Journal des décisions
 | Date | Décision / évolution | Conséquence |
@@ -2640,6 +2641,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Définition des scripts, de la documentation et de l'automatisation du dépôt (décision 18.21). | Les responsabilités de docs/, scripts/ et .github/ sont séparées. La CI qualité, sécurité et conteneur reproduit les contrôles locaux ; backend/pyproject.toml et uv.lock restent les seules références Python ; les actions et outils externes sont épinglés, les secrets et données locales exclus, et aucun déploiement production automatique n'est permis. |
 | 2026-12-14 | Audit transversal et clôture de l'étape 3 (décision 18.23), réalisés dans le cadre du mandat de traiter tous les points restants de cette phase. | Les décisions structurelles 18.1 à 18.22 sont approuvées comme référence de conception. L'arborescence racine est alignée sur application/orchestration/, configuration/, bootstrap/, infrastructure/, les scripts et les fichiers de contribution/sécurité. Le contrôle d'architecture est défini par analyse AST standard-library et détection de cycles ; les checks qualité, intégration, sécurité et conteneur constituent les contrôles requis avant fusion. L'étape 3 est close sur le plan documentaire ; aucune implémentation ni validation d'exécution n'est déclarée. Les scénarios détaillés sont transférés à l'étape 4 et les tests réels à l'étape 5. |
 | 2026-12-14 | Validation du cycle complet de découverte communautaire (décision 19.1). | Le Scheduler déclenche une occurrence persistée et idempotente ; l'Agent Orchestrator accepte et supervise le cycle selon les priorités, budgets et limites. Le Search Planner prépare un plan compatible avec la gouvernance des sources ; les connecteurs produisent des Source Items sourcés, analysés et persistés. Le matching reste distinct du classement personnalisé ; les règles déterministes valident les opportunités avant l'actualisation du catalogue. La synchronisation vers EventLink demeure un workflow distinct, durable et réconciliable. Les états de tâche, complétude, validation métier et livraison restent séparés ; les résultats partiels, erreurs, reprises et annulations sont explicites. |
+| 2026-12-14 | Validation du traitement des publications et de la constitution des opportunités canoniques (décision 19.2). | Le traitement distingue la déduplication technique des Source Items, la détection de publications modifiées, le rapprochement métier et la consolidation des opportunités. Chaque assertion de champ conserve sa preuve, sa provenance, sa nature (explicite, inférée, manquante ou contradictoire) et les références de version. Le Matching Engine produit des décisions explicables ; une similarité seule ou un score IA ne provoque aucune fusion. Les éditions distinctes et contraintes CANNOT_LINK sont respectées. Les états de preuve/validation restent distincts du cycle de vie canonique ; les corrections sont versionnées, idempotentes et traçables. |
 | 2026-12-14 | Définition des contrôles d'architecture et de conformité du dépôt (décision 18.22). | Un contrôle interne AST/graphe d'imports, exécuté localement et dans pytest/CI, vérifie frontières, cycles, imports interdits, modèles ORM et secrets. Les contrôles rapides de qualité, tests, sécurité, build et Compose deviennent bloquants avant fusion ; les campagnes lentes restent séparées. |
 | 2026-12-14 | Validation de `icalendar` pour le parsing initial des calendriers — décision 17.85. | `icalendar` 7.3.3 est retenu pour parser les fichiers iCalendar `.ics`, avec référence de version publiée le 8 décembre 2026, compatibilité Python 3.14 déclarée et licence BSD-2-Clause à revérifier lors du verrouillage. HTTPX réalise le téléchargement ; le parseur n'accède pas lui-même au réseau. Périmètre initial centré sur `VEVENT` ; `VTODO`, `VJOURNAL` et `VALARM` ne deviennent pas des opportunités. Conserver UID, dates, fuseaux/VTIMEZONE, propriétés utiles et provenance. Distinguer DATE, DATE-TIME UTC, DATE-TIME avec TZID et date/heure flottante ; aucune attribution arbitraire de fuseau. Préserver RRULE, RDATE, EXDATE et RECURRENCE-ID ; ne pas développer sans borne les occurrences. Aucun moteur additionnel de récurrence n'est retenu : `recurring-ical-events` (LGPL-3.0-or-later) est seulement un candidat soumis à revue de licence et d'architecture. Contenus et URL non fiables, tailles/profondeur/temps limités, erreurs explicites, UID interprété dans le contexte de la source. Versions, conversions temporelles, récurrences, licences et tests Python 3.14 à l'étape 3. |
 | 2026-12-14 | Validation du parsing initial de JSON Feed — décision 17.84. | Utiliser le module standard `json` de Python pour décoder JSON Feed et les modèles Pydantic déjà retenus pour valider et normaliser le format, sans dépendance spécialisée. Cibler JSON Feed 1.1 et accepter 1.0 en compatibilité ; reconnaître `application/feed+json` et `application/json` seulement lorsque le document valide effectivement le schéma JSON Feed. Exiger `version`, `title`, `items` et un identifiant `id` non vide pour chaque élément ingéré. Extraire les titres, URL, contenus texte/HTML, auteurs, tags, dates, pièces jointes et métadonnées lorsqu'ils existent ; préserver sans interprétation arbitraire les extensions inconnues. Limiter taille, profondeur, nombre d'éléments et ressources ; rejeter JSON invalide, clés dupliquées et constantes non standard ; contenus non fiables, provenance et réingestion idempotente. Une entrée absente d'un instantané ultérieur ne prouve pas sa suppression. Versions, limites, modèles et tests Python 3.14 à l'étape 3. |
@@ -7552,6 +7554,182 @@ Le scénario est accepté lorsque les tests de conception et, ultérieurement, l
 Cette décision fixe le parcours métier de référence, pas les signatures exactes des méthodes, les champs complets des DTO, les schémas PostgreSQL, les endpoints, les en-têtes, les formats de signature, les délais HTTP, les nombres de reprises, les quotas, les budgets chiffrés ou les fréquences de planification. Ces contrats et paramètres seront définis dans les décisions de l'étape 4 concernées puis vérifiés à l'étape 5.
 
 Aucun code, dossier d'implémentation, migration ou fichier de configuration n'est créé par cette décision. La découverte communautaire est un scénario distinct de la recherche personnalisée, du calcul de recommandations et de la synchronisation technique avec EventLink.
+
+### 19.2 Traitement des publications et constitution des opportunités canoniques
+
+**DÉCISION VALIDÉE LE 14 DÉCEMBRE 2026.** Le scénario définit comment une publication collectée (Source Item) est identifiée, analysée, rapprochée d'autres publications, puis rattachée à une opportunité canonique existante ou utilisée pour en créer une nouvelle. Il sépare strictement l'identité d'une publication, l'identité de l'opportunité réelle, l'évaluation des preuves et le statut de cycle de vie de l'opportunité.
+
+#### Objectif et périmètre
+
+Le traitement prend en entrée un ou plusieurs Source Items issus de 19.1 ou d'une autre collecte autorisée. Il produit des observations et assertions structurées, des décisions de rapprochement, des rattachements traçables et, lorsque les critères sont satisfaits, une opportunité canonique créée ou actualisée.
+
+Ce scénario couvre :
+- la déduplication technique et l'identité contextualisée d'un Source Item ;
+- la gestion des nouvelles versions d'une même publication ;
+- la normalisation et l'extraction des champs avec preuves ;
+- la génération et l'évaluation des candidats de rapprochement ;
+- la décision de rattachement, de création ou de maintien séparé ;
+- la consolidation des informations par champ ;
+- la vérification déterministe et la transition autorisée du cycle de vie ;
+- la persistance, l'audit, l'idempotence et la correction.
+
+Il ne confond pas ce parcours avec le calcul de pertinence personnalisée, la génération de recommandations, la livraison à EventLink ou le transport des messages. Une correction d'une fusion erronée suit en outre les exigences renforcées de REV-08 (section 16.11).
+
+#### Concepts et identités à préserver
+
+| Concept | Identité et responsabilité | Ce qu'il ne représente pas |
+|---|---|---|
+| Source Item | Publication collectée et identifiée dans le contexte d'une source ; conserve son identité, ses versions, sa provenance et ses preuves | L'opportunité réelle décrite par cette publication |
+| Source Observation / Fetch | Occurrence d'acquisition d'un contenu auprès d'une source à une date donnée, avec résultat et métadonnées de transport | Une nouvelle publication lorsque le contenu et l'identité n'ont pas changé |
+| Extracted Assertion | Valeur candidate associée à un champ, à une preuve localisable, à un Source Item et à une version d'analyse | Une vérité métier validée par la seule sortie IA |
+| Match Candidate | Relation candidate entre un Source Item, un groupe de Source Items ou une opportunité canonique | Une fusion ou un rattachement déjà décidé |
+| Canonical Opportunity | Représentation stable de l'opportunité réelle, avec cycle de vie, versions, assertions retenues et Source Items associés | Une page, un post ou un document source isolé |
+| Validation Assessment | Évaluation des preuves, de la complétude, des contradictions et des champs essentiels | Le statut du cycle de vie de l'opportunité |
+| Match Decision | Décision explicite de rattachement, de création, de maintien séparé ou de blocage | Un score de similarité brut ou une réponse non contrôlée du LLM |
+
+L'identifiant externe d'une publication n'est interprété que dans le contexte de sa source. Une même valeur d'ID, d'UID ou d'URL sur deux sources différentes ne constitue pas automatiquement la même identité. Les identifiants internes restent stables ; les URL canoniques et empreintes de contenu sont des signaux complémentaires, pas des clés universelles infaillibles.
+
+#### Acteurs et responsabilités
+
+| Acteur | Responsabilité |
+|---|---|
+| Ingestion Engine | Vérifier l'identité du Source Item, détecter répétitions et changements, normaliser le contenu et préserver la provenance |
+| AI Analyzer / Document Extractor | Proposer la classification et les assertions structurées, avec preuves localisables, incertitudes et version d'analyse |
+| Validation Engine | Contrôler la qualité des valeurs, la cohérence, les preuves, les contradictions et les champs critiques |
+| Matching / Deduplication Engine | Générer les candidats, appliquer les signaux et contraintes de rapprochement, produire une décision explicable |
+| Opportunity Engine / Domain | Créer ou actualiser l'opportunité canonique, faire respecter les invariants et appliquer les transitions de cycle de vie permises |
+| Persistence | Conserver Source Items, observations, assertions, liens, décisions, versions, événements et historique de correction |
+| Agent Orchestrator | Superviser les unités de traitement, dépendances, budgets, reprises et résultats partiels |
+| EventLink Synchronization | Recevoir les événements de publication ou de mise à jour issus du catalogue ; ne décide pas du rapprochement ni de la validation métier |
+
+#### Séquence nominale de bout en bout
+
+1. **Réception et précontrôles.** Le workflow reçoit une référence à un Source Item ou un résultat d'ingestion. Il vérifie que la source, la méthode d'acquisition et la finalité étaient autorisées au moment de la collecte, et que les contenus peuvent encore être traités et conservés selon la gouvernance connue.
+2. **Résolution de l'identité du Source Item.** Le système recherche l'identité dans le contexte de la source : identifiant externe stable si disponible, URL canonique contrôlée et autres métadonnées fiables. Les empreintes exactes ou quasi exactes aident à retrouver des répétitions, mais ne fusionnent pas des publications de sources différentes sans analyse.
+3. **Déduplication technique.** Si la même publication et le même contenu utile ont déjà été ingérés, le système enregistre l'observation de collecte si nécessaire et évite de recréer le Source Item ou de relancer l'extraction et l'analyse sans raison. Si le contenu pertinent a changé, il conserve l'identité de la publication et enregistre une nouvelle version/observation selon le modèle de persistance. Un changement de URL ou d'identifiant externe n'est pas traité comme une identité équivalente sans preuve de continuité.
+4. **Normalisation.** Le contenu est nettoyé et converti en représentation commune sans supprimer les références nécessaires à la preuve. Les champs d'origine, encodages, langue, date de collecte, URL, références documentaires et limites de parsing sont conservés. Le contenu externe est toujours traité comme non fiable.
+5. **Extraction structurée.** L'AI Analyzer ou un extracteur adapté propose les champs pertinents : titre, catégorie, organisateur, édition, description, public, éligibilité, lieu, format, financement, coûts, dates, échéances, modalités de candidature, liens et documents. Chaque assertion doit référencer un Source Item, une version et un repère de preuve consultable.
+6. **Qualification de chaque assertion.** Chaque champ extrait distingue au minimum les types déjà établis : EXPLICIT, INFERRED, MISSING ou CONFLICTING. La valeur normalisée, l'extrait ou repère, la provenance, le temps de collecte, la version d'analyse et le niveau de confiance sont conservés. Une confiance du modèle est un signal de triage, jamais une preuve de vérité.
+7. **Validation de contenu.** Le Validation Engine contrôle les formats, dates possibles, cohérences internes, liens, champs critiques, contradictions et niveau de preuve. Les données incertaines, manquantes ou contradictoires demeurent explicites ; aucun champ n'est complété par supposition.
+8. **Génération des candidats de rapprochement.** Le système utilise d'abord les indices d'identité forts et les contraintes existantes, puis des recherches de candidats à partir d'attributs structurés et de similarités textuelles. PostgreSQL/pg_trgm sert à retrouver des candidats pertinents ; son score ne constitue pas une décision de fusion. Les contrôles tiennent compte notamment du titre, organisateur, catégorie, dates, lieu, identifiants officiels, édition, modalités et liens.
+9. **Évaluation du rapprochement.** Le Matching Engine confronte les signaux positifs, les différences significatives, les preuves indépendantes et les contraintes négatives. Il distingue l'identité d'une opportunité de la simple proximité de thème, d'organisateur ou de formulation. Une proposition IA peut aider à comparer mais ne détient aucune autorité finale.
+10. **Décision de résolution.** Le résultat explicite est l'un des suivants : SAME_OPPORTUNITY (rattachement démontré à une opportunité), DISTINCT_OPPORTUNITY (nouvelle opportunité suffisamment distincte), UNCERTAIN_MATCH (ambiguïté qui interdit la fusion automatique) ou CANNOT_LINK (contrainte établie de séparation pour le périmètre concerné). Ces libellés sont des résultats de décision ; ils ne créent pas un nouvel état de cycle de vie canonique.
+11. **Création ou rattachement.** Pour DISTINCT_OPPORTUNITY, l'Opportunity Engine crée une nouvelle identité canonique et associe les Source Items qui l'étayent. Pour SAME_OPPORTUNITY, il ajoute le lien de provenance et réévalue les assertions affectées sans effacer les anciennes. Pour UNCERTAIN_MATCH, il conserve les groupes distincts et peut programmer une vérification automatique ciblée, bornée et traçable.
+12. **Consolidation par champ.** L'Opportunity Engine détermine la valeur retenue pour chaque champ à partir des assertions disponibles et de la politique de preuve. Il tient compte de l'autorité de la source, de la portée, de la fraîcheur, de l'indépendance, de la précision et de l'existence de preuves contraires. La règle varie selon le champ : une mise à jour officielle de date limite peut prévaloir pour cette date sans devenir automatiquement meilleure pour tous les autres champs.
+13. **Validation finale et cycle de vie.** L'assessment de preuves et de complétude reste distinct du cycle de vie canonique. Selon les critères déjà approuvés, l'opportunité demeure CANDIDATE, passe à REVIEW_REQUIRED, devient PUBLISHABLE ou est REJECTED. Une publication précédemment ACTIVE peut exiger une nouvelle validation après une modification critique ; les règles de transition de la section 9 restent applicables.
+14. **Persistance versionnée.** Le système enregistre dans une transaction courte la décision, les assertions retenues, les liens Source Item, les changements canoniques, la version et l'événement métier/outbox nécessaire. Les changements significatifs créent une nouvelle version ; une répétition sans changement ne crée pas de version inutile.
+15. **Suite du parcours.** Si une opportunité atteint ou conserve un état qui nécessite une publication ou mise à jour vers EventLink, le workflow distinct de synchronisation traite l'événement durable. Les recommandations affectées sont recalculées par leur propre parcours ; elles ne sont pas mélangées au traitement de publication.
+
+#### Règles de déduplication et de version des publications
+
+- Une identité de Source Item est contextualisée par la source. Les identifiants externes sont conservés tels que reçus et ne deviennent pas seuls des identifiants globaux.
+- L'URL canonique doit être normalisée de façon prudente : les paramètres manifestement liés au suivi peuvent être écartés uniquement lorsque cette transformation est sûre ; les paramètres pouvant changer la ressource, l'édition, la langue ou le contenu sont préservés.
+- Une empreinte de contenu sert à repérer les répétitions et changements, mais les contenus tronqués, rendus différemment ou modifiés par la source peuvent produire des empreintes différentes sans représenter une nouvelle publication.
+- Une nouvelle récupération du même contenu peut créer une observation de collecte/audit sans créer une nouvelle version métier du Source Item.
+- Une modification du contenu significatif crée une nouvelle version de la publication et déclenche une réanalyse ciblée. Les modifications purement techniques du HTML ou de l'ordre des éléments ne doivent pas créer automatiquement une version métier si le contenu utile demeure équivalent.
+- Une URL redirigée, une migration de site, un nouvel identifiant externe ou une republication ne sont rapprochés du Source Item existant que si la continuité est étayée.
+- Le retrait d'une publication d'un flux ou l'absence d'une URL lors d'une collecte ultérieure ne prouve pas, à lui seul, l'annulation ou la suppression de l'opportunité.
+
+#### Règles de matching et de distinction des éditions
+
+- Les correspondances fortes d'identifiants officiels, références de programme, liens canoniques fiables et autres attributs spécifiques peuvent fortement étayer SAME_OPPORTUNITY, sous réserve de vérifier le contexte et l'édition.
+- La similarité de titre, de résumé, de catégorie ou d'organisateur sert à rechercher des candidats ; aucun de ces signaux pris isolément ne suffit à provoquer une fusion.
+- Des événements récurrents, cohortes annuelles, nouvelles sessions, appels à candidatures successifs, programmes reconduits et bourses d'un même organisme peuvent être des opportunités distinctes. Les dates, numéros d'édition, périodes d'éligibilité, formulaires, conditions et budgets doivent être comparés.
+- Les contradictions majeures d'organisateur, de bénéficiaire, d'identifiant officiel, de période ou de nature de programme sont des signaux négatifs à analyser explicitement.
+- Une contrainte CANNOT_LINK établie après une séparation ou une preuve de distinction est conservée, motivée, versionnée et limitée aux entités/groupes concernés. Elle est prise en compte avant toute nouvelle proposition de rapprochement.
+- Si les signaux restent ambigus, les groupes restent distincts ; le système ne crée pas un lien définitif afin d'obtenir artificiellement un catalogue plus petit.
+- Aucun seuil de score universel n'est fixé dans cette décision. Les seuils éventuels seront calibrés par catégorie et évalués sur un jeu de cas annotés avant leur activation.
+
+#### Consolidation et résolution des contradictions
+
+Chaque valeur canonique est traçable vers les assertions et preuves qui la soutiennent. La politique de consolidation doit notamment :
+
+1. comparer autorité, fraîcheur, indépendance, précision et portée de la preuve ;
+2. interpréter la date de publication, la date d'événement, la date limite et la date de collecte comme des notions distinctes ;
+3. préserver les valeurs antérieures et leur source lors d'une correction ;
+4. tenir compte du fait qu'une source peut être officielle pour un organisateur mais non pour un autre ;
+5. éviter qu'une information plus récente, mais non officielle ou hors périmètre, écrase une preuve de meilleure qualité ;
+6. permettre qu'une nouvelle preuve actualise un champ sans invalider les champs indépendants ;
+7. conserver l'ensemble des assertions contradictoires, la résolution choisie et son motif ;
+8. maintenir CONFLICTING ou REVIEW_REQUIRED pour les champs critiques lorsque la contradiction ne peut pas être résolue avec les règles disponibles.
+
+Une source unique, officielle, pertinente, suffisamment récente et complète pour les champs essentiels peut être suffisante ; le nombre de sources ne constitue pas une règle mécanique de publication. Inversement, plusieurs copies du même communiqué ne constituent pas plusieurs preuves indépendantes.
+
+#### Séparation des états
+
+Les états et assessments ci-dessous ne sont pas interchangeables :
+
+| Dimension | Valeurs/concepts de référence | Sens |
+|---|---|---|
+| État d'ingestion du Source Item | États techniques définis par le pipeline d'ingestion | Acquisition, parsing et disponibilité du contenu |
+| Version du Source Item | Révision de la publication/du contenu significatif | Historique d'une même publication source |
+| Type d'assertion | EXPLICIT, INFERRED, MISSING, CONFLICTING | Nature de la valeur extraite pour un champ |
+| Assessment de preuve | VERIFIED, PARTIALLY_VERIFIED, CONFLICTING, REVIEW_REQUIRED selon la section 5.11 | Qualité et complétude des éléments disponibles |
+| Décision de matching | SAME_OPPORTUNITY, DISTINCT_OPPORTUNITY, UNCERTAIN_MATCH, CANNOT_LINK | Résultat du rapprochement, sans être un statut de tâche |
+| Cycle de vie canonique | CANDIDATE, REVIEW_REQUIRED, PUBLISHABLE, ACTIVE, EXPIRED, CANCELLED, REJECTED, ARCHIVED | État métier de l'opportunité, selon la section 9 |
+| État de tâche | Cycle de vie durable défini par l'Agent Orchestrator | État de l'exécution, indépendant du statut canonique |
+| État de synchronisation | PENDING, DELIVERED, CONFIRMED, FAILED ou états détaillés du contrat REV-03 | Livraison et confirmation par EventLink |
+
+L'assessment VERIFIED ne signifie pas à lui seul que l'opportunité est PUBLISHABLE ou ACTIVE : les critères de périmètre, de cycle de vie, d'autorisation et de publication doivent également être satisfaits. De même, un échec de synchronisation ne modifie pas automatiquement le statut métier canonique.
+
+#### Gestion des cas non nominaux
+
+| Cas | Comportement requis |
+|---|---|
+| Publication déjà connue, contenu identique | Enregistrer l'observation si nécessaire, réutiliser le Source Item et éviter le retraitement coûteux |
+| Publication connue, contenu utile modifié | Versionner le Source Item, réanalyser les éléments affectés et conserver l'historique |
+| Identifiant externe absent ou instable | Utiliser les signaux d'identité disponibles avec prudence ; ne pas inventer un identifiant source |
+| URL inaccessible, parsing incomplet ou document invalide | Conserver l'erreur et le niveau de complétude ; ne pas effacer les informations déjà vérifiées |
+| LLM indisponible ou réponse invalide | Reprise bornée ou maintien en attente ; aucune assertion non validée n'est ajoutée comme fait |
+| Deux éditions ressemblantes | Les conserver distinctes tant que l'identité de l'édition n'est pas établie |
+| Rapprochement incertain | Conserver les groupes distincts et lancer une recherche complémentaire seulement si utile et autorisée |
+| CANNOT_LINK existant | Bloquer le rattachement automatique visé et préserver la justification de la contrainte |
+| Preuves crédibles contradictoires | Conserver chaque assertion ; marquer le champ et/ou dossier comme contradictoire ; bloquer la transition de publication si un champ critique est concerné |
+| Preuve officielle plus récente | Réévaluer le champ concerné ; actualiser la valeur uniquement si portée et authenticité pertinentes sont établies |
+| Fusion erronée détectée après décision | Geler les effets susceptibles de propager l'identité contestée et utiliser le parcours compensable REV-08 |
+| Source dont l'autorisation est révoquée | Bloquer les nouveaux traitements dans le périmètre concerné et appliquer séparément les règles de conservation/effacement aux données déjà détenues |
+| Échec PostgreSQL avant commit | Aucun effet métier n'est déclaré acquis ; reprendre à partir de l'état durable précédent |
+| Redélivrance ou concurrence sur le même Source Item | Contraintes d'unicité, contrôle de version et transition atomique ; une seule mutation logique est appliquée |
+| EventLink indisponible | Garder la version canonique et l'événement de synchronisation en attente ; ne pas annuler la consolidation locale validée |
+
+#### Transactions, idempotence et audit
+
+- L'identification, la création/version d'un Source Item et les observations sont protégées par des contraintes d'unicité compatibles avec l'identité contextualisée.
+- Les décisions de matching ont leur propre identité et version ; la répétition du même traitement ne crée pas une succession de décisions contradictoires identiques.
+- Un rattachement vérifie atomiquement les préconditions, les contraintes CANNOT_LINK et la version canonique observée ; les conflits concurrents déclenchent une réévaluation, pas un écrasement aveugle.
+- La consolidation et le changement de version canonique sont transactionnels et vérifient que les assertions utilisées sont toujours applicables.
+- Les transactions PostgreSQL sont courtes ; aucune transaction ne reste ouverte pendant un parsing externe, un appel IA ou une recherche distante.
+- Les événements métier et intentions de synchronisation sont écrits dans l'outbox en cohérence avec la mutation canonique qui les justifie.
+- Les décisions de matching, changements d'affectation, assertions retenues, preuves, corrections et versions gardent leurs liens de filiation.
+- Les traitements répétés sont idempotents au niveau des effets ; ils peuvent ajouter une observation d'exécution distincte sans dupliquer le Source Item ou la version métier.
+- Les journaux techniques appliquent la minimisation ; les preuves conservées respectent la gouvernance et les règles de rétention/effacement de REV-06.
+
+#### Critères d'acceptation
+
+Le scénario est accepté lorsque les tests démontrent que :
+
+1. une même publication réingérée ne crée pas de Source Item en double ;
+2. un identifiant externe identique sur deux sources ne provoque pas une fusion automatique ;
+3. une modification du contenu utile crée une nouvelle version de la même publication lorsque la continuité d'identité est établie ;
+4. une observation identique n'entraîne pas de nouvelle version métier sans changement significatif ;
+5. chaque assertion de champ renvoie vers une preuve et une provenance consultables ;
+6. EXPLICIT, INFERRED, MISSING et CONFLICTING restent distingués ;
+7. la confiance du modèle n'est jamais traitée comme une preuve autonome ;
+8. les candidats de rapprochement sont distincts des décisions finales ;
+9. deux éditions ou cohortes différentes ne sont pas fusionnées sur la seule base d'un titre ou organisateur commun ;
+10. une contrainte CANNOT_LINK empêche le rattachement interdit tant qu'elle n'a pas été réévaluée explicitement ;
+11. une contradiction critique bloque la publication tant qu'elle n'est pas résolue ;
+12. une source officielle plus récente peut corriger un champ sans effacer l'ancienne assertion ni altérer les champs indépendants ;
+13. le statut de preuve, la décision de matching et le cycle de vie canonique restent distincts ;
+14. un échec ou une redélivrance ne crée pas de doublon ni de changement canonique injustifié ;
+15. une correction de fusion respecte REV-08, conserve la filiation et permet la réconciliation EventLink ;
+16. l'indisponibilité d'EventLink ne perd ni la mutation canonique ni l'intention durable de synchronisation.
+
+#### Limites et décisions reportées
+
+Cette décision ne fixe pas de seuil universel de similarité, de score de confiance ou de priorité des preuves. Ces paramètres doivent être évalués par champ et catégorie sur des exemples représentatifs, avec mesure des faux rapprochements et des rapprochements manqués. Elle ne fige pas non plus les signatures de ports, les schémas SQL, le format des assertions ou les structures exactes des contrats d'événements ; ceux-ci seront dérivés des scénarios et vérifiés à l'étape 5.
+
+Aucune donnée collectée réelle, aucun schéma de base et aucun code n'est créé par cette décision. Les contenus sources restent des données non fiables et les opportunités canoniques conservent une identité et un cycle de vie propres.
 
 ## Règle de maintenance du document
 
