@@ -175,3 +175,30 @@ Le serveur local répond au contrôle de disponibilité, mais l'environnement ne
 ### Limites et validation encore requise
 
 La migration n'a pas été appliquée à un PostgreSQL réel et les trois tests d'intégration n'ont pas été exécutés contre une instance réelle, faute d'identifiants de test autorisés. Les tests unitaires, le DDL compilé et les migrations offline ne prouvent pas le comportement réel de PostgreSQL pour les clés étrangères différées, les index partiels, les verrous consultatifs, les verrous de lignes et les courses. La prochaine validation requiert une base dédiée autorisée, par exemple eventlink_test, exposée via EVENTLINK_TEST_DATABASE_URL. Les connecteurs d'ingestion, les workflows d'extraction/validation, l'API, les autres agrégats et la synchronisation EventLink restent à implémenter.
+
+
+## 14 décembre 2026 — validation PostgreSQL réelle et correction du flush catalogue
+
+### Environnement réel
+
+- Création explicite du rôle PostgreSQL `richnel` et de la base dédiée `eventlink_test` par l'administrateur local ; aucune permission Docker ou système n'a été modifiée.
+- Connexion confirmée à PostgreSQL 18.7 en tant que `richnel`, avec `EVENTLINK_DATABASE_URL` et `EVENTLINK_TEST_DATABASE_URL` limitées à `postgresql+psycopg:///eventlink_test`.
+- Application réelle des migrations `0001_matching_persistence` puis `0002_catalogue_entities` ; `alembic current` retourne `0002_catalogue_entities (head)`.
+
+### Défaut découvert et correction
+
+- Le test de persistance du catalogue a révélé que `canonical_opportunity_source_links` pouvait être inséré avant la ligne correspondante de `canonical_opportunity_versions`, alors que la clé étrangère vers la version exacte est immédiate.
+- `SqlAlchemyCanonicalOpportunityRepository.add_initial` et `add_revision` flushent désormais explicitement la ligne de version avant d'ajouter les liens sources. L'ordre des écritures est explicite, y compris avec `autoflush=False`.
+- Deux assertions unitaires ont été ajustées pour vérifier le troisième flush explicite ; les tests d'intégration vérifient séparément le comportement SQL réel.
+
+### Résultats observés
+
+- Tests d'intégration PostgreSQL : 3 réussis, 0 ignoré (cycle matching/contraintes/candidats, course concurrente sur verrou consultatif, versionnement SourceItem/opportunité et lecture historique).
+- La première suite complète a révélé deux attentes de mocks obsolètes sur le nombre de flush ; après correction, la suite complète passe avec 214 tests réussis et aucun test ignoré.
+- Couverture du package opportunity_agent : 93,90 %.
+- Ruff lint/format : réussis ; Pyright strict : 0 erreur, 0 avertissement.
+- Génération Alembic offline upgrade/downgrade : réussie. Le build wheel/sdist est relancé après ce correctif.
+
+### Périmètre et limites
+
+Cette validation couvre les migrations, les contraintes relationnelles, les transactions, les lectures historiques et le verrouillage concurrent testé. Elle ne valide pas encore l'API, les connecteurs, les workers, les workflows complets d'ingestion/découverte/extraction, les intégrations IA/RAG, Docker Compose ou la synchronisation vers EventLink.

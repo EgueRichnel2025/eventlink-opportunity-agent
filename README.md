@@ -112,7 +112,7 @@ Les versions exactes, la compatibilité réelle, les paramètres et les performa
 | 2 | Choix technologiques — 84 décisions | **Terminée** |
 | 3 | Arborescence et responsabilités — 23 décisions | **Terminée** |
 | 4 | Scénarios et workflows — 15 décisions, 275 critères d'acceptation | **Terminée** |
-| 5 | Implémentation, tests et validation d'exécution | **EN COURS — domaine, workflows initiaux et persistance du matching/catalogue codés ; PostgreSQL réel en attente** |
+| 5 | Implémentation, tests et validation d'exécution | **EN COURS — domaine, workflows initiaux et persistance matching/catalogue codés et validés sur PostgreSQL réel** |
 
 ### Démarrage de l'environnement de développement
 
@@ -141,12 +141,12 @@ Le premier script installe le runtime Python 3.14.11 géré par uv et synchronis
 - Persistance du catalogue : SourceItems avec identité contextualisée par source et versions de contenu immuables ; opportunités canoniques avec versions de détail/statut et rattachements datés à la version exacte de chaque SourceItem ; repositories asynchrones et CatalogUnitOfWork. Les écritures de versions utilisent des verrous de ligne et des versions attendues.
 - Schéma PostgreSQL : neuf tables, deux migrations Alembic en chaîne, pointeurs de version différés, contraintes d'unicité source-scopées et clés étrangères reliant candidats/décisions/contraintes au catalogue canonique.
 - Garde-fous architecturaux : tests AST interdisant à l'application de dépendre des frameworks et adaptateurs externes.
-- Contrôles exécutés le 14 décembre 2026 : 211 tests réussis, 3 tests d’intégration PostgreSQL ignorés faute de base dédiée, couverture 93,86 %, Ruff et Pyright strict sans erreur. Les deux migrations ont été générées en mode offline en montée et en descente ; leur application sur PostgreSQL réel reste à valider.
+- Contrôles exécutés le 14 décembre 2026 : 214 tests réussis, dont les 3 tests d’intégration exécutés sur PostgreSQL 18.7 réel, couverture 93,90 %, Ruff et Pyright strict sans erreur. Les migrations 0001 et 0002 ont été appliquées à la base isolée `eventlink_test` ; la génération SQL offline en montée et en descente passe également.
 
 ### Prochaines tâches
 
 1. Étendre les ports et cas d'usage à l'ingestion, à la validation des assertions, au cycle de vie du catalogue et aux workflows de découverte.
-2. Appliquer les deux migrations sur PostgreSQL réel et exécuter les trois tests d’intégration pour valider les contraintes, transactions, versions et courses concurrentes ; étendre ensuite les mêmes garanties aux autres agrégats.
+2. Construire les workflows applicatifs d’ingestion/découverte et d’extraction/validation en réutilisant les repositories et transactions désormais vérifiés sur PostgreSQL réel ; étendre ensuite les mêmes garanties aux autres agrégats.
 3. Mettre en place l'orchestration, les workers Dramatiq/RabbitMQ et le Scheduler.
 4. Ajouter les connecteurs, le catalogue, les recommandations, le RAG et l'intégration EventLink.
 5. Finaliser Compose, la CI, les validations de sécurité, les mesures de performance et les exercices de résilience.
@@ -180,7 +180,7 @@ Les messages de commit suivent une convention lisible, par exemple `docs:`, `fea
 
 ## État actuel du dépôt
 
-Le dépôt est passé du stade de conception à une première implémentation exécutable : fondations du domaine, premiers workflows applicatifs et persistance PostgreSQL du matching et du catalogue canonique. Les migrations sont générées et les trois tests d'intégration PostgreSQL sont prêts, mais leur exécution réelle et les courses concurrentes restent à valider sur une base de test autorisée. L'API, les autres workflows applicatifs, les workers, les connecteurs, Docker/Compose et la CI ne sont pas encore opérationnels ; aucune intégration réelle à EventLink n'est déclarée validée.
+Le dépôt est passé du stade de conception à une première implémentation exécutable : fondations du domaine, premiers workflows applicatifs et persistance PostgreSQL du matching et du catalogue canonique. Les migrations 0001/0002 sont appliquées sur `eventlink_test` et les trois tests d'intégration passent sur PostgreSQL 18.7 réel, y compris le test de concurrence. L'API, les autres workflows applicatifs, les workers, les connecteurs, Docker/Compose et la CI ne sont pas encore opérationnels ; aucune intégration réelle à EventLink n'est déclarée validée.
 
 ---
 
