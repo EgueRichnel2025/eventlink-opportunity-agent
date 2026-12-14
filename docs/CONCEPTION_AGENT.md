@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.8 validées le 2026-12-14 ; séparation des stacks, configuration Python, dépendances entre modules, organisation d'application/, cas d'utilisation, workflows, ports et organisation du domaine définis ; détail des autres modules, fichiers et contrôles automatiques à poursuivre** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.9 définies ; séparation des stacks, application, domaine, orchestration et connecteurs détaillés ; modules techniques et contrôles restants à formaliser** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2486,6 +2486,8 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Organisation détaillée de application/ports/ | Contrats séparés en repositories/, source_connectors/, ai/, integrations/, task_dispatching/ et transactions/ ; interfaces orientées capacités, indépendantes des fournisseurs et implémentations techniques ; dépendances testables par substitution | **VALIDÉ — section 18.7** |
 | Organisation détaillée de domain/ | Six espaces métier : shared/, source_governance/, source_items/, opportunities/, matching/ et recommendations/ ; entités, objets-valeurs, politiques et événements métier indépendants des frameworks, fournisseurs IA, transports et stockage | **VALIDÉ — section 18.8** |
 
+| Organisation de l'Agent Orchestrator | application/orchestration/ porte l'acceptation, le cycle de vie durable des tâches, les dépendances, priorités, budgets, concurrence, annulation et reprise ; workflows définissent les parcours, Dramatiq exécute, APScheduler déclenche | **DÉFINI — section 18.9** |
+
 ## 15. Journal des décisions
 
 | Date | Décision / évolution | Conséquence |
@@ -2498,6 +2500,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de l'organisation détaillée de workflows/ (décision 18.6). | Cinq familles sont retenues : discovery/, opportunity_processing/, knowledge_assistance/, recommendation_evaluation/ et eventlink_synchronization/. Les workflows coordonnent les parcours métier sans embarquer les détails des adaptateurs, du broker ou du planificateur. La supervision des tâches, leur exécution asynchrone, les déclenchements planifiés et les livraisons EventLink restent des responsabilités distinctes. Les états nécessaires à la reprise sont persistés ; les tests couvrent les parcours partiels, reprises, annulations, redémarrages et effets idempotents. |
 | 2026-12-14 | Validation de l'organisation détaillée de application/ports/ (décision 18.7). | Les ports sont regroupés par capacités dans repositories/, source_connectors/, ai/, integrations/, task_dispatching/ et transactions/. Les contrats restent indépendants des technologies, modèles ORM, transports et SDK ; les adaptateurs concrets les implémentent dans leurs modules respectifs. Chaque port doit répondre à un besoin réel et être testable par substitution. |
 | 2026-12-14 | Validation de l'organisation détaillée de domain/ (décision 18.8). | Le domaine est organisé en shared/, source_governance/, source_items/, opportunities/, matching/ et recommendations/. Les entités et objets-valeurs portent les concepts et invariants ; les politiques expriment les règles métier transversales et les événements décrivent des faits métier accomplis. Le domaine reste indépendant de l'application, des frameworks, des fournisseurs IA, du stockage et des transports. Les frontières d'agrégats et les contrats détaillés restent à préciser avant l'implémentation. |
+| 2026-12-14 | Définition de l'organisation de l'Agent Orchestrator (décision 18.9). | L'orchestration applicative est séparée des workflows, du déclenchement planifié et de l'exécution Dramatiq. L'état durable, les transitions, budgets, dépendances, priorités, annulations et reprises relèvent de application/orchestration/ ; PostgreSQL conserve la vérité et l'outbox protège la publication des tâches. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5834,7 +5837,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.8 validées par l'utilisateur le 2026-12-14.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.9 définies le 2026-12-14 ; détail des modules, responsabilités, dépendances et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -5857,7 +5860,9 @@ eventlink-opportunity-agent/
 │   │       ├── persistence/       # Accès PostgreSQL et implémentations de stockage
 │   │       ├── messaging/         # Tâches asynchrones et contrats de messages
 │   │       ├── scheduling/        # Déclenchements et planification applicative
-│   │       └── observability/     # Instrumentation, logs, métriques et traces applicatives
+│   │       ├── observability/     # Instrumentation, logs, métriques et traces applicatives
+│   │       ├── configuration/    # Paramètres typés et chargement de configuration
+│   │       └── bootstrap/         # Composition des dépendances et démarrage des processus
 │   │
 │   ├── migrations/                # Révisions Alembic du schéma PostgreSQL
 │   └── tests/                     # Tests du backend
@@ -6027,6 +6032,8 @@ application/
 │   ├── knowledge_assistance/       # Répondre à partir du catalogue et des preuves
 │   └── eventlink_synchronization/  # Demander et suivre la synchronisation EventLink
 │
+├── orchestration/               # Cycle de vie durable et arbitrage des tâches
+
 ├── workflows/
 │   ├── discovery/                  # Parcours composé de découverte
 │   ├── opportunity_processing/     # Enrichissement et traitement des résultats
@@ -6567,6 +6574,38 @@ Les frontières exactes des agrégats, leurs invariants transactionnels, les rè
 - Les six espaces métier et leurs responsabilités sont approuvés ; les agrégats, frontières transactionnelles, événements détaillés et signatures seront définis ultérieurement.
 - Les modèles de persistance, schémas API et contrats d'intégration ne sont pas définis par cette décision.
 - Aucun dossier ni fichier de code n'est créé. L'implémentation reste bloquée jusqu'à la validation suffisante des étapes 1 à 4.
+
+### 18.9 Application Orchestrator et cycle de vie des tâches
+
+**Décision de conception :** l'Agent Orchestrator est une capacité applicative centrale, distincte des définitions de workflows, du Scheduler et des workers. Il est placé dans application/orchestration/ ; il contrôle le cycle de vie des exécutions et coordonne les workflows sans implémenter les opérations spécialisées.
+
+#### Arborescence approuvée
+<pre>
+application/
+└── orchestration/
+    ├── agent_orchestrator.py
+    ├── task_lifecycle.py
+    ├── execution_policy.py
+    └── recovery_coordinator.py
+</pre>
+
+#### Responsabilités et règles
+- agent_orchestrator.py accepte ou retrouve une demande, vérifie les préconditions et démarre le workflow approprié.
+- task_lifecycle.py formalise les états accepted, queued, running, waiting, succeeded, partially_succeeded, failed, cancelled et expired ; toute transition est autorisée, horodatée et auditée.
+- execution_policy.py applique priorités globales, budgets de temps/coût/appels, limites de concurrence, dépendances et règles d'annulation.
+- recovery_coordinator.py reprend les exécutions interrompues depuis l'état durable et réconcilie les effets externes incertains.
+- L'Orchestrator persiste instances, étapes, dépendances, tentatives, budgets consommés, échéances et résultats utiles via les ports applicatifs.
+- Les graphes d'exécution sont acycliques ; cycles, préconditions manquantes, dépassements de budget et transitions illégales sont rejetés.
+- La création de tâche et la demande de publication sont cohérentes par outbox transactionnel. Le worker recharge l'état depuis PostgreSQL avant d'agir.
+- Les messages ne transportent que des références opaques et des identifiants de tâche/tentative ; ils ne deviennent pas la source de vérité.
+- L'annulation est coopérative aux frontières d'étapes. Un effet externe dont l'issue est incertaine est réconcilié plutôt que rejoué aveuglément.
+- Le Scheduler déclenche une intention planifiée ; Dramatiq exécute des unités de travail ; aucun des deux ne reprend les responsabilités de l'Orchestrator.
+
+#### Critères d'acceptation
+Tester transitions, priorités, budgets, concurrence, graphes, annulation, idempotence, outbox, redélivrances, arrêt brutal et reprise. Aucun état essentiel ne dépend de la mémoire du processus.
+
+#### Conséquences et limites
+Cette décision complète application/ de 18.4 en ajoutant orchestration/. Elle ne crée pas un second moteur de workflow et ne change ni Dramatiq, RabbitMQ ni APScheduler. Les paramètres chiffrés et scénarios détaillés sont fixés à l'étape 4 et pendant la qualification d'exécution.
 
 ## Règle de maintenance du document
 
