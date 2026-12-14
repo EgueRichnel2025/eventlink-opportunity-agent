@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.12 définies ; adaptateurs EventLink, persistance PostgreSQL et messagerie documentés ; planification, API, configuration, tests et infrastructure à finaliser** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.13 définies ; adaptateurs EventLink, persistance PostgreSQL et messagerie documentés ; planification, API, configuration, tests et infrastructure à finaliser** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2494,6 +2494,8 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 
 | Organisation détaillée de integrations/ | Adaptateurs sortants EventLink séparés en gateways REST, publication webhook signée, réconciliation, transfert média et authentification ; accusé technique distinct de confirmation métier ; idempotence et contrats versionnés | **DÉFINI — section 18.12** |
 
+| Organisation détaillée de persistence/ | Séparation database, models, repositories, transactions, outbox/inbox, controls et audit ; SQLAlchemy 2.x/Alembic/Psycopg 3 ; PostgreSQL source de vérité ; migrations uniques, sessions courtes, pools bornés et recherches FTS/pgvector | **DÉFINI — section 18.13** |
+
 ## 15. Journal des décisions
 
 | Date | Décision / évolution | Conséquence |
@@ -2510,6 +2512,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Définition de l'organisation de connectors/ (décision 18.10). | Les connecteurs sont séparés par capacité/source et partagent des contrôles de transport et sécurité. HTTPX reste prioritaire, Playwright est un repli soumis aux mêmes autorisations, les parseurs sont sans réseau interne et les résultats restent des observations sourcées. Les règles robots, SSRF, limites, quotas et régulation coordonnée s'appliquent avant l'acquisition. |
 | 2026-12-14 | Définition de l'organisation de ai/ (décision 18.11). | Le module IA encapsule LiteLLM, l'analyse structurée, la détection de langue, les embeddings Qwen3-Embedding-0.6B, le chunking, la récupération hybride PostgreSQL et la génération sourcée. Les modèles restent non autoritaires ; prompts, versions, budgets, citations, abstention, sécurité et évaluation sont explicitement gérés. |
 | 2026-12-14 | Définition de l'organisation de integrations/ (décision 18.12). | Les communications sortantes EventLink sont isolées derrière des gateways HTTPX, un publisher de webhooks signés, un client de réconciliation et un adaptateur de transfert média. Les contrats, signatures, idempotence, accusés techniques et confirmations métier restent distincts ; comptes et préférences demeurent propriété d'EventLink. |
+| 2026-12-14 | Définition de l'organisation de persistence/ (décision 18.13). | persistence/ devient l'unique frontière des modèles ORM, sessions, requêtes SQL, transactions et migrations. Les repositories implémentent les ports ; outbox/inbox, quotas, budgets, circuits, leases et audit sont durables dans PostgreSQL. Les accès sync/async sont séparés et les migrations sont exécutées hors démarrage des processus applicatifs. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5846,7 +5849,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.12 définies le 2026-12-14 ; détail des modules et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.13 définies le 2026-12-14 ; détail des modules et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -6776,6 +6779,77 @@ Tests de contrats REST et webhooks, authentification, signature valide/invalide,
 
 #### Conséquences et limites
 Les décisions 17.27, 17.36 à 17.39, 17.50 à 17.51 et les validations REV-03/REV-07 prévalent. Les endpoints, signatures, temporisations et versions compatibles sont à convenir avec EventLink à l'étape 4 ; aucune API distante n'est supposée sans contrat confirmé.
+
+### 18.13 Organisation détaillée de persistence/
+
+**Décision de conception :** persistence/ fournit les implémentations PostgreSQL des ports repositories/ et transactions/. Il est le seul module applicatif autorisé à contenir les requêtes SQL, mappings ORM, sessions et détails Alembic. PostgreSQL reste la source de vérité durable du catalogue et des états d'exécution.
+
+#### Arborescence approuvée
+<pre>
+persistence/
+├── database/
+│   ├── engines.py
+│   ├── sessions.py
+│   └── health.py
+├── models/
+│   ├── source_item_model.py
+│   ├── opportunity_model.py
+│   ├── recommendation_model.py
+│   ├── task_execution_model.py
+│   ├── workflow_execution_model.py
+│   ├── delivery_model.py
+│   ├── source_registry_model.py
+│   └── outbox_event_model.py
+├── repositories/
+│   ├── opportunity_repository.py
+│   ├── source_item_repository.py
+│   ├── source_registry_repository.py
+│   ├── recommendation_repository.py
+│   ├── delivery_repository.py
+│   └── task_execution_repository.py
+├── transactions/
+│   └── sqlalchemy_unit_of_work.py
+├── messaging/
+│   ├── outbox_repository.py
+│   └── inbox_repository.py
+├── controls/
+│   ├── origin_rate_limit_repository.py
+│   ├── provider_budget_repository.py
+│   ├── circuit_breaker_repository.py
+│   └── lease_repository.py
+└── audit/
+    └── audit_event_repository.py
+
+backend/migrations/
+├── env.py
+├── script.py.mako
+└── versions/
+</pre>
+
+#### Responsabilités et règles de persistance
+- database/ configure moteurs/pools et sessions distincts : API AsyncSession/Psycopg async ; workers Dramatiq Session/Psycopg sync ; Scheduler synchrone ; Alembic via connexion dédiée.
+- models/ contient les mappings SQLAlchemy 2.x ; ils ne sortent jamais de persistence/ et ne deviennent pas des contrats applicatifs.
+- repositories/ implémente chaque port avec des requêtes adaptées à ses invariants. Aucun dépôt générique fourre-tout.
+- transactions/ implémente Unit of Work ; les transactions sont courtes et ne couvrent jamais appel réseau, IA, attente broker ou transfert média.
+- messaging/ persiste outbox et inbox pour garantir l'enregistrement durable avant publication, déduplication des événements reçus et réconciliation après panne.
+- controls/ conserve atomiquement quotas, réservations, leases, budgets, circuit breakers et limitations par origine/fournisseur.
+- audit/ conserve les événements d'audit métier minimaux, append-only au niveau applicatif, avec accès limité et rétention définie.
+
+#### Modèle et contraintes
+1. UUIDv7 est généré avec uuid.uuid7() et stocké dans PostgreSQL UUID ; idempotency_key reste distinct.
+2. Les instants sont stockés en UTC dans TIMESTAMPTZ ; les dates sans heure en DATE ; les zones IANA et provenance utiles sont conservées.
+3. Les champs relationnels stables sont normalisés et contraints ; JSONB est réservé aux attributs variables, versionnés et validés.
+4. FTS PostgreSQL, index GIN, pg_trgm, unaccent et pgvector servent les recherches convenues. Filtres et permissions sont appliqués avant toute recherche vectorielle et dans les deux voies du classement hybride.
+5. READ COMMITTED est le niveau par défaut ; contraintes, mises à jour atomiques et verrous ciblés protègent les invariants. SERIALIZABLE exige justification et tests.
+6. Les pools sont bornés par processus ; le budget global inclut API, workers, Scheduler, migrations et administration sous max_connections.
+7. Alembic versionne le schéma. Les migrations sont exécutées par une étape unique de déploiement après contrôle de sauvegarde, jamais au démarrage des processus.
+8. Les sauvegardes chiffrées sont stockées hors de la machine principale et leur restauration est périodiquement testée en environnement isolé.
+
+#### Critères d'acceptation
+Tests de migrations depuis une base vide et une révision antérieure, contraintes/index, transactions concurrentes, verrous, idempotence, outbox/inbox, leases expirées, saturation de pool, sessions sync/async, sauvegarde/restauration et recherches FTS/pgvector. Le budget de connexions conserve une marge d'administration sous max_connections.
+
+#### Conséquences et limites
+Les décisions 17.4, 17.8 à 17.14 et 17.53 à 17.57 prévalent. Tailles de pool, index, rétentions, RPO/RTO et seuils de recherche sont qualifiés sur un environnement représentatif ; aucun cache dédié ni Redis n'est ajouté.
 
 ## Règle de maintenance du document
 
