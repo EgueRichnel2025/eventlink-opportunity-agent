@@ -1,0 +1,45 @@
+"""Application-owned repositories for source authorization history."""
+
+from typing import Protocol
+
+from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
+    SourceAuthorizationRevision,
+)
+
+
+class SourceAuthorizationRepository(Protocol):
+    """Versioned source authorization registry with auditable decision history."""
+
+    async def get_current(
+        self,
+        source_id: EntityId,
+        *,
+        for_update: bool = False,
+    ) -> SourceAuthorizationRevision | None:
+        """Return the current authorization snapshot, optionally locking its aggregate."""
+        ...
+
+    async def get_version(
+        self,
+        source_id: EntityId,
+        version: int,
+    ) -> SourceAuthorizationRevision | None:
+        """Return one exact historical authorization decision."""
+        ...
+
+    async def add_initial(self, revision: SourceAuthorizationRevision) -> None:
+        """Register the source and its first governance decision (version one)."""
+        ...
+
+    async def add_revision(
+        self,
+        revision: SourceAuthorizationRevision,
+        *,
+        expected_previous_version: int,
+    ) -> None:
+        """Append a governance decision after a locked compare-and-swap check."""
+        ...
+
+
+__all__ = ["SourceAuthorizationRepository"]

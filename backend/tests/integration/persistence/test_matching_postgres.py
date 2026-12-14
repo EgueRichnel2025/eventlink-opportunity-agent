@@ -14,11 +14,19 @@ from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
-from opportunity_agent.application.contracts.commands import PersistNormalizedSourceItemCommand
+from opportunity_agent.application.contracts.commands import (
+    EvaluateSourceUsageCommand,
+    PersistNormalizedSourceItemCommand,
+    RecordSourceAuthorizationRevisionCommand,
+)
 from opportunity_agent.application.contracts.commands.record_opportunity_match_decision import (
     RecordOpportunityMatchDecisionCommand,
 )
 from opportunity_agent.application.contracts.results import SourceItemPersistenceDisposition
+from opportunity_agent.application.use_cases.source_governance import (
+    EvaluateSourceUsage,
+    RecordSourceAuthorizationRevision,
+)
 from opportunity_agent.application.use_cases.source_item_ingestion import (
     PersistNormalizedSourceItem,
 )
@@ -51,12 +59,16 @@ from opportunity_agent.domain.shared.value_objects.language_code import Language
 from opportunity_agent.domain.source_governance.entities.source_authorization import (
     SourceAuthorization,
 )
+from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
+    SourceAuthorizationRevision,
+)
 from opportunity_agent.domain.source_governance.value_objects.approved_scope import (
     ApprovedScope,
     ApprovedUse,
 )
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
+    OperationalStatus,
     SourceAccessMethod,
     SourceOperation,
 )
@@ -77,7 +89,10 @@ from opportunity_agent.persistence.database import (
     create_async_session_factory,
     create_postgres_async_engine,
 )
-from opportunity_agent.persistence.errors import ActiveConstraintConflict
+from opportunity_agent.persistence.errors import (
+    ActiveConstraintConflict,
+    PersistenceConcurrencyConflict,
+)
 from opportunity_agent.persistence.transactions import (
     SqlAlchemyCatalogUnitOfWork,
     SqlAlchemyMatchingUnitOfWork,
@@ -169,7 +184,10 @@ async def _clean_dedicated_test_database(engine) -> None:
     """Clear catalogue/matching rows; this helper is allowed only for the _test DB."""
     async with engine.begin() as connection:
         await connection.execute(
-            text("TRUNCATE TABLE source_items, canonical_opportunities CASCADE")
+            text(
+                "TRUNCATE TABLE source_authorizations, source_items, "
+                "canonical_opportunities CASCADE"
+            )
         )
 
 
@@ -759,31 +777,41 @@ async def test_postgres_normalized_source_ingestion_is_idempotent_and_versioned(
             content_type="text/html",
         )
 
+    authorization = SourceAuthorization(
+        source_id=source_id,
+        source_name="Approved ingestion integration source",
+        governance_status=GovernanceStatus.APPROVED,
+        approved_scope=ApprovedScope(
+            uses=frozenset(
+                {
+                    ApprovedUse(
+                        access_method=SourceAccessMethod.PUBLIC_FEED,
+                        operation=SourceOperation.STORE_CONTENT,
+                        content_type="text/html",
+                        purpose="opportunity_discovery",
+                    )
+                }
+            )
+        ),
+        policy_reference="https://ingestion.integration.example/terms",
+        policy_version="integration-policy-v1",
+        reviewed_at=NOW - timedelta(days=1),
+        review_due_at=NOW + timedelta(days=30),
+    )
+    authorization_revision = SourceAuthorizationRevision(
+        authorization=authorization,
+        version=1,
+        recorded_at=NOW,
+        decided_by="integration-test-reviewer",
+        change_reason="Approved storage scope for normalized ingestion test.",
+    )
+    async with unit_of_work as transaction:
+        await transaction.source_authorizations.add_initial(authorization_revision)
+        await transaction.commit()
+
     def persist_command(item: SourceItem) -> PersistNormalizedSourceItemCommand:
-        authorization = SourceAuthorization(
-            source_id=item.identity.source_id,
-            source_name="Approved ingestion integration source",
-            governance_status=GovernanceStatus.APPROVED,
-            approved_scope=ApprovedScope(
-                uses=frozenset(
-                    {
-                        ApprovedUse(
-                            access_method=SourceAccessMethod.PUBLIC_FEED,
-                            operation=SourceOperation.STORE_CONTENT,
-                            content_type="text/html",
-                            purpose="opportunity_discovery",
-                        )
-                    }
-                )
-            ),
-            policy_reference="https://ingestion.integration.example/terms",
-            policy_version="integration-policy-v1",
-            reviewed_at=NOW - timedelta(days=1),
-            review_due_at=NOW + timedelta(days=30),
-        )
         return PersistNormalizedSourceItemCommand(
             source_item=item,
-            source_authorization=authorization,
             access_method=SourceAccessMethod.PUBLIC_FEED,
             purpose="opportunity_discovery",
         )
@@ -843,6 +871,176 @@ async def test_postgres_normalized_source_ingestion_is_idempotent_and_versioned(
             observed_versions = [row[0] for row in version_rows.all()]
         assert (source_count, version_count, observation_count) == (1, 2, 3)
         assert observed_versions == [1, 1, 2]
+        async with engine.begin() as connection:
+            registry_counts = await connection.execute(
+                text(
+                    "SELECT "
+                    "(SELECT count(*) FROM source_authorizations WHERE source_id = :source_id), "
+                    "(SELECT count(*) FROM source_authorization_versions "
+                    "WHERE source_id = :source_id)"
+                ),
+                {"source_id": source_id},
+            )
+            assert registry_counts.one() == (1, 1)
+    finally:
+        await _clean_dedicated_test_database(engine)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_postgres_source_authorization_registry_preserves_history() -> None:
+    """Register, approve, suspend, and reread source governance revisions in PostgreSQL."""
+    database_url = os.environ.get("EVENTLINK_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip(
+            "Set EVENTLINK_TEST_DATABASE_URL to a dedicated PostgreSQL database ending in _test."
+        )
+    url = make_url(database_url)
+    if not url.database or not url.database.lower().endswith("_test"):
+        pytest.fail(
+            "EVENTLINK_TEST_DATABASE_URL must target a dedicated database whose name ends in _test."
+        )
+    if url.drivername == "postgresql":
+        url = url.set(drivername="postgresql+psycopg")
+    if url.drivername != "postgresql+psycopg":
+        pytest.fail("PostgreSQL integration tests require the Psycopg 3 driver.")
+
+    alembic_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    alembic_config.set_main_option("script_location", str(BACKEND_ROOT / "migrations"))
+    serialized_url = url.render_as_string(hide_password=False)
+    alembic_config.set_main_option("sqlalchemy.url", serialized_url.replace("%", "%%"))
+    previous_migration_url = os.environ.get("EVENTLINK_DATABASE_URL")
+    os.environ["EVENTLINK_DATABASE_URL"] = serialized_url
+    try:
+        await asyncio.to_thread(alembic_command.upgrade, alembic_config, "head")
+    finally:
+        if previous_migration_url is None:
+            os.environ.pop("EVENTLINK_DATABASE_URL", None)
+        else:
+            os.environ["EVENTLINK_DATABASE_URL"] = previous_migration_url
+
+    engine = create_postgres_async_engine(url)
+    unit_of_work = SqlAlchemyCatalogUnitOfWork(create_async_session_factory(engine))
+    registration = SourceAuthorization.register("Official governance integration source")
+    initial = SourceAuthorizationRevision(
+        authorization=registration,
+        version=1,
+        recorded_at=NOW,
+        decided_by="integration-test-registrar",
+        change_reason="Source registered; access remains closed pending review.",
+    )
+    approved = registration.approve(
+        scope=ApprovedScope(
+            uses=frozenset(
+                {
+                    ApprovedUse(
+                        access_method=SourceAccessMethod.PUBLIC_FEED,
+                        operation=SourceOperation.DISCOVER,
+                        content_type="application/rss+xml",
+                        purpose="opportunity_discovery",
+                    ),
+                    ApprovedUse(
+                        access_method=SourceAccessMethod.PUBLIC_FEED,
+                        operation=SourceOperation.STORE_CONTENT,
+                        content_type="text/html",
+                        purpose="opportunity_discovery",
+                    ),
+                }
+            )
+        ),
+        policy_reference="https://governance.integration.example/terms",
+        policy_version="policy-v1",
+        reviewed_at=NOW + timedelta(minutes=5),
+        review_due_at=NOW + timedelta(days=90),
+    )
+    approval = SourceAuthorizationRevision(
+        authorization=approved,
+        version=2,
+        recorded_at=NOW + timedelta(minutes=5),
+        decided_by="integration-test-reviewer",
+        change_reason="Terms reviewed; exact discovery and storage permissions approved.",
+    )
+    suspended = SourceAuthorizationRevision(
+        authorization=approved.suspend(),
+        version=3,
+        recorded_at=NOW + timedelta(minutes=10),
+        decided_by="integration-test-reviewer",
+        change_reason="Suspended pending an updated source policy review.",
+    )
+
+    try:
+        record_revision = RecordSourceAuthorizationRevision(unit_of_work)
+        await record_revision.execute(RecordSourceAuthorizationRevisionCommand(revision=initial))
+
+        async with unit_of_work as transaction:
+            current = await transaction.source_authorizations.get_current(
+                registration.source_id,
+                for_update=True,
+            )
+            assert current == initial
+
+        await record_revision.execute(
+            RecordSourceAuthorizationRevisionCommand(
+                revision=approval,
+                expected_previous_version=1,
+            )
+        )
+        fetch_decision = await EvaluateSourceUsage(unit_of_work).execute(
+            EvaluateSourceUsageCommand(
+                source_id=registration.source_id,
+                operational_status=OperationalStatus.ENABLED,
+                access_method=SourceAccessMethod.PUBLIC_FEED,
+                operation=SourceOperation.DISCOVER,
+                content_type="application/rss+xml",
+                purpose="opportunity_discovery",
+            )
+        )
+        assert fetch_decision.decision.allowed
+
+        async with unit_of_work as transaction:
+            first = await transaction.source_authorizations.get_version(registration.source_id, 1)
+            second = await transaction.source_authorizations.get_version(registration.source_id, 2)
+            assert first == initial
+            assert second == approval
+
+        await record_revision.execute(
+            RecordSourceAuthorizationRevisionCommand(
+                revision=suspended,
+                expected_previous_version=2,
+            )
+        )
+        current = await EvaluateSourceUsage(unit_of_work).execute(
+            EvaluateSourceUsageCommand(
+                source_id=registration.source_id,
+                operational_status=OperationalStatus.ENABLED,
+                access_method=SourceAccessMethod.PUBLIC_FEED,
+                operation=SourceOperation.DISCOVER,
+                content_type="application/rss+xml",
+                purpose="opportunity_discovery",
+            )
+        )
+        assert current.decision.denial_reason.value == "GOVERNANCE_NOT_APPROVED"
+
+        async with unit_of_work as transaction:
+            current_revision = await transaction.source_authorizations.get_current(
+                registration.source_id
+            )
+            assert current_revision == suspended
+            with pytest.raises(PersistenceConcurrencyConflict):
+                await transaction.source_authorizations.add_revision(
+                    suspended,
+                    expected_previous_version=1,
+                )
+
+        async with engine.begin() as connection:
+            counts = await connection.execute(
+                text(
+                    "SELECT count(*), count(DISTINCT governance_status) "
+                    "FROM source_authorization_versions WHERE source_id = :source_id"
+                ),
+                {"source_id": registration.source_id},
+            )
+            assert counts.one() == (3, 3)
     finally:
         await _clean_dedicated_test_database(engine)
         await engine.dispose()

@@ -10,9 +10,15 @@ from opportunity_agent.application.ports.repositories.catalog_repositories impor
     SourceItemObservationRepository,
     SourceItemRepository,
 )
+from opportunity_agent.application.ports.repositories.source_governance_repositories import (
+    SourceAuthorizationRepository,
+)
 from opportunity_agent.persistence.repositories.catalog import (
     SqlAlchemyCanonicalOpportunityRepository,
     SqlAlchemySourceItemRepository,
+)
+from opportunity_agent.persistence.repositories.source_authorizations import (
+    SqlAlchemySourceAuthorizationRepository,
 )
 from opportunity_agent.persistence.repositories.source_item_observations import (
     SqlAlchemySourceItemObservationRepository,
@@ -25,10 +31,18 @@ class SqlAlchemyCatalogUnitOfWork:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
         self._session: AsyncSession | None = None
+        self._source_authorizations: SourceAuthorizationRepository | None = None
         self._source_items: SourceItemRepository | None = None
         self._opportunities: CanonicalOpportunityRepository | None = None
         self._source_item_observations: SourceItemObservationRepository | None = None
         self._committed = False
+
+    @property
+    def source_authorizations(self) -> SourceAuthorizationRepository:
+        """Repository for source authorization and immutable review decisions."""
+        if self._source_authorizations is None:
+            raise RuntimeError("Catalog unit of work has not been entered.")
+        return self._source_authorizations
 
     @property
     def source_items(self) -> SourceItemRepository:
@@ -61,6 +75,7 @@ class SqlAlchemyCatalogUnitOfWork:
             await session.close()
             raise
         self._session = session
+        self._source_authorizations = SqlAlchemySourceAuthorizationRepository(session)
         self._source_items = SqlAlchemySourceItemRepository(session)
         self._opportunities = SqlAlchemyCanonicalOpportunityRepository(session)
         self._source_item_observations = SqlAlchemySourceItemObservationRepository(session)
@@ -82,13 +97,14 @@ class SqlAlchemyCatalogUnitOfWork:
         finally:
             await session.close()
             self._session = None
+            self._source_authorizations = None
             self._source_items = None
             self._opportunities = None
             self._source_item_observations = None
             self._committed = False
 
     async def commit(self) -> None:
-        """Commit source versions, acquisition observations and opportunity links atomically."""
+        """Commit governance, source versions, observations and opportunity links atomically."""
         session = self._session
         if session is None:
             raise RuntimeError("Catalog unit of work must be entered before commit.")

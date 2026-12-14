@@ -2,9 +2,6 @@
 
 from dataclasses import dataclass
 
-from opportunity_agent.domain.source_governance.entities.source_authorization import (
-    SourceAuthorization,
-)
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     SourceAccessMethod,
 )
@@ -16,6 +13,5 @@ class PersistNormalizedSourceItemCommand:
     """Request to persist one normalized acquisition under a reviewed storage scope."""
 
     source_item: SourceItem
-    source_authorization: SourceAuthorization | None
     access_method: SourceAccessMethod
     purpose: str

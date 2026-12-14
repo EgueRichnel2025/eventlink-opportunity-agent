@@ -8,6 +8,9 @@ from opportunity_agent.application.ports.repositories.catalog_repositories impor
     SourceItemObservationRepository,
     SourceItemRepository,
 )
+from opportunity_agent.application.ports.repositories.source_governance_repositories import (
+    SourceAuthorizationRepository,
+)
 
 
 class CatalogUnitOfWork(Protocol):
@@ -17,6 +20,11 @@ class CatalogUnitOfWork(Protocol):
     atomically when a workflow changes both aggregates. No network access, document
     extraction, model inference, or EventLink calls may run inside this transaction.
     """
+
+    @property
+    def source_authorizations(self) -> SourceAuthorizationRepository:
+        """Repository for source authorization state and immutable review history."""
+        ...
 
     @property
     def source_items(self) -> SourceItemRepository:

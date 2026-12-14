@@ -11,6 +11,7 @@ from .repositories import (
     SqlAlchemyCanonicalOpportunityRepository,
     SqlAlchemyMatchCandidateRepository,
     SqlAlchemyOpportunityMatchDecisionRepository,
+    SqlAlchemySourceAuthorizationRepository,
     SqlAlchemySourceItemObservationRepository,
     SqlAlchemySourceItemRepository,
 )
@@ -25,6 +26,7 @@ __all__ = [
     "SqlAlchemyMatchCandidateRepository",
     "SqlAlchemyMatchingUnitOfWork",
     "SqlAlchemyOpportunityMatchDecisionRepository",
+    "SqlAlchemySourceAuthorizationRepository",
     "SqlAlchemySourceItemObservationRepository",
     "SqlAlchemySourceItemRepository",
     "create_async_session_factory",

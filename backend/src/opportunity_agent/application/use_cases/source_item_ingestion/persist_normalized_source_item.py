@@ -1,8 +1,7 @@
 """Persist a normalized source publication and its acquisition observation."""
 
-from opportunity_agent.application.contracts.commands.evaluate_source_usage import (
-    EvaluateSourceUsageCommand,
-)
+from datetime import UTC, datetime
+
 from opportunity_agent.application.contracts.commands.persist_normalized_source_item import (
     PersistNormalizedSourceItemCommand,
 )
@@ -14,8 +13,10 @@ from opportunity_agent.application.errors import SourceUsageDenied
 from opportunity_agent.application.ports.transactions.catalog_unit_of_work import (
     CatalogUnitOfWork,
 )
-from opportunity_agent.application.use_cases.source_governance import EvaluateSourceUsage
 from opportunity_agent.domain.shared.errors import InvariantViolation
+from opportunity_agent.domain.source_governance.policies.source_usage_policy import (
+    SourceUsagePolicy,
+)
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     SourceOperation,
 )
@@ -42,23 +43,6 @@ class PersistNormalizedSourceItem:
     ) -> PersistNormalizedSourceItemResult:
         """Create, reuse, or revise one publication and append its acquisition event."""
         candidate = command.source_item
-        usage = EvaluateSourceUsage().execute(
-            EvaluateSourceUsageCommand(
-                source_id=candidate.identity.source_id,
-                authorization=command.source_authorization,
-                operational_status=None,
-                access_method=command.access_method,
-                operation=SourceOperation.STORE_CONTENT,
-                content_type=candidate.content_type,
-                purpose=command.purpose,
-            )
-        )
-        if not usage.decision.allowed:
-            assert usage.decision.denial_reason is not None
-            raise SourceUsageDenied(
-                str(candidate.identity.source_id),
-                usage.decision.denial_reason,
-            )
         if candidate.version != 1:
             raise InvariantViolation(
                 "INGESTION_CANDIDATE_VERSION_INVALID",
@@ -66,6 +50,28 @@ class PersistNormalizedSourceItem:
             )
 
         async with self._unit_of_work as transaction:
+            authorization_revision = await transaction.source_authorizations.get_current(
+                candidate.identity.source_id,
+                for_update=True,
+            )
+            decision = SourceUsagePolicy.evaluate(
+                authorization_revision.authorization
+                if authorization_revision is not None
+                else None,
+                source_id=candidate.identity.source_id,
+                operational_status=None,
+                method=command.access_method,
+                operation=SourceOperation.STORE_CONTENT,
+                content_type=candidate.content_type,
+                purpose=command.purpose,
+                at=datetime.now(UTC),
+            )
+            if not decision.allowed:
+                assert decision.denial_reason is not None
+                raise SourceUsageDenied(
+                    str(candidate.identity.source_id),
+                    decision.denial_reason,
+                )
             current = await transaction.source_items.find_matching_identity(candidate.identity)
             if current is None:
                 persisted = candidate

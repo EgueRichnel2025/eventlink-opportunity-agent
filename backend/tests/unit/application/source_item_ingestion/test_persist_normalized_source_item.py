@@ -17,6 +17,9 @@ from opportunity_agent.domain.shared.identifiers import new_entity_id
 from opportunity_agent.domain.source_governance.entities.source_authorization import (
     SourceAuthorization,
 )
+from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
+    SourceAuthorizationRevision,
+)
 from opportunity_agent.domain.source_governance.value_objects.approved_scope import (
     ApprovedScope,
     ApprovedUse,
@@ -69,9 +72,9 @@ def approved_storage_authorization(
     *,
     operation: SourceOperation = SourceOperation.STORE_CONTENT,
     due_at: datetime | None = NOW + timedelta(days=30),
-) -> SourceAuthorization:
-    """Build exact, source-scoped permission evidence for test acquisitions."""
-    return SourceAuthorization(
+) -> SourceAuthorizationRevision:
+    """Build an audited, source-scoped permission record for test acquisitions."""
+    authorization = SourceAuthorization(
         source_id=source_item.identity.source_id,
         source_name="Approved application test source",
         governance_status=GovernanceStatus.APPROVED,
@@ -92,25 +95,37 @@ def approved_storage_authorization(
         reviewed_at=NOW - timedelta(days=1),
         review_due_at=due_at,
     )
+    return SourceAuthorizationRevision(
+        authorization=authorization,
+        version=1,
+        recorded_at=NOW,
+        decided_by="application-test-reviewer",
+        change_reason="Permission approved for controlled ingestion tests.",
+    )
 
 
 def make_command(
     candidate: SourceItem,
     *,
-    authorization: SourceAuthorization | None = None,
-    include_authorization: bool = True,
     purpose: str = "opportunity_discovery",
 ) -> PersistNormalizedSourceItemCommand:
-    """Build a persistence request with reviewed storage permission by default."""
-    selected_authorization = authorization
-    if include_authorization and selected_authorization is None:
-        selected_authorization = approved_storage_authorization(candidate)
+    """Build a persistence request; authorization is loaded from the registry by the use case."""
     return PersistNormalizedSourceItemCommand(
         source_item=candidate,
-        source_authorization=selected_authorization,
         access_method=SourceAccessMethod.PUBLIC_FEED,
         purpose=purpose,
     )
+
+
+def seed_authorization(
+    unit_of_work: MemoryCatalogUnitOfWork,
+    source_item: SourceItem,
+    *,
+    authorization: SourceAuthorizationRevision | None = None,
+) -> None:
+    """Seed the in-memory source registry with the current audited authorization."""
+    selected = authorization or approved_storage_authorization(source_item)
+    unit_of_work.source_authorizations.records[source_item.identity.source_id] = selected
 
 
 class MemorySourceItemRepository:
@@ -144,6 +159,41 @@ class MemorySourceItemRepository:
         self.revisions.append(item)
 
 
+class MemorySourceAuthorizationRepository:
+    """Read-only fake registry for current source governance snapshots."""
+
+    def __init__(self) -> None:
+        self.records: dict[object, SourceAuthorizationRevision] = {}
+        self.last_for_update: bool | None = None
+
+    async def get_current(self, source_id, *, for_update: bool = False):
+        self.last_for_update = for_update
+        return self.records.get(source_id)
+
+    async def get_version(self, source_id, version: int):
+        current = self.records.get(source_id)
+        if current is not None and current.version == version:
+            return current
+        return None
+
+    async def add_initial(self, revision: SourceAuthorizationRevision) -> None:
+        self.records[revision.authorization.source_id] = revision
+
+    async def add_revision(
+        self,
+        revision: SourceAuthorizationRevision,
+        *,
+        expected_previous_version: int,
+    ) -> None:
+        current = self.records.get(revision.authorization.source_id)
+        if current is None or current.version != expected_previous_version:
+            raise InvariantViolation(
+                "SOURCE_AUTHORIZATION_CONFLICT",
+                "Source authorization changed.",
+            )
+        self.records[revision.authorization.source_id] = revision
+
+
 class MemorySourceItemObservationRepository:
     """Append-only fake for exact-version acquisition observations."""
 
@@ -161,6 +211,7 @@ class MemoryCatalogUnitOfWork:
     """Transaction fake that restores source and observation writes on rollback."""
 
     def __init__(self) -> None:
+        self.source_authorizations = MemorySourceAuthorizationRepository()
         self.source_items = MemorySourceItemRepository()
         self.source_item_observations = MemorySourceItemObservationRepository()
         self.opportunities = object()
@@ -196,7 +247,9 @@ class MemoryCatalogUnitOfWork:
 @pytest.mark.asyncio
 async def test_new_publication_is_persisted_with_its_first_acquisition_observation() -> None:
     unit_of_work = MemoryCatalogUnitOfWork()
-    result = await PersistNormalizedSourceItem(unit_of_work).execute(make_command(make_candidate()))
+    candidate = make_candidate()
+    seed_authorization(unit_of_work, candidate)
+    result = await PersistNormalizedSourceItem(unit_of_work).execute(make_command(candidate))
 
     assert result.disposition is SourceItemPersistenceDisposition.CREATED
     assert result.source_item.version == 1
@@ -212,7 +265,9 @@ async def test_new_publication_is_persisted_with_its_first_acquisition_observati
 async def test_repeated_unchanged_publication_adds_observation_without_new_version() -> None:
     unit_of_work = MemoryCatalogUnitOfWork()
     use_case = PersistNormalizedSourceItem(unit_of_work)
-    first = await use_case.execute(make_command(make_candidate()))
+    first_candidate = make_candidate()
+    seed_authorization(unit_of_work, first_candidate)
+    first = await use_case.execute(make_command(first_candidate))
     repeated = await use_case.execute(
         make_command(make_candidate(retrieved_at=NOW + timedelta(minutes=30)))
     )
@@ -233,7 +288,9 @@ async def test_repeated_unchanged_publication_adds_observation_without_new_versi
 async def test_changed_publication_content_appends_version_and_observation_atomically() -> None:
     unit_of_work = MemoryCatalogUnitOfWork()
     use_case = PersistNormalizedSourceItem(unit_of_work)
-    first = await use_case.execute(make_command(make_candidate()))
+    first_candidate = make_candidate()
+    seed_authorization(unit_of_work, first_candidate)
+    first = await use_case.execute(make_command(first_candidate))
     updated = await use_case.execute(
         make_command(
             make_candidate(
@@ -259,9 +316,11 @@ async def test_changed_publication_content_appends_version_and_observation_atomi
 async def test_observation_failure_rolls_back_new_source_item_write() -> None:
     unit_of_work = MemoryCatalogUnitOfWork()
     unit_of_work.source_item_observations.fail_on_add = True
+    candidate = make_candidate()
+    seed_authorization(unit_of_work, candidate)
 
     with pytest.raises(RuntimeError, match="observation persistence failed"):
-        await PersistNormalizedSourceItem(unit_of_work).execute(make_command(make_candidate()))
+        await PersistNormalizedSourceItem(unit_of_work).execute(make_command(candidate))
 
     assert unit_of_work.source_items.current is None
     assert not unit_of_work.source_items.initial_writes
@@ -274,6 +333,7 @@ async def test_observation_failure_rolls_back_new_source_item_write() -> None:
 async def test_non_initial_candidate_version_is_rejected_before_transaction() -> None:
     unit_of_work = MemoryCatalogUnitOfWork()
     candidate = replace(make_candidate(), version=2)
+    seed_authorization(unit_of_work, candidate)
 
     with pytest.raises(InvariantViolation, match="version one"):
         await PersistNormalizedSourceItem(unit_of_work).execute(make_command(candidate))
@@ -286,7 +346,9 @@ async def test_non_initial_candidate_version_is_rejected_before_transaction() ->
 async def test_known_publication_without_fingerprint_is_not_guessed_unchanged() -> None:
     unit_of_work = MemoryCatalogUnitOfWork()
     use_case = PersistNormalizedSourceItem(unit_of_work)
-    await use_case.execute(make_command(make_candidate()))
+    first_candidate = make_candidate()
+    seed_authorization(unit_of_work, first_candidate)
+    await use_case.execute(make_command(first_candidate))
 
     with pytest.raises(InvariantViolation, match="content fingerprint"):
         await use_case.execute(
@@ -306,33 +368,35 @@ async def test_known_publication_without_fingerprint_is_not_guessed_unchanged() 
 
 
 @pytest.mark.asyncio
-async def test_storage_without_authorization_is_rejected_before_transaction() -> None:
+async def test_storage_without_registered_authorization_is_rejected_before_catalog_writes() -> None:
     unit_of_work = MemoryCatalogUnitOfWork()
+    candidate = make_candidate()
 
     with pytest.raises(SourceUsageDenied) as error:
-        await PersistNormalizedSourceItem(unit_of_work).execute(
-            make_command(make_candidate(), include_authorization=False)
-        )
+        await PersistNormalizedSourceItem(unit_of_work).execute(make_command(candidate))
 
     assert error.value.code == "AUTHORIZATION_MISSING"
     assert unit_of_work.commit_count == 0
-    assert unit_of_work.rollback_count == 0
+    assert unit_of_work.rollback_count == 1
     assert not unit_of_work.source_items.initial_writes
+    assert unit_of_work.source_authorizations.last_for_update is True
 
 
 @pytest.mark.asyncio
-async def test_storage_requires_an_explicit_store_content_permission() -> None:
+async def test_storage_requires_explicit_store_content_scope_from_registry() -> None:
     unit_of_work = MemoryCatalogUnitOfWork()
     candidate = make_candidate()
-    authorization = approved_storage_authorization(
+    seed_authorization(
+        unit_of_work,
         candidate,
-        operation=SourceOperation.FETCH_DETAILS,
+        authorization=approved_storage_authorization(
+            candidate,
+            operation=SourceOperation.FETCH_DETAILS,
+        ),
     )
 
     with pytest.raises(SourceUsageDenied) as error:
-        await PersistNormalizedSourceItem(unit_of_work).execute(
-            make_command(candidate, authorization=authorization)
-        )
+        await PersistNormalizedSourceItem(unit_of_work).execute(make_command(candidate))
 
     assert error.value.code == "OPERATION_OUTSIDE_SCOPE"
     assert unit_of_work.commit_count == 0
@@ -340,27 +404,36 @@ async def test_storage_requires_an_explicit_store_content_permission() -> None:
 
 
 @pytest.mark.asyncio
-async def test_storage_rejects_authorization_for_another_source() -> None:
+async def test_storage_uses_current_registry_state_not_a_command_snapshot() -> None:
     unit_of_work = MemoryCatalogUnitOfWork()
     candidate = make_candidate()
-    authorization = replace(
-        approved_storage_authorization(candidate),
-        source_id=new_entity_id(),
+    approved = approved_storage_authorization(candidate)
+    seed_authorization(unit_of_work, candidate, authorization=approved)
+    suspended = SourceAuthorizationRevision(
+        authorization=approved.authorization.suspend(),
+        version=2,
+        recorded_at=NOW + timedelta(minutes=5),
+        decided_by="governance-reviewer",
+        change_reason="Temporary suspension pending policy clarification.",
+    )
+    await unit_of_work.source_authorizations.add_revision(
+        suspended,
+        expected_previous_version=1,
     )
 
     with pytest.raises(SourceUsageDenied) as error:
-        await PersistNormalizedSourceItem(unit_of_work).execute(
-            make_command(candidate, authorization=authorization)
-        )
+        await PersistNormalizedSourceItem(unit_of_work).execute(make_command(candidate))
 
-    assert error.value.code == "AUTHORIZATION_SOURCE_MISMATCH"
+    assert error.value.code == "GOVERNANCE_NOT_APPROVED"
     assert unit_of_work.commit_count == 0
+    assert not unit_of_work.source_items.initial_writes
 
 
 @pytest.mark.asyncio
 async def test_storage_rejects_missing_content_type_without_guessing() -> None:
     unit_of_work = MemoryCatalogUnitOfWork()
     candidate = replace(make_candidate(), content_type=None)
+    seed_authorization(unit_of_work, candidate)
 
     with pytest.raises(SourceUsageDenied) as error:
         await PersistNormalizedSourceItem(unit_of_work).execute(make_command(candidate))

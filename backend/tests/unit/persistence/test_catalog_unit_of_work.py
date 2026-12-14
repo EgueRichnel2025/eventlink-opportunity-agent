@@ -29,6 +29,7 @@ async def test_catalog_unit_of_work_shares_one_session_between_repositories() ->
 
     async with unit_of_work as transaction:
         assert transaction is unit_of_work
+        assert transaction.source_authorizations._session is session
         assert transaction.source_items._session is session
         assert transaction.source_item_observations._session is session
         assert transaction.opportunities._session is session
@@ -73,6 +74,8 @@ async def test_catalog_unit_of_work_rejects_repository_access_outside_transactio
     session = FakeAsyncSession()
     unit_of_work = SqlAlchemyCatalogUnitOfWork(Mock(return_value=session))
 
+    with pytest.raises(RuntimeError, match="has not been entered"):
+        _ = unit_of_work.source_authorizations
     with pytest.raises(RuntimeError, match="has not been entered"):
         _ = unit_of_work.source_items
     with pytest.raises(RuntimeError, match="has not been entered"):

@@ -1,0 +1,359 @@
+"""Tests for versioned persistence of reviewed source authorization decisions."""
+
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.schema import CreateTable
+
+from opportunity_agent.domain.shared.errors import InvariantViolation
+from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
+from opportunity_agent.domain.source_governance.entities.source_authorization import (
+    SourceAuthorization,
+)
+from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
+    SourceAuthorizationRevision,
+)
+from opportunity_agent.domain.source_governance.value_objects.approved_scope import (
+    ApprovedScope,
+    ApprovedUse,
+)
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    GovernanceStatus,
+    SourceAccessMethod,
+    SourceOperation,
+)
+from opportunity_agent.persistence.errors import (
+    PersistenceConcurrencyConflict,
+    PersistenceMappingError,
+    PersistenceResourceNotFound,
+    SourceAuthorizationConflict,
+)
+from opportunity_agent.persistence.models.source_governance import (
+    SourceAuthorizationModel,
+    SourceAuthorizationVersionModel,
+)
+from opportunity_agent.persistence.repositories.source_authorizations import (
+    SqlAlchemySourceAuthorizationRepository,
+    _scope_from_json,
+    _scope_to_json,
+    source_authorization_revision_from_models,
+)
+
+NOW = datetime(2026, 12, 14, 16, 0, tzinfo=UTC)
+
+
+def make_authorization(
+    *,
+    source_id: EntityId | None = None,
+    status: GovernanceStatus = GovernanceStatus.APPROVED,
+) -> SourceAuthorization:
+    identifier = source_id or new_entity_id()
+    if status is GovernanceStatus.APPROVED:
+        return SourceAuthorization(
+            source_id=identifier,
+            source_name="Official scholarship source",
+            governance_status=status,
+            approved_scope=ApprovedScope(
+                uses=frozenset(
+                    {
+                        ApprovedUse(
+                            access_method=SourceAccessMethod.PUBLIC_FEED,
+                            operation=SourceOperation.DISCOVER,
+                            content_type="application/rss+xml",
+                            purpose="opportunity_discovery",
+                        ),
+                        ApprovedUse(
+                            access_method=SourceAccessMethod.PUBLIC_FEED,
+                            operation=SourceOperation.STORE_CONTENT,
+                            content_type="text/html",
+                            purpose="opportunity_discovery",
+                        ),
+                    }
+                )
+            ),
+            policy_reference="https://source.example/terms",
+            policy_version="2026-12",
+            reviewed_at=NOW - timedelta(days=1),
+            review_due_at=NOW + timedelta(days=90),
+        )
+    return SourceAuthorization(
+        source_id=identifier,
+        source_name="Official scholarship source",
+        governance_status=status,
+    )
+
+
+def make_revision(
+    *,
+    version: int = 1,
+    status: GovernanceStatus = GovernanceStatus.APPROVED,
+    source_id: EntityId | None = None,
+) -> SourceAuthorizationRevision:
+    return SourceAuthorizationRevision(
+        authorization=make_authorization(source_id=source_id, status=status),
+        version=version,
+        recorded_at=NOW + timedelta(days=version - 1),
+        decided_by="governance-reviewer",
+        change_reason=f"Governance decision revision {version}.",
+    )
+
+
+def models_for(revision: SourceAuthorizationRevision):
+    authorization = revision.authorization
+    aggregate = SourceAuthorizationModel(
+        source_id=authorization.source_id,
+        current_version=revision.version,
+        current_status=authorization.governance_status.value,
+        created_at=NOW,
+    )
+    version = SourceAuthorizationVersionModel(
+        source_id=authorization.source_id,
+        version=revision.version,
+        governance_status=authorization.governance_status.value,
+        source_name=authorization.source_name,
+        approved_scope=_scope_to_json(authorization.approved_scope),
+        policy_reference=authorization.policy_reference,
+        policy_version=authorization.policy_version,
+        reviewed_at=authorization.reviewed_at,
+        review_due_at=authorization.review_due_at,
+        recorded_at=revision.recorded_at,
+        decided_by=revision.decided_by,
+        change_reason=revision.change_reason,
+    )
+    return aggregate, version
+
+
+def test_authorized_scope_json_round_trips_exact_permission_tuples() -> None:
+    authorization = make_authorization()
+
+    payload = _scope_to_json(authorization.approved_scope)
+    restored = _scope_from_json(payload)
+
+    assert restored == authorization.approved_scope
+    assert payload is not None
+    assert len(payload) == 2
+    assert payload == sorted(
+        payload,
+        key=lambda row: (
+            row["access_method"],
+            row["operation"],
+            row["content_type"],
+            row["purpose"],
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "not-an-array",
+        [{"access_method": "PUBLIC_FEED"}],
+        [
+            {
+                "access_method": "unknown",
+                "operation": "DISCOVER",
+                "content_type": "application/rss+xml",
+                "purpose": "opportunity_discovery",
+            }
+        ],
+        [
+            {
+                "access_method": "PUBLIC_FEED",
+                "operation": "DISCOVER",
+                "content_type": 17,
+                "purpose": "opportunity_discovery",
+            }
+        ],
+        [],
+    ],
+)
+def test_invalid_persisted_approved_scope_is_rejected(payload: object) -> None:
+    with pytest.raises(PersistenceMappingError):
+        _scope_from_json(payload)
+
+
+def test_scope_null_round_trips_for_unapproved_sources() -> None:
+    assert _scope_to_json(None) is None
+    assert _scope_from_json(None) is None
+
+
+def test_authorization_revision_model_mapping_round_trips_review_evidence() -> None:
+    revision = make_revision()
+    aggregate, version = models_for(revision)
+
+    restored = source_authorization_revision_from_models(aggregate, version)
+
+    assert restored == revision
+
+
+def test_authorization_revision_mapping_rejects_pointer_corruption() -> None:
+    aggregate, version = models_for(make_revision())
+    version.version = 2
+
+    with pytest.raises(PersistenceMappingError, match="precedes its history"):
+        source_authorization_revision_from_models(aggregate, version)
+
+
+def test_authorization_revision_mapping_rejects_current_status_corruption() -> None:
+    aggregate, version = models_for(make_revision())
+    aggregate.current_status = GovernanceStatus.SUSPENDED.value
+
+    with pytest.raises(PersistenceMappingError, match="current status"):
+        source_authorization_revision_from_models(aggregate, version)
+
+
+def test_authorization_table_ddl_contains_deferred_pointer_and_json_checks() -> None:
+    dialect = postgresql.dialect()
+    aggregate_ddl = str(CreateTable(SourceAuthorizationModel.__table__).compile(dialect=dialect))
+    version_ddl = str(
+        CreateTable(SourceAuthorizationVersionModel.__table__).compile(dialect=dialect)
+    )
+
+    assert "current_version" in aggregate_ddl
+    assert "JSONB" in version_ddl
+    assert "governance_status IN" in version_ddl
+    assert "jsonb_typeof(approved_scope) = 'array'" in version_ddl
+    pointer = next(
+        constraint
+        for constraint in SourceAuthorizationModel.__table__.constraints
+        if constraint.name == "fk_source_authorizations_current_version"
+    )
+    assert pointer.deferrable is True
+    assert pointer.initially == "DEFERRED"
+
+
+@pytest.mark.asyncio
+async def test_add_initial_persists_aggregate_before_version_snapshot() -> None:
+    revision = make_revision()
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(scalar_one_or_none=Mock(return_value=None))),
+        add=Mock(),
+        flush=AsyncMock(),
+    )
+
+    await SqlAlchemySourceAuthorizationRepository(session).add_initial(revision)
+
+    assert session.add.call_count == 2
+    aggregate, version = [call.args[0] for call in session.add.call_args_list]
+    assert isinstance(aggregate, SourceAuthorizationModel)
+    assert isinstance(version, SourceAuthorizationVersionModel)
+    assert aggregate.source_id == revision.authorization.source_id
+    assert aggregate.current_version == 1
+    assert version.approved_scope == _scope_to_json(revision.authorization.approved_scope)
+    assert session.flush.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_add_initial_rejects_non_first_revision() -> None:
+    revision = make_revision(version=2)
+    session = SimpleNamespace(add=Mock(), flush=AsyncMock(), execute=AsyncMock())
+
+    with pytest.raises(InvariantViolation, match="version one"):
+        await SqlAlchemySourceAuthorizationRepository(session).add_initial(revision)
+
+    session.execute.assert_not_awaited()
+    session.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_add_initial_rejects_duplicate_source_registry_entry() -> None:
+    revision = make_revision()
+    result = SimpleNamespace(scalar_one_or_none=Mock(return_value=revision.authorization.source_id))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result), add=Mock(), flush=AsyncMock())
+
+    with pytest.raises(SourceAuthorizationConflict):
+        await SqlAlchemySourceAuthorizationRepository(session).add_initial(revision)
+
+    session.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_add_revision_updates_pointer_and_appends_immutable_snapshot() -> None:
+    previous = make_revision()
+    revision = make_revision(
+        version=2,
+        status=GovernanceStatus.SUSPENDED,
+        source_id=previous.authorization.source_id,
+    )
+    aggregate, _ = models_for(previous)
+    result = SimpleNamespace(scalar_one_or_none=Mock(return_value=aggregate))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result), add=Mock(), flush=AsyncMock())
+
+    await SqlAlchemySourceAuthorizationRepository(session).add_revision(
+        revision,
+        expected_previous_version=1,
+    )
+
+    assert aggregate.current_version == 2
+    assert aggregate.current_status == GovernanceStatus.SUSPENDED.value
+    inserted = session.add.call_args.args[0]
+    assert isinstance(inserted, SourceAuthorizationVersionModel)
+    assert inserted.version == 2
+    assert inserted.change_reason == revision.change_reason
+    assert session.flush.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_add_revision_detects_stale_version() -> None:
+    previous = make_revision()
+    aggregate, _ = models_for(previous)
+    result = SimpleNamespace(scalar_one_or_none=Mock(return_value=aggregate))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result), add=Mock(), flush=AsyncMock())
+
+    with pytest.raises(PersistenceConcurrencyConflict):
+        await SqlAlchemySourceAuthorizationRepository(session).add_revision(
+            make_revision(version=2, source_id=previous.authorization.source_id),
+            expected_previous_version=0,
+        )
+
+    session.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_add_revision_requires_existing_source() -> None:
+    result = SimpleNamespace(scalar_one_or_none=Mock(return_value=None))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result), add=Mock(), flush=AsyncMock())
+    revision = make_revision()
+
+    with pytest.raises(PersistenceResourceNotFound):
+        await SqlAlchemySourceAuthorizationRepository(session).add_revision(
+            revision,
+            expected_previous_version=0,
+        )
+
+    session.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_get_current_locks_aggregate_when_requested() -> None:
+    revision = make_revision()
+    aggregate, version = models_for(revision)
+    result = SimpleNamespace(one_or_none=Mock(return_value=(aggregate, version)))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+
+    restored = await SqlAlchemySourceAuthorizationRepository(session).get_current(
+        revision.authorization.source_id,
+        for_update=True,
+    )
+
+    assert restored == revision
+    statement = session.execute.await_args.args[0]
+    assert statement._for_update_arg is not None
+
+
+@pytest.mark.asyncio
+async def test_get_version_returns_exact_historical_authorization_snapshot() -> None:
+    revision = make_revision()
+    aggregate, version = models_for(revision)
+    result = SimpleNamespace(one_or_none=Mock(return_value=(aggregate, version)))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+
+    restored = await SqlAlchemySourceAuthorizationRepository(session).get_version(
+        revision.authorization.source_id,
+        revision.version,
+    )
+
+    assert restored == revision

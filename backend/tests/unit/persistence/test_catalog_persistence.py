@@ -130,6 +130,8 @@ def test_catalog_tables_compile_with_versioned_parent_pointers_and_source_links(
         "source_items",
         "source_item_versions",
         "source_item_observations",
+        "source_authorizations",
+        "source_authorization_versions",
         "canonical_opportunities",
         "canonical_opportunity_versions",
         "canonical_opportunity_source_links",

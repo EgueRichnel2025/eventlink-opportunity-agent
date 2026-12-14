@@ -64,3 +64,13 @@ class PersistenceResourceNotFound(PersistenceError):
         )
         self.resource = resource
         self.identifier = identifier
+
+
+class SourceAuthorizationConflict(PersistenceError):
+    """Raised when a source authorization is already registered or its state is stale."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "SOURCE_AUTHORIZATION_CONFLICT",
+            "The source authorization already exists or changed before the requested revision.",
+        )

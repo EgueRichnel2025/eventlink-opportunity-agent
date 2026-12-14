@@ -1,0 +1,283 @@
+"""SQLAlchemy repository for immutable source authorization decisions."""
+
+from typing import cast
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from opportunity_agent.domain.shared.errors import (
+    DomainError,
+    InvariantViolation,
+)
+from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.domain.source_governance.entities.source_authorization import (
+    SourceAuthorization,
+)
+from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
+    SourceAuthorizationRevision,
+)
+from opportunity_agent.domain.source_governance.value_objects.approved_scope import (
+    ApprovedScope,
+    ApprovedUse,
+)
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    GovernanceStatus,
+    SourceAccessMethod,
+    SourceOperation,
+)
+from opportunity_agent.persistence.errors import (
+    PersistenceConcurrencyConflict,
+    PersistenceMappingError,
+    PersistenceResourceNotFound,
+    SourceAuthorizationConflict,
+)
+from opportunity_agent.persistence.models.source_governance import (
+    SourceAuthorizationModel,
+    SourceAuthorizationVersionModel,
+)
+
+
+def _uuid(value: EntityId) -> UUID:
+    return cast(UUID, value)
+
+
+def _scope_to_json(scope: ApprovedScope | None) -> list[dict[str, str]] | None:
+    if scope is None:
+        return None
+    return [
+        {
+            "access_method": use.access_method.value,
+            "operation": use.operation.value,
+            "content_type": use.content_type,
+            "purpose": use.purpose,
+        }
+        for use in sorted(
+            scope.uses,
+            key=lambda item: (
+                item.access_method.value,
+                item.operation.value,
+                item.content_type,
+                item.purpose,
+            ),
+        )
+    ]
+
+
+def _scope_from_json(value: object) -> ApprovedScope | None:
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        raise PersistenceMappingError("Stored approved scope must be a JSON array or null.")
+    uses: list[ApprovedUse] = []
+    required_fields = {"access_method", "operation", "content_type", "purpose"}
+    entries = cast(list[object], value)
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise PersistenceMappingError("Stored approved scope has an invalid entry shape.")
+        payload = cast(dict[str, object], entry)
+        if set(payload) != required_fields:
+            raise PersistenceMappingError("Stored approved scope has an invalid entry shape.")
+        access_method = payload.get("access_method")
+        operation = payload.get("operation")
+        content_type = payload.get("content_type")
+        purpose = payload.get("purpose")
+        if not all(
+            isinstance(item, str) for item in (access_method, operation, content_type, purpose)
+        ):
+            raise PersistenceMappingError("Stored approved scope has non-string values.")
+        try:
+            uses.append(
+                ApprovedUse(
+                    access_method=SourceAccessMethod(access_method),
+                    operation=SourceOperation(operation),
+                    content_type=cast(str, content_type),
+                    purpose=cast(str, purpose),
+                )
+            )
+        except (DomainError, TypeError, ValueError) as error:
+            raise PersistenceMappingError(
+                "Stored approved scope contains an invalid use."
+            ) from error
+    try:
+        return ApprovedScope(uses=frozenset(uses))
+    except DomainError as error:
+        raise PersistenceMappingError("Stored approved scope is invalid.") from error
+
+
+def _authorization_revision_to_model(
+    revision: SourceAuthorizationRevision,
+) -> SourceAuthorizationVersionModel:
+    authorization = revision.authorization
+    return SourceAuthorizationVersionModel(
+        source_id=_uuid(authorization.source_id),
+        version=revision.version,
+        governance_status=authorization.governance_status.value,
+        source_name=authorization.source_name,
+        approved_scope=_scope_to_json(authorization.approved_scope),
+        policy_reference=authorization.policy_reference,
+        policy_version=authorization.policy_version,
+        reviewed_at=authorization.reviewed_at,
+        review_due_at=authorization.review_due_at,
+        recorded_at=revision.recorded_at,
+        decided_by=revision.decided_by,
+        change_reason=revision.change_reason,
+    )
+
+
+def source_authorization_revision_from_models(
+    aggregate: SourceAuthorizationModel,
+    version: SourceAuthorizationVersionModel,
+) -> SourceAuthorizationRevision:
+    """Reconstruct one authorization revision and verify its aggregate pointer."""
+    if aggregate.source_id != version.source_id:
+        raise PersistenceMappingError("Source authorization aggregate and version do not match.")
+    if aggregate.current_version < version.version:
+        raise PersistenceMappingError("Source authorization current version precedes its history.")
+    if aggregate.current_version == version.version and aggregate.current_status != (
+        version.governance_status
+    ):
+        raise PersistenceMappingError(
+            "Source authorization current status does not match its version."
+        )
+    try:
+        authorization = SourceAuthorization(
+            source_id=EntityId(version.source_id),
+            source_name=version.source_name,
+            governance_status=GovernanceStatus(version.governance_status),
+            approved_scope=_scope_from_json(version.approved_scope),
+            policy_reference=version.policy_reference,
+            policy_version=version.policy_version,
+            reviewed_at=version.reviewed_at,
+            review_due_at=version.review_due_at,
+        )
+        return SourceAuthorizationRevision(
+            authorization=authorization,
+            version=version.version,
+            recorded_at=version.recorded_at,
+            decided_by=version.decided_by,
+            change_reason=version.change_reason,
+        )
+    except (DomainError, TypeError, ValueError) as error:
+        raise PersistenceMappingError(
+            "Stored source authorization cannot be reconstructed."
+        ) from error
+
+
+class SqlAlchemySourceAuthorizationRepository:
+    """Version-aware registry for approved, suspended and rejected source decisions."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get_current(
+        self,
+        source_id: EntityId,
+        *,
+        for_update: bool = False,
+    ) -> SourceAuthorizationRevision | None:
+        statement = (
+            select(SourceAuthorizationModel, SourceAuthorizationVersionModel)
+            .join(
+                SourceAuthorizationVersionModel,
+                (SourceAuthorizationVersionModel.source_id == SourceAuthorizationModel.source_id)
+                & (
+                    SourceAuthorizationVersionModel.version
+                    == SourceAuthorizationModel.current_version
+                )
+                & (
+                    SourceAuthorizationVersionModel.governance_status
+                    == SourceAuthorizationModel.current_status
+                ),
+            )
+            .where(SourceAuthorizationModel.source_id == _uuid(source_id))
+        )
+        if for_update:
+            statement = statement.with_for_update(of=SourceAuthorizationModel)
+        result = await self._session.execute(statement)
+        row = result.one_or_none()
+        if row is None:
+            return None
+        aggregate, version = row
+        return source_authorization_revision_from_models(aggregate, version)
+
+    async def get_version(
+        self,
+        source_id: EntityId,
+        version: int,
+    ) -> SourceAuthorizationRevision | None:
+        statement = (
+            select(SourceAuthorizationModel, SourceAuthorizationVersionModel)
+            .join(
+                SourceAuthorizationVersionModel,
+                SourceAuthorizationVersionModel.source_id == SourceAuthorizationModel.source_id,
+            )
+            .where(
+                SourceAuthorizationModel.source_id == _uuid(source_id),
+                SourceAuthorizationVersionModel.version == version,
+            )
+        )
+        result = await self._session.execute(statement)
+        row = result.one_or_none()
+        if row is None:
+            return None
+        aggregate, version_model = row
+        return source_authorization_revision_from_models(aggregate, version_model)
+
+    async def add_initial(self, revision: SourceAuthorizationRevision) -> None:
+        """Create a source registry row and its version-one decision."""
+        if revision.version != 1:
+            raise InvariantViolation(
+                "SOURCE_AUTHORIZATION_INITIAL_VERSION_INVALID",
+                "A new source authorization must begin at version one.",
+            )
+        source_id = _uuid(revision.authorization.source_id)
+        result = await self._session.execute(
+            select(SourceAuthorizationModel.source_id).where(
+                SourceAuthorizationModel.source_id == source_id
+            )
+        )
+        if result.scalar_one_or_none() is not None:
+            raise SourceAuthorizationConflict()
+        self._session.add(
+            SourceAuthorizationModel(
+                source_id=source_id,
+                current_version=revision.version,
+                current_status=revision.authorization.governance_status.value,
+                created_at=revision.recorded_at,
+            )
+        )
+        await self._session.flush()
+        self._session.add(_authorization_revision_to_model(revision))
+        await self._session.flush()
+
+    async def add_revision(
+        self,
+        revision: SourceAuthorizationRevision,
+        *,
+        expected_previous_version: int,
+    ) -> None:
+        """Lock the source registry row and atomically append a governance decision."""
+        source_id = _uuid(revision.authorization.source_id)
+        result = await self._session.execute(
+            select(SourceAuthorizationModel)
+            .where(SourceAuthorizationModel.source_id == source_id)
+            .with_for_update()
+        )
+        aggregate = result.scalar_one_or_none()
+        if aggregate is None:
+            raise PersistenceResourceNotFound("SourceAuthorization", str(source_id))
+        if aggregate.current_version != expected_previous_version:
+            raise PersistenceConcurrencyConflict(
+                "The source authorization changed before the requested revision was recorded."
+            )
+        if revision.version != aggregate.current_version + 1:
+            raise InvariantViolation(
+                "SOURCE_AUTHORIZATION_REVISION_NUMBER_MISMATCH",
+                "A source authorization revision must increment the current version by one.",
+            )
+        aggregate.current_version = revision.version
+        aggregate.current_status = revision.authorization.governance_status.value
+        await self._session.flush()
+        self._session.add(_authorization_revision_to_model(revision))
+        await self._session.flush()

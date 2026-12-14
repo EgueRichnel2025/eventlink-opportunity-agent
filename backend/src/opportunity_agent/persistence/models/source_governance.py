@@ -1,0 +1,113 @@
+"""PostgreSQL mappings for source authorization registry and immutable decisions."""
+
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from opportunity_agent.persistence.models.base import Base
+
+
+class SourceAuthorizationModel(Base):
+    """Stable source registry entry with a pointer to its current authorization snapshot."""
+
+    __tablename__ = "source_authorizations"
+    __table_args__ = (
+        CheckConstraint(
+            "current_version >= 1",
+            name="ck_source_authorizations_positive_current_version",
+        ),
+        ForeignKeyConstraint(
+            ["source_id", "current_version", "current_status"],
+            [
+                "source_authorization_versions.source_id",
+                "source_authorization_versions.version",
+                "source_authorization_versions.governance_status",
+            ],
+            name="fk_source_authorizations_current_version",
+            ondelete="RESTRICT",
+            deferrable=True,
+            initially="DEFERRED",
+            use_alter=True,
+        ),
+        Index("ix_source_authorizations_current_status", "current_status"),
+    )
+
+    source_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    current_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    current_status: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class SourceAuthorizationVersionModel(Base):
+    """Immutable governance scope and decision evidence for one source revision."""
+
+    __tablename__ = "source_authorization_versions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["source_id"],
+            ["source_authorizations.source_id"],
+            name="fk_source_authorization_versions_source",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "source_id",
+            "version",
+            "governance_status",
+            name="uq_source_authorization_versions_version_status",
+        ),
+        CheckConstraint(
+            "version >= 1",
+            name="ck_source_authorization_versions_positive_version",
+        ),
+        CheckConstraint(
+            "governance_status IN ('APPROVED', 'REVIEW_REQUIRED', 'SUSPENDED', 'REJECTED')",
+            name="ck_source_authorization_versions_status",
+        ),
+        CheckConstraint(
+            "approved_scope IS NULL OR jsonb_typeof(approved_scope) = 'array'",
+            name="ck_source_authorization_versions_scope_array",
+        ),
+        CheckConstraint(
+            "(governance_status = 'APPROVED' AND approved_scope IS NOT NULL "
+            "AND policy_reference IS NOT NULL AND policy_version IS NOT NULL "
+            "AND reviewed_at IS NOT NULL) OR governance_status <> 'APPROVED'",
+            name="ck_source_authorization_versions_approval_evidence",
+        ),
+        CheckConstraint(
+            "length(btrim(decided_by)) > 0 AND length(btrim(change_reason)) > 0",
+            name="ck_source_authorization_versions_audit_evidence",
+        ),
+        Index(
+            "ix_source_authorization_versions_review_due",
+            "review_due_at",
+            postgresql_where=(mapped_column("review_due_at", DateTime(timezone=True)).is_not(None)),
+        ),
+    )
+
+    source_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    governance_status: Mapped[str] = mapped_column(Text, nullable=False)
+    source_name: Mapped[str] = mapped_column(Text, nullable=False)
+    approved_scope: Mapped[list[dict[str, str]] | None] = mapped_column(
+        JSONB(none_as_null=True),
+        nullable=True,
+    )
+    policy_reference: Mapped[str | None] = mapped_column(Text, nullable=True)
+    policy_version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decided_by: Mapped[str] = mapped_column(Text, nullable=False)
+    change_reason: Mapped[str] = mapped_column(Text, nullable=False)
