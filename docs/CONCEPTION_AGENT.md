@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décision 18.1 validée le 2026-12-14 ; frontières des stacks racine définies, détail des modules et fichiers à poursuivre** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 et 18.2 validées le 2026-12-14 ; frontières racine et emplacement de la configuration Python définis, détail des modules et fichiers à poursuivre** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2477,13 +2477,15 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Gestion de la configuration | Pydantic Settings pour charger et valider une configuration typée depuis les variables d’environnement ; `.env` local exclu de Git ; secrets distincts et injectés par environnement ; validation au démarrage | **VALIDÉ — section 17.34 ; organisation des modules, versions, préfixes et variables à définir à l’étape 3** |
 | Gestion et injection des secrets | `.env` local ignoré par Git en développement ; secrets de déploiement montés en fichiers en lecture seule avec Docker Compose et lus via `secrets_dir` de Pydantic Settings ; GitHub Secrets pour les workflows CI de confiance ; aucun gestionnaire externe dédié au démarrage | **VALIDÉ — section 17.35 ; permissions hôte, rotation, sauvegardes, révocation et procédures d’exploitation à formaliser avant production** |
 | Stockage des affiches et médias | Références d’origine et métadonnées dans PostgreSQL ; temporaires locaux purgés automatiquement ; transfert durable vers le stockage d’EventLink via API sécurisée uniquement si utile et autorisé ; pas de stockage objet propre au socle initial | **VALIDÉ — section 17.23 ; contrat de transfert, limites et rétention à formaliser aux étapes 3 et 4** |
-| Séparation des stacks et arborescence racine | backend/ pour l'application Python, infrastructure/ pour les configurations d'exécution des services, docs/, scripts/ et .github/ pour leurs responsabilités dédiées ; frontières internes explicites entre API, application, domaine, connecteurs de sources, IA, intégrations, persistance, messagerie, planification et observabilité | **VALIDÉ — section 18.1 ; détail des sous-modules, fichiers, outils de développement et conventions de nommage à poursuivre à l'étape 3** |
+| Séparation des stacks et arborescence racine | backend/ pour l'application Python, infrastructure/ pour les configurations d'exécution des services, docs/, scripts/ et .github/ pour leurs responsabilités dédiées ; frontières internes explicites entre API, application, domaine, connecteurs de sources, IA, intégrations, persistance, messagerie, planification et observabilité | **VALIDÉ — section 18.1** |
+| Emplacement de la configuration du projet Python | Un seul projet uv dans backend/ ; pyproject.toml, uv.lock, .python-version et .venv/ regroupés dans ce répertoire ; configuration Ruff, Pyright et pytest dans pyproject.toml ; commandes depuis la racine avec --project backend | **VALIDÉ — section 18.2 ; fichiers à créer et versions à verrouiller lors de la mise en place du backend à l'étape 3** |
 
 ## 15. Journal des décisions
 
 | Date | Décision / évolution | Conséquence |
 |---|---|---|
 | 2026-12-14 | Validation de la séparation des stacks et de l'arborescence racine du dépôt (décision 18.1). | Le backend Python et l'infrastructure sont séparés au niveau racine ; les frontières internes sont nommées explicitement. Le dépôt reste initialement une seule application backend modulaire, sans microservices prématurés ni interface utilisateur propre. Le détail des sous-modules et fichiers reste à concevoir à l'étape 3. La politique de travail impose des commits petits, fréquents, cohérents et validés. |
+| 2026-12-14 | Validation de l'emplacement des fichiers de configuration Python (décision 18.2). | Le projet uv unique est installé dans backend/. Les fichiers pyproject.toml, uv.lock et .python-version y sont regroupés ; l'environnement virtuel local .venv/ y réside et reste ignoré par Git. Ruff, Pyright et pytest sont configurés dans le pyproject.toml du backend. Depuis la racine, les commandes uv ciblent explicitement backend/ avec --project backend. Aucun projet Python parallèle n'est créé à la racine. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5875,7 +5877,7 @@ eventlink-opportunity-agent/
 7. **backend/ reste initialement une seule application Python modulaire.** Les répertoires internes sont des frontières de modules et de responsabilités, pas des microservices autonomes. Les processus API, workers et Scheduler pourront être exécutés séparément sans dupliquer le package ni créer plusieurs projets Python indépendants au démarrage.
 8. **Le dépôt ne contient pas l'interface utilisateur EventLink.** L'expérience utilisateur, les écrans et les notifications visibles restent sous la responsabilité du projet EventLink. Ce dépôt expose les contrats et services nécessaires à son intégration.
 9. **Les dossiers racine ont une finalité non ambiguë.** docs/ contient les documents de référence ; scripts/ les automatismes explicites sans logique métier réutilisable ; .github/ les workflows d'automatisation GitHub. Aucun dossier générique comme misc/, helpers/ ou stuff/ n'est prévu.
-10. **Les fichiers de configuration Python restent à arbitrer.** L'emplacement exact de pyproject.toml, uv.lock, .python-version, des configurations Ruff/Pyright/pytest et des fichiers d'environnement fera l'objet d'une décision dédiée ; il ne doit pas être deviné à partir de la seule arborescence racine.
+10. **Les fichiers de configuration Python ont une frontière dédiée.** Leur emplacement dans backend/ est arrêté par la décision 18.2 ; les versions, dépendances, réglages des outils et conventions de commandes sont détaillés dans cette section et seront complétés au fil de l'étape 3.
 
 #### Conséquences et limites de cette décision
 
@@ -5883,6 +5885,40 @@ eventlink-opportunity-agent/
 - Les noms approuvés ci-dessus constituent la base de l'arborescence ; les sous-dossiers internes et fichiers précis seront décidés dans les décisions suivantes de l'étape 3.
 - Les dossiers ne sont pas créés et aucun composant n'est implémenté par la présente décision. L'étape 3 reste une étape de conception jusqu'à sa clôture ; l'implémentation demeure bloquée par la règle des étapes 1 à 4.
 - Toute évolution ultérieure de cette structure doit préciser le problème résolu, les frontières concernées, les dépendances autorisées et l'impact sur la lisibilité du dépôt.
+
+### 18.2 Emplacement des fichiers de configuration du projet Python
+
+**Décision validée le 14 décembre 2026 :** tous les fichiers qui définissent le projet Python Opportunity Agent sont regroupés dans le répertoire backend/. La racine du dépôt ne contient pas de second projet Python ni de configuration Python concurrente.
+
+#### Organisation approuvée
+
+<pre>
+backend/
+├── .python-version    # Version de référence : Python 3.14.11
+├── pyproject.toml     # Métadonnées, dépendances et configuration des outils
+├── uv.lock            # Résolution exacte des dépendances, versionnée dans Git
+├── .venv/             # Environnement virtuel local, ignoré par Git
+├── src/
+├── migrations/
+└── tests/
+</pre>
+
+#### Règles de placement et d'utilisation
+
+1. **Un seul projet uv.** backend/ est la racine du projet Python. Le fichier pyproject.toml y déclare les métadonnées du projet, la plage Python déjà validée (>=3.14,<3.15), les dépendances et les paramètres des outils de développement.
+2. **Un seul fichier de verrouillage.** uv.lock est placé à côté du pyproject.toml dans backend/ et est versionné. Il représente la résolution reproductible des dépendances de ce projet ; il ne doit pas être dupliqué à la racine.
+3. **Version Python locale au backend.** backend/.python-version indique Python 3.14.11, conformément à la décision 17.63. Cette sélection n'impose pas de modifier le Python global de la machine.
+4. **Environnement virtuel local.** backend/.venv/ est créé par uv à côté du projet et reste non versionné. Le .gitignore à la racine devra l'exclure explicitement, en même temps que les autres environnements et fichiers locaux sensibles.
+5. **Configuration centralisée des outils Python.** Ruff, Pyright et pytest (ainsi que leurs options de couverture et d'asynchronisme) sont configurés dans le pyproject.toml du backend, sauf justification documentée d'un fichier dédié. Les workflows GitHub Actions réutilisent cette même configuration au lieu de maintenir des règles divergentes.
+6. **Commandes exécutées depuis la racine.** Les scripts et instructions de développement ciblent explicitement backend/ avec l'option uv --project backend. Exemple de synchronisation : uv --project backend sync. Cette convention évite de dépendre du répertoire courant de l'utilisateur et rend les commandes reproductibles depuis le dépôt.
+7. **Pas de configuration Python à la racine par défaut.** Aucun pyproject.toml, uv.lock, .python-version ou .venv/ parallèle n'est créé à la racine. Les configurations Docker et Compose restent sous infrastructure/ et ne deviennent pas une seconde déclaration du projet Python.
+8. **Évolution contrôlée.** Si un second projet Python devient réellement nécessaire ultérieurement (outil autonome ou autre stack), il devra posséder une frontière, un objectif et une configuration explicitement séparés ; aucun découpage supplémentaire n'est introduit par anticipation.
+
+#### Conséquences et limites
+
+- L'emplacement des fichiers est validé, mais les fichiers ne sont pas créés dans cette décision.
+- Les versions précises des outils, groupes de dépendances, extras, commandes complètes, options de build/package, configuration d'installation src-layout, exclusions Git et étapes CI seront définis et contrôlés au fil de l'étape 3.
+- Les fichiers de secrets locaux restent exclus de Git conformément à la décision 17.35 ; leurs noms et leur mode d'exemple seront précisés dans la décision dédiée à la configuration applicative.
 
 ## Règle de maintenance du document
 
