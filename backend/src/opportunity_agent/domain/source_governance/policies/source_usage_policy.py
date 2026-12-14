@@ -1,9 +1,11 @@
-"""Deterministic authorization checks performed before source acquisition."""
+"""Deterministic authorization checks for source operations."""
 
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
+from opportunity_agent.domain.shared.errors import InvalidValueObject
+from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_governance.entities.source_authorization import (
     SourceAuthorization,
 )
@@ -16,12 +18,16 @@ from opportunity_agent.domain.source_governance.value_objects.source_access_stat
 
 
 class UsageDenialReason(StrEnum):
-    """Stable, non-sensitive reasons why an acquisition must be refused."""
+    """Stable, non-sensitive reasons why a source operation must be refused."""
 
+    AUTHORIZATION_MISSING = "AUTHORIZATION_MISSING"
+    AUTHORIZATION_SOURCE_MISMATCH = "AUTHORIZATION_SOURCE_MISMATCH"
     GOVERNANCE_NOT_APPROVED = "GOVERNANCE_NOT_APPROVED"
     REVIEW_OVERDUE = "REVIEW_OVERDUE"
     SOURCE_NOT_OPERATIONAL = "SOURCE_NOT_OPERATIONAL"
     APPROVED_SCOPE_MISSING = "APPROVED_SCOPE_MISSING"
+    CONTENT_TYPE_MISSING = "CONTENT_TYPE_MISSING"
+    INVALID_USE_REQUEST = "INVALID_USE_REQUEST"
     OPERATION_OUTSIDE_SCOPE = "OPERATION_OUTSIDE_SCOPE"
 
 
@@ -40,36 +46,57 @@ class UsageDecision:
 
 
 class SourceUsagePolicy:
-    """Evaluate both governance approval and technical availability."""
+    """Evaluate exact governance scope and technical readiness where network access is needed."""
 
     @staticmethod
     def evaluate(
-        authorization: SourceAuthorization,
+        authorization: SourceAuthorization | None,
         *,
-        operational_status: OperationalStatus,
+        source_id: EntityId,
+        operational_status: OperationalStatus | None,
         method: SourceAccessMethod,
         operation: SourceOperation,
-        content_type: str,
+        content_type: str | None,
         purpose: str,
         at: datetime,
     ) -> UsageDecision:
-        """Allow only explicitly approved, current, enabled source operations."""
+        """Allow only explicitly scoped, current use; fail closed when evidence is absent."""
         if at.tzinfo is None or at.utcoffset() is None:
             raise ValueError("Policy evaluation time must be timezone-aware.")
+        if authorization is None:
+            return UsageDecision(False, UsageDenialReason.AUTHORIZATION_MISSING)
+        if authorization.source_id != source_id:
+            return UsageDecision(False, UsageDenialReason.AUTHORIZATION_SOURCE_MISMATCH)
         if authorization.governance_status is not GovernanceStatus.APPROVED:
             return UsageDecision(False, UsageDenialReason.GOVERNANCE_NOT_APPROVED)
         if authorization.review_due_at is not None and authorization.review_due_at <= at:
             return UsageDecision(False, UsageDenialReason.REVIEW_OVERDUE)
-        if operational_status is not OperationalStatus.ENABLED:
+        if (
+            operation
+            in {
+                SourceOperation.DISCOVER,
+                SourceOperation.FETCH_DETAILS,
+                SourceOperation.TRANSFER_MEDIA,
+            }
+            and operational_status is not OperationalStatus.ENABLED
+        ):
             return UsageDecision(False, UsageDenialReason.SOURCE_NOT_OPERATIONAL)
         scope = authorization.approved_scope
         if scope is None:
             return UsageDecision(False, UsageDenialReason.APPROVED_SCOPE_MISSING)
-        if not scope.allows(
-            method=method,
-            operation=operation,
-            content_type=content_type,
-            purpose=purpose,
-        ):
+        if content_type is None:
+            return UsageDecision(False, UsageDenialReason.CONTENT_TYPE_MISSING)
+        if not purpose.strip() or purpose.strip() == "*":
+            return UsageDecision(False, UsageDenialReason.OPERATION_OUTSIDE_SCOPE)
+        try:
+            is_allowed = scope.allows(
+                method=method,
+                operation=operation,
+                content_type=content_type,
+                purpose=purpose,
+            )
+        except InvalidValueObject:
+            return UsageDecision(False, UsageDenialReason.INVALID_USE_REQUEST)
+        if not is_allowed:
             return UsageDecision(False, UsageDenialReason.OPERATION_OUTSIDE_SCOPE)
         return UsageDecision(True)

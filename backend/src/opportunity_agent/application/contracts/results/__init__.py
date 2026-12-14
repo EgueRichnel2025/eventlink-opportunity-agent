@@ -8,8 +8,10 @@ from .source_item_ingestion_results import (
     PersistNormalizedSourceItemResult,
     SourceItemPersistenceDisposition,
 )
+from .source_usage_results import EvaluateSourceUsageResult
 
 __all__ = [
+    "EvaluateSourceUsageResult",
     "PersistNormalizedSourceItemResult",
     "SourceItemPersistenceDisposition",
     "RecordOpportunityMatchDecisionResult",

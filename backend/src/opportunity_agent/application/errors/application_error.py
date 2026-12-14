@@ -1,5 +1,9 @@
 """Application-layer errors independent of domain and transport implementations."""
 
+from opportunity_agent.domain.source_governance.policies.source_usage_policy import (
+    UsageDenialReason,
+)
+
 
 class ApplicationError(Exception):
     """Base class for expected failures raised while executing application workflows."""
@@ -20,3 +24,15 @@ class ApplicationResourceNotFound(ApplicationError):
         )
         self.resource = resource
         self.identifier = identifier
+
+
+class SourceUsageDenied(ApplicationError):
+    """Raised when governance or operational policy refuses a source operation."""
+
+    def __init__(self, source_id: str, reason: UsageDenialReason) -> None:
+        super().__init__(
+            reason.value,
+            f"Source {source_id} cannot be used for this operation: {reason.value}.",
+        )
+        self.source_id = source_id
+        self.reason = reason

@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from opportunity_agent.domain.shared.errors import InvalidValueObject, InvariantViolation
+from opportunity_agent.domain.shared.identifiers import new_entity_id
 from opportunity_agent.domain.source_governance.entities.source_authorization import (
     SourceAuthorization,
 )
@@ -60,6 +61,7 @@ def approved_source(*, due: datetime | None = NOW + timedelta(days=30)) -> Sourc
 
 def evaluate(source: SourceAuthorization, **overrides: object):
     arguments: dict[str, object] = {
+        "source_id": source.source_id,
         "operational_status": OperationalStatus.ENABLED,
         "method": SourceAccessMethod.PUBLIC_FEED,
         "operation": SourceOperation.DISCOVER,
@@ -188,3 +190,106 @@ def test_usage_decision_enforces_allowed_and_denied_shape() -> None:
         UsageDecision(True, UsageDenialReason.GOVERNANCE_NOT_APPROVED)
     with pytest.raises(ValueError):
         UsageDecision(False)
+
+
+def test_missing_authorization_is_denied_explicitly() -> None:
+    decision = SourceUsagePolicy.evaluate(
+        None,
+        source_id=new_entity_id(),
+        operational_status=OperationalStatus.ENABLED,
+        method=SourceAccessMethod.PUBLIC_FEED,
+        operation=SourceOperation.DISCOVER,
+        content_type="application/rss+xml",
+        purpose="opportunity_discovery",
+        at=NOW,
+    )
+
+    assert decision.denial_reason is UsageDenialReason.AUTHORIZATION_MISSING
+
+
+def test_authorization_for_another_source_is_denied() -> None:
+    source = approved_source()
+    decision = SourceUsagePolicy.evaluate(
+        source,
+        source_id=new_entity_id(),
+        operational_status=OperationalStatus.ENABLED,
+        method=SourceAccessMethod.PUBLIC_FEED,
+        operation=SourceOperation.DISCOVER,
+        content_type="application/rss+xml",
+        purpose="opportunity_discovery",
+        at=NOW,
+    )
+
+    assert decision.denial_reason is UsageDenialReason.AUTHORIZATION_SOURCE_MISMATCH
+
+
+def test_content_storage_does_not_require_connector_to_remain_online() -> None:
+    scope = ApprovedScope(
+        uses=frozenset(
+            {
+                ApprovedUse(
+                    access_method=SourceAccessMethod.PUBLIC_FEED,
+                    operation=SourceOperation.STORE_CONTENT,
+                    content_type="text/html",
+                    purpose="opportunity_discovery",
+                )
+            }
+        )
+    )
+    source = SourceAuthorization.register("Official web page").approve(
+        scope=scope,
+        policy_reference="https://source.example/terms",
+        policy_version="2026-12",
+        reviewed_at=NOW,
+    )
+
+    decision = SourceUsagePolicy.evaluate(
+        source,
+        source_id=source.source_id,
+        operational_status=OperationalStatus.UNAVAILABLE,
+        method=SourceAccessMethod.PUBLIC_FEED,
+        operation=SourceOperation.STORE_CONTENT,
+        content_type="text/html",
+        purpose="opportunity_discovery",
+        at=NOW,
+    )
+
+    assert decision.allowed
+
+
+def test_discovery_requires_an_enabled_operational_status() -> None:
+    source = approved_source()
+    decision = SourceUsagePolicy.evaluate(
+        source,
+        source_id=source.source_id,
+        operational_status=None,
+        method=SourceAccessMethod.PUBLIC_FEED,
+        operation=SourceOperation.DISCOVER,
+        content_type="application/rss+xml",
+        purpose="opportunity_discovery",
+        at=NOW,
+    )
+
+    assert decision.denial_reason is UsageDenialReason.SOURCE_NOT_OPERATIONAL
+
+
+def test_missing_content_type_is_denied_without_guessing() -> None:
+    source = approved_source()
+    decision = SourceUsagePolicy.evaluate(
+        source,
+        source_id=source.source_id,
+        operational_status=OperationalStatus.ENABLED,
+        method=SourceAccessMethod.PUBLIC_FEED,
+        operation=SourceOperation.DISCOVER,
+        content_type=None,
+        purpose="opportunity_discovery",
+        at=NOW,
+    )
+
+    assert decision.denial_reason is UsageDenialReason.CONTENT_TYPE_MISSING
+
+
+def test_malformed_content_type_is_denied_with_a_stable_reason() -> None:
+    decision = evaluate(approved_source(), content_type="text/")
+
+    assert decision.denial_reason is UsageDenialReason.INVALID_USE_REQUEST

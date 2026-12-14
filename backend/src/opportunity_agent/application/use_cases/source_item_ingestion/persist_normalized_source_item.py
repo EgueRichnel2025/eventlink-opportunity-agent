@@ -1,5 +1,8 @@
 """Persist a normalized source publication and its acquisition observation."""
 
+from opportunity_agent.application.contracts.commands.evaluate_source_usage import (
+    EvaluateSourceUsageCommand,
+)
 from opportunity_agent.application.contracts.commands.persist_normalized_source_item import (
     PersistNormalizedSourceItemCommand,
 )
@@ -7,10 +10,15 @@ from opportunity_agent.application.contracts.results.source_item_ingestion_resul
     PersistNormalizedSourceItemResult,
     SourceItemPersistenceDisposition,
 )
+from opportunity_agent.application.errors import SourceUsageDenied
 from opportunity_agent.application.ports.transactions.catalog_unit_of_work import (
     CatalogUnitOfWork,
 )
+from opportunity_agent.application.use_cases.source_governance import EvaluateSourceUsage
 from opportunity_agent.domain.shared.errors import InvariantViolation
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    SourceOperation,
+)
 from opportunity_agent.domain.source_items.entities.source_item_observation import (
     SourceItemObservation,
 )
@@ -19,9 +27,10 @@ from opportunity_agent.domain.source_items.entities.source_item_observation impo
 class PersistNormalizedSourceItem:
     """Resolve source identity, version meaningful changes, and record every acquisition.
 
-    This use case starts after source authorization, network retrieval, content
-    security checks, extraction, and normalization. It performs only a short
-    database transaction and never calls a connector, parser, model, or EventLink.
+    The input must already have passed retrieval authorization, network access,
+    content security checks, extraction, and normalization. This use case rechecks
+    the current STORE_CONTENT permission before opening a short database transaction;
+    it never calls a connector, parser, model, or EventLink.
     """
 
     def __init__(self, unit_of_work: CatalogUnitOfWork) -> None:
@@ -33,6 +42,23 @@ class PersistNormalizedSourceItem:
     ) -> PersistNormalizedSourceItemResult:
         """Create, reuse, or revise one publication and append its acquisition event."""
         candidate = command.source_item
+        usage = EvaluateSourceUsage().execute(
+            EvaluateSourceUsageCommand(
+                source_id=candidate.identity.source_id,
+                authorization=command.source_authorization,
+                operational_status=None,
+                access_method=command.access_method,
+                operation=SourceOperation.STORE_CONTENT,
+                content_type=candidate.content_type,
+                purpose=command.purpose,
+            )
+        )
+        if not usage.decision.allowed:
+            assert usage.decision.denial_reason is not None
+            raise SourceUsageDenied(
+                str(candidate.identity.source_id),
+                usage.decision.denial_reason,
+            )
         if candidate.version != 1:
             raise InvariantViolation(
                 "INGESTION_CANDIDATE_VERSION_INVALID",

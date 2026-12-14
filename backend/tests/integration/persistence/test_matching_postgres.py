@@ -48,6 +48,18 @@ from opportunity_agent.domain.opportunities.value_objects.opportunity_version im
 from opportunity_agent.domain.shared.errors import InvariantViolation
 from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
 from opportunity_agent.domain.shared.value_objects.language_code import LanguageCode
+from opportunity_agent.domain.source_governance.entities.source_authorization import (
+    SourceAuthorization,
+)
+from opportunity_agent.domain.source_governance.value_objects.approved_scope import (
+    ApprovedScope,
+    ApprovedUse,
+)
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    GovernanceStatus,
+    SourceAccessMethod,
+    SourceOperation,
+)
 from opportunity_agent.domain.source_items.entities.source_item import (
     CompletenessAssessment,
     SourceItem,
@@ -744,16 +756,44 @@ async def test_postgres_normalized_source_ingestion_is_idempotent_and_versioned(
             content_fingerprint=fingerprint,
             title=title,
             normalized_text=f"Normalized contents: {title}",
+            content_type="text/html",
+        )
+
+    def persist_command(item: SourceItem) -> PersistNormalizedSourceItemCommand:
+        authorization = SourceAuthorization(
+            source_id=item.identity.source_id,
+            source_name="Approved ingestion integration source",
+            governance_status=GovernanceStatus.APPROVED,
+            approved_scope=ApprovedScope(
+                uses=frozenset(
+                    {
+                        ApprovedUse(
+                            access_method=SourceAccessMethod.PUBLIC_FEED,
+                            operation=SourceOperation.STORE_CONTENT,
+                            content_type="text/html",
+                            purpose="opportunity_discovery",
+                        )
+                    }
+                )
+            ),
+            policy_reference="https://ingestion.integration.example/terms",
+            policy_version="integration-policy-v1",
+            reviewed_at=NOW - timedelta(days=1),
+            review_due_at=NOW + timedelta(days=30),
+        )
+        return PersistNormalizedSourceItemCommand(
+            source_item=item,
+            source_authorization=authorization,
+            access_method=SourceAccessMethod.PUBLIC_FEED,
+            purpose="opportunity_discovery",
         )
 
     try:
         created = await use_case.execute(
-            PersistNormalizedSourceItemCommand(
-                candidate(fingerprint="a" * 64, at=NOW, title="Initial title")
-            )
+            persist_command(candidate(fingerprint="a" * 64, at=NOW, title="Initial title"))
         )
         unchanged = await use_case.execute(
-            PersistNormalizedSourceItemCommand(
+            persist_command(
                 candidate(
                     fingerprint="a" * 64,
                     at=NOW + timedelta(minutes=20),
@@ -762,7 +802,7 @@ async def test_postgres_normalized_source_ingestion_is_idempotent_and_versioned(
             )
         )
         revised = await use_case.execute(
-            PersistNormalizedSourceItemCommand(
+            persist_command(
                 candidate(
                     fingerprint="b" * 64,
                     at=NOW + timedelta(hours=1),
