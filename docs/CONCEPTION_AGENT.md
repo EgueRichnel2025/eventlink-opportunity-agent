@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.4 validées le 2026-12-14 ; séparation des stacks, configuration Python, dépendances entre modules et organisation interne d'application/ définies ; détail des autres modules, fichiers et contrôles automatiques à poursuivre** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.5 validées le 2026-12-14 ; séparation des stacks, configuration Python, dépendances entre modules, organisation d'application/ et familles de cas d'utilisation définies ; détail des autres modules, fichiers et contrôles automatiques à poursuivre** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2481,6 +2481,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Emplacement de la configuration du projet Python | Un seul projet uv dans backend/ ; pyproject.toml, uv.lock, .python-version et .venv/ regroupés dans ce répertoire ; configuration Ruff, Pyright et pytest dans pyproject.toml ; commandes depuis la racine avec --project backend | **VALIDÉ — section 18.2 ; fichiers à créer et versions à verrouiller lors de la mise en place du backend à l'étape 3** |
 | Politique de dépendances entre modules | Domaine indépendant ; application dépend du domaine et définit ses ports ; API, messagerie et planification sont des adaptateurs entrants ; connecteurs, IA, intégrations et persistance implémentent les ports ; aucune dépendance des adaptateurs vers les détails des autres adaptateurs ; observabilité transversale injectée sans contaminer le domaine | **VALIDÉ — section 18.3** |
 | Organisation interne de application/ | Séparation en use_cases/, workflows/, ports/, contracts/ et errors/ ; cas d'utilisation regroupés par capacité métier ; workflows composés et reprenables ; ports classés par capacité externe ; contrats séparés en commandes, requêtes et résultats ; erreurs applicatives structurées | **VALIDÉ — section 18.4** |
+| Organisation détaillée de use_cases/ | Six familles métier : discovery/, opportunity_lifecycle/, source_item_matching/, recommendations/, knowledge_assistance/ et eventlink_synchronization/ ; cas d'utilisation nommés par verbe et objet ; commandes/requêtes et résultats typés ; dépendances limitées au domaine, aux contrats, ports et workflows autorisés | **VALIDÉ — section 18.5** |
 
 ## 15. Journal des décisions
 
@@ -2490,6 +2491,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de l'emplacement des fichiers de configuration Python (décision 18.2). | Le projet uv unique est installé dans backend/. Les fichiers pyproject.toml, uv.lock et .python-version y sont regroupés ; l'environnement virtuel local .venv/ y réside et reste ignoré par Git. Ruff, Pyright et pytest sont configurés dans le pyproject.toml du backend. Depuis la racine, les commandes uv ciblent explicitement backend/ avec --project backend. Aucun projet Python parallèle n'est créé à la racine. |
 | 2026-12-14 | Validation de la politique de dépendances entre modules (décision 18.3). | Le domaine ne dépend d'aucune technologie externe ; application définit les ports et orchestre les cas d'utilisation. API, messagerie et planification sont des adaptateurs entrants ; connecteurs, IA, intégrations et persistance implémentent les ports applicatifs. Les adaptateurs ne se couplent pas directement entre eux et aucun modèle ORM ni objet HTTP ne traverse les frontières. L'observabilité est transversale et injectée, sans dépendance du domaine. Les cycles d'import et violations seront contrôlés automatiquement avant la clôture de l'étape 3. |
 | 2026-12-14 | Validation de l'organisation interne de application/ (décision 18.4). | application/ est structurée en use_cases/, workflows/, ports/, contracts/ et errors/. Les cas d'utilisation expriment les intentions applicatives ; les workflows coordonnent les parcours composés et reprenables ; les ports définissent les capacités requises ; les contrats transportent les commandes, requêtes et résultats sans exposer les modèles techniques ; les erreurs applicatives portent des catégories et codes stables. Les règles de dépendance 18.3 restent obligatoires. |
+| 2026-12-14 | Validation de l'organisation détaillée de use_cases/ (décision 18.5). | Six familles sont retenues : discovery/, opportunity_lifecycle/, source_item_matching/, recommendations/, knowledge_assistance/ et eventlink_synchronization/. Les opérations sont nommées par verbe et objet ; elles utilisent des entrées typées, des résultats explicites et les seuls ports/workflows autorisés. Les profils et préférences restent sous la propriété d'EventLink. Le rapprochement des publications sources reste distinct du classement personnalisé ; les réponses documentaires reposent sur les preuves disponibles. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5826,7 +5828,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.4 validées par l'utilisateur le 2026-12-14.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.5 validées par l'utilisateur le 2026-12-14.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -6014,8 +6016,9 @@ application/
 ├── use_cases/
 │   ├── discovery/                  # Démarrer et piloter une intention de recherche
 │   ├── opportunity_lifecycle/      # Valider et faire évoluer une opportunité
-│   ├── candidate_matching/         # Mettre en correspondance opportunités et profils
+│   ├── source_item_matching/      # Rapprocher les publications sources des opportunités canoniques
 │   ├── recommendations/            # Créer et gérer les recommandations
+│   ├── knowledge_assistance/       # Répondre à partir du catalogue et des preuves
 │   └── eventlink_synchronization/  # Demander et suivre la synchronisation EventLink
 │
 ├── workflows/
@@ -6057,7 +6060,7 @@ Ces répertoires constituent les frontières de responsabilité approuvées. Les
 - **Un workflow représente un parcours composé.** Il coordonne plusieurs étapes métier ou applicatives, gère les résultats partiels et les transitions de parcours, et peut demander l'exécution différée de tâches par un port. Les durées d'attente et les états nécessaires à la reprise ne reposent pas uniquement sur la mémoire du processus ; leur persistance suit les décisions métier et PostgreSQL déjà retenus.
 - **Les cas d'utilisation peuvent déclencher les workflows.** La dépendance interne autorisée va de use_cases/ vers workflows/ lorsque le scénario le justifie. Un workflow ne réimporte pas les classes de cas d'utilisation pour construire une dépendance circulaire ; il utilise le domaine et les ports dont son parcours a besoin.
 - **Aucun doublon de logique.** Une règle métier appartient à domain/, l'intention applicative à use_cases/, la coordination longue à workflows/, l'accès externe à l'implémentation d'un port et le transport à l'adaptateur correspondant.
-- **Les groupes sont fonctionnels, pas technologiques.** use_cases/ et workflows/ sont regroupés par capacités métier (découverte, cycle de vie, rapprochement, recommandations, synchronisation), jamais par fournisseur IA, base de données ou framework Web.
+- **Les groupes sont fonctionnels, pas technologiques.** use_cases/ et workflows/ sont regroupés par capacités métier (découverte, cycle de vie, rapprochement des publications sources, recommandations, assistance documentaire et synchronisation), jamais par fournisseur IA, base de données ou framework Web.
 
 #### Organisation des ports
 
@@ -6103,9 +6106,127 @@ application/errors/ contient les erreurs que les cas d'utilisation et workflows 
 #### Conséquences et limites
 
 - Cette décision complète 18.1 et 18.3 ; elle ne change ni le nom de application/ ni les dix modules racine approuvés.
-- Les cinq sous-ensembles et les groupes métier/techniques listés ci-dessus sont approuvés ; la liste des classes, fichiers et signatures sera décidée progressivement.
+- Les cinq sous-ensembles et les frontières de responsabilité sont approuvés ; les familles métier et les conventions de nommage de use_cases/ sont détaillées en 18.5. La liste des classes, fichiers et signatures sera décidée progressivement.
 - La séparation commandes/requêtes/résultats ne crée pas un CQRS complet ni des bases de données distinctes.
 - Aucun dossier, fichier applicatif, dépendance ou service n'est créé par cette décision. L'étape 3 reste une étape de conception et l'implémentation reste bloquée jusqu'à la validation suffisante des étapes 1 à 4.
+
+### 18.5 Organisation détaillée de use_cases/
+
+**Décision validée le 14 décembre 2026 :** les cas d'utilisation sont regroupés par capacité métier et nommés selon l'intention qu'ils exécutent. Les noms de dossiers précisent le périmètre fonctionnel ; les noms de fichiers commencent par un verbe d'action et désignent explicitement l'objet traité. Cette décision affine les sous-dossiers de use_cases/ présentés en 18.4 sans modifier les cinq sous-ensembles racine de application/.
+
+#### Arborescence approuvée
+
+<pre>
+use_cases/
+│
+├── discovery/
+│   ├── start_community_discovery.py
+│   ├── request_personalized_search.py
+│   ├── start_targeted_discovery.py
+│   └── start_opportunity_refresh.py
+│
+├── opportunity_lifecycle/
+│   ├── register_validated_opportunity.py
+│   ├── apply_opportunity_update.py
+│   ├── expire_opportunity.py
+│   ├── cancel_opportunity.py
+│   └── correct_opportunity_merge.py
+│
+├── source_item_matching/
+│   ├── find_opportunity_match_candidates.py
+│   └── decide_source_item_assignment.py
+│
+├── recommendations/
+│   ├── calculate_community_recommendations.py
+│   ├── calculate_personalized_recommendations.py
+│   ├── recalculate_opportunity_recommendations.py
+│   └── explain_recommendation.py
+│
+├── knowledge_assistance/
+│   ├── answer_opportunity_question.py
+│   ├── summarize_opportunity_documents.py
+│   └── compare_opportunities.py
+│
+└── eventlink_synchronization/
+    ├── publish_opportunity.py
+    ├── synchronize_opportunity_update.py
+    ├── deliver_recommendation.py
+    └── record_delivery_confirmation.py
+</pre>
+
+La liste fixe les intentions et une proposition de découpage en fichiers. Elle ne signifie pas que chaque fonction devra nécessairement être implémentée dans un fichier isolé si une décision ultérieure justifie un regroupement cohérent ; aucun fichier n'est créé pendant cette étape de conception.
+
+#### Responsabilités des familles
+
+| Famille | Responsabilité | Limite obligatoire |
+|---|---|---|
+| discovery/ | Démarrer les recherches communautaires, personnalisées et ciblées, ainsi que les actualisations du catalogue | La consultation du catalogue précède une collecte externe personnalisée ; l'exécution longue peut être déléguée à un workflow |
+| opportunity_lifecycle/ | Enregistrer une opportunité après validation, appliquer les changements, gérer expiration/annulation et corriger une fusion erronée | Ne fabrique pas la décision de validation ou de rapprochement ; applique des décisions métier fondées et traçables |
+| source_item_matching/ | Rechercher des opportunités candidates pour une publication source et coordonner une décision de rattachement, de séparation ou de revue | Ne se confond pas avec le matching des utilisateurs ; ne modifie pas directement le catalogue en contournant le cycle de vie |
+| recommendations/ | Calculer les correspondances communautaires et personnalisées, recalculer après changement et expliquer les résultats | Les contraintes impératives sont évaluées indépendamment des préférences ; les données manquantes restent UNKNOWN et ne sont jamais réputées satisfaites |
+| knowledge_assistance/ | Répondre aux questions sur une opportunité, résumer ses documents et comparer plusieurs opportunités | Les réponses s'appuient sur les preuves retrouvées ; ce module ne valide pas seul les faits et ne modifie pas le catalogue |
+| eventlink_synchronization/ | Publier une opportunité, transmettre ses mises à jour, livrer une recommandation et enregistrer les confirmations d'EventLink | Une tentative d'envoi ne vaut pas confirmation métier ; l'agent ne gère pas les comptes, profils, préférences ou notifications utilisateurs |
+
+#### Couverture des quatre modes de recherche
+
+Les cas d'utilisation couvrent les quatre modes fonctionnels déjà validés en section 5.15 :
+
+1. **Découverte communautaire :** start_community_discovery.py est déclenché par le Scheduler ou un déclencheur autorisé ; le cas d'utilisation demande le parcours de découverte communautaire et ses limites.
+2. **Recherche personnalisée à la demande :** request_personalized_search.py commence par interroger le catalogue ; si la couverture est insuffisante, il déclenche le workflow ciblé et renvoie un résultat d'acceptation/référence de tâche sans prétendre que la recherche est déjà achevée.
+3. **Veille personnalisée continue :** calculate_personalized_recommendations.py évalue les nouvelles opportunités selon les critères minimaux transmis par EventLink. Les profils complets et préférences restent détenus et administrés par EventLink ; l'agent n'en crée pas de copie.
+4. **Surveillance et actualisation :** start_opportunity_refresh.py demande la vérification ciblée des opportunités sélectionnées selon les règles de fraîcheur, échéance et criticité.
+
+start_targeted_discovery.py représente l'intention interne de démarrer une découverte ciblée, qu'elle soit invoquée par une recherche à la demande ou une couverture insuffisante d'une veille. Il ne doit pas créer un cinquième mode de recherche.
+
+#### Distinctions métier qui ne doivent pas être confondues
+
+- **Rapprochement des publications et recommandations aux utilisateurs :** source_item_matching/ détermine si plusieurs publications décrivent la même opportunité canonique ; recommendations/ compare les opportunités canoniques aux critères d'une communauté ou d'un profil opaque transmis par EventLink. Ces opérations ont des entrées, des sorties et des objectifs différents.
+- **Validation et cycle de vie :** opportunity_lifecycle/ applique la création, les changements de statut, les versions et les corrections sur la base de décisions de validation/déduplication. Le cas d'utilisation ne laisse pas un modèle IA décider seul d'une transition métier.
+- **Réponse documentaire et recherche externe :** knowledge_assistance/ consulte le catalogue et les documents déjà collectés ; discovery/ planifie une recherche externe lorsque cela est justifié. Une question sur une opportunité n'entraîne donc pas automatiquement une collecte Web.
+- **Synchronisation et notification :** eventlink_synchronization/ transmet des données et suit leurs accusés/confirmations. EventLink reste responsable de leur association aux comptes, de l'interface et de la notification utilisateur.
+
+#### Conventions de nommage et d'interface
+
+| Élément | Convention | Exemple |
+|---|---|---|
+| Dossier métier | Nom explicite en snake_case | opportunity_lifecycle/ |
+| Fichier | Verbe d'action + objet en snake_case | request_personalized_search.py |
+| Classe de cas d'utilisation | PascalCase, intention compréhensible | RequestPersonalizedSearch |
+| Entrée d'écriture | Commande typée en PascalCase | RequestPersonalizedSearchCommand |
+| Entrée de lecture | Requête typée en PascalCase | FindOpportunityMatchCandidatesQuery |
+| Sortie | Résultat explicite en PascalCase | PersonalizedSearchResult |
+| Méthode d'exécution | execute(...) | execute(command) ou execute(query) |
+
+Les noms vagues comme Manager, Handler, Processor ou Service ne sont pas utilisés comme noms de cas d'utilisation. Une classe représente une intention applicative et non un fournisseur, une technologie ou un objet générique. Les commandes, requêtes et résultats appartiennent à contracts/ conformément à 18.4 ; ils ne sont pas redéfinis dans chaque dossier métier.
+
+#### Dépendances autorisées
+
+Un cas d'utilisation peut utiliser :
+- les entités, services et règles de domain/ ;
+- les types de contracts/ nécessaires à son entrée et à son résultat ;
+- les ports de application/ports/ dont son intention a besoin ;
+- un workflow de application/workflows/ lorsqu'un parcours composé ou asynchrone est nécessaire ;
+- les erreurs applicatives de application/errors/.
+
+Un cas d'utilisation ne dépend jamais directement de FastAPI, Dramatiq, RabbitMQ, SQLAlchemy, PostgreSQL, HTTPX, d'un connecteur concret, d'un SDK IA ou d'un client EventLink. Les détails techniques restent derrière les ports et adaptateurs conformément à 18.3.
+
+Les cas d'utilisation orchestrent les appels ; ils ne réimplémentent ni les algorithmes de connecteurs, ni l'analyse IA, ni la persistance, ni le transport. Les workflows ne réimportent pas les classes de use_cases/ pour les rappeler en cascade : les parcours partagés sont coordonnés à partir du domaine et des ports, sans cycle de dépendance.
+
+#### Tests et critères d'acceptation
+
+- Chaque cas d'utilisation possède des tests unitaires ciblant ses décisions d'orchestration, avec ports simulés ou substitués ; les tests unitaires ne nécessitent pas de démarrer FastAPI, PostgreSQL ou RabbitMQ.
+- Les tests couvrent au minimum le succès, les entrées invalides, les erreurs applicatives, les résultats partiels et les limites propres au cas d'utilisation.
+- Les recherches à la demande démontrent le comportement catalogue d'abord, puis workflow externe seulement si nécessaire.
+- Les recommandations démontrent la séparation contraintes impératives/préférences et conservent UNKNOWN sans le convertir en SATISFIED.
+- Les opérations de cycle de vie et de synchronisation démontrent l'idempotence et le respect des confirmations nécessaires.
+- Les réponses documentaires démontrent la traçabilité vers les sources et l'abstention en l'absence de preuve suffisante.
+- Les tests d'architecture contrôlent les imports et dépendances autorisés ; leur outil sera choisi dans une décision distincte avant la clôture de l'étape 3.
+
+#### Conséquences et limites
+
+- Cette décision affine les noms et responsabilités des dossiers use_cases/ approuvés en 18.4 : source_item_matching/ remplace candidate_matching/ et knowledge_assistance/ est ajouté.
+- Ces noms décrivent le périmètre des opérations ; la liste détaillée des signatures, événements, contrats et transitions reste à formaliser dans les décisions suivantes et à l'étape 4.
+- La décision ne crée aucun fichier de code, dépendance ou service et ne commence pas l'implémentation avant la clôture des étapes de conception obligatoires.
 
 ## Règle de maintenance du document
 
