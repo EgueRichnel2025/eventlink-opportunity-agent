@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.20 définies ; infrastructure Docker/Compose, scripts, docs et CI qualité/sécurité décrits ; vérifications globales et clôture de l'étape à finaliser** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.21 définies ; infrastructure Docker/Compose, scripts, docs et CI qualité/sécurité décrits ; vérifications globales et clôture de l'étape à finaliser** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2510,6 +2510,8 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 
 | Organisation détaillée de infrastructure/ | Dockerfile multi-stage et profils Compose séparés dev/test/prod ; PostgreSQL, RabbitMQ et observabilité configurés dans leurs répertoires propres ; secrets externalisés, services privés, volumes persistants, ressources bornées | **DÉFINI — section 18.20** |
 
+| Scripts, documentation et automatisation | docs/ séparé par architecture, développement, intégrations et opérations ; scripts courts sans logique métier ; GitHub Actions quality/security/container ; configuration Python unique backend/pyproject.toml et lock uv, actions/outils épinglés et secrets absents | **DÉFINI — section 18.21** |
+
 ## 15. Journal des décisions
 
 | Date | Décision / évolution | Conséquence |
@@ -2534,6 +2536,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Définition de la configuration et de la composition des dépendances (décision 18.18). | Pydantic Settings centralise configuration et secrets injectés ; bootstrap/ compose les dépendances concrètes séparément pour API, workers et Scheduler. L'injection est explicite, les ressources sont créées/fermées par cycle de vie, les migrations restent séparées et aucun secret n'est versionné ou journalisé. |
 | 2026-12-14 | Définition de l'organisation des tests du backend (décision 18.19). | Les tests sont séparés en niveaux unitaires, intégration, contrats, architecture, sécurité, e2e et performance. Les suites rapides substituent les ports ; les services réels sont réservés aux tests d'intégration isolés et les fournisseurs payants sont simulés par défaut. Les seuils initiaux sont 85 % de couverture globale et 95 % de branches pour les invariants domaine critiques. |
 | 2026-12-14 | Définition de l'organisation d'infrastructure/ (décision 18.20). | infrastructure/ contient les configurations Docker/Compose, PostgreSQL, RabbitMQ et observabilité, sans code métier ni secret. Les profils dev/test/prod, images épinglées, services privés, volumes persistants, limites de ressources, healthchecks, sauvegardes et migrations de release sont séparés et testables. |
+| 2026-12-14 | Définition des scripts, de la documentation et de l'automatisation du dépôt (décision 18.21). | Les responsabilités de docs/, scripts/ et .github/ sont séparées. La CI qualité, sécurité et conteneur reproduit les contrôles locaux ; backend/pyproject.toml et uv.lock restent les seules références Python ; les actions et outils externes sont épinglés, les secrets et données locales exclus, et aucun déploiement production automatique n'est permis. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5870,7 +5873,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.20 définies le 2026-12-14 ; infrastructure, outillage et contrôles du dépôt documentés.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.21 définies le 2026-12-14 ; infrastructure, outillage et contrôles du dépôt documentés.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -7218,6 +7221,85 @@ Valider docker build, docker compose config pour chaque profil, healthchecks, d�
 
 #### Conséquences et limites
 Docker et Docker Compose restent la cible initiale ; Kubernetes n'est pas introduit. Les versions d'images, ressources, ports internes, policies RabbitMQ, TTL Jaeger, rétention, sauvegardes et RPO/RTO doivent être fixés à partir des tests et de la configuration de l'environnement cible.
+
+### 18.21 Scripts, documentation et automatisation du dépôt
+
+**Décision de conception :** les répertoires racine docs/, scripts/ et .github/ gardent des responsabilités distinctes. Les commandes quotidiennes sont explicites et reproductibles ; aucune logique métier réutilisable ne doit être cachée dans un script shell.
+
+#### Arborescence approuvée
+<pre>
+docs/
+├── architecture/
+├── development/
+├── integrations/
+└── operations/
+
+scripts/
+├── development/
+│   ├── install_dev.sh
+│   └── run_local.sh
+├── quality/
+│   ├── check_all.sh
+│   ├── check_architecture.py
+│   └── audit_dependencies.sh
+└── operations/
+    ├── compose_up.sh
+    ├── compose_down.sh
+    ├── backup_postgres.sh
+    ├── restore_postgres.sh
+    └── reconcile_tasks.sh
+
+.github/
+├── workflows/
+│   ├── quality.yml
+│   ├── security.yml
+│   └── container.yml
+└── pull_request_template.md
+
+Racine du dépôt :
+├── .gitignore
+├── .editorconfig
+├── .gitattributes
+├── README.md
+├── CONTRIBUTING.md
+└── SECURITY.md
+</pre>
+
+#### Documentation
+- docs/architecture/ documente les frontières, cartes de dépendances et décisions complémentaires ; docs/CONCEPTION_AGENT.md demeure le document directeur de conception.
+- docs/development/ explique environnement uv/Python, commandes, conventions, tests et workflow de contribution.
+- docs/integrations/ documente les contrats externes confirmés, exemples synthétiques, versions et compatibilités ; aucune API supposée n'est présentée comme réelle.
+- docs/operations/ contient démarrage, arrêt, sauvegarde/restauration, migrations, reprise, observabilité, incident et rotation des secrets.
+- README.md donne le but du projet, la carte des stacks, prérequis, démarrage rapide et liens vers la documentation.
+- CONTRIBUTING.md décrit branches, commits, tests et revue ; SECURITY.md décrit signalement, secrets et traitement des vulnérabilités.
+
+#### Scripts
+- Les scripts sont des enveloppes courtes et sûres autour de commandes uv, pytest, Ruff, Pyright, Compose et outils d'exploitation ; les opérations destructrices demandent un mode explicite et une confirmation.
+- Les scripts sont idempotents lorsqu'ils modifient l'environnement ; les chemins sont calculés depuis le dépôt et les erreurs remontent avec codes de sortie non nuls.
+- Aucun script ne contient de logique métier qui devrait être dans le package Python ; les tâches réutilisables sont des commandes applicatives ou modules dédiés.
+- Les scripts de sauvegarde/restauration vérifient la cible, la disponibilité, les droits et la cohérence ; la restauration ne cible jamais par défaut un environnement actif.
+
+#### Automatisation GitHub Actions
+- quality.yml s'exécute sur pull request et push des branches protégées : uv sync --locked, Ruff check/format, Pyright, tests unitaires, tests d'architecture et couverture.
+- Les suites d'intégration PostgreSQL/RabbitMQ démarrent des services isolés ; les tests e2e et performance lourds sont déclenchés séparément ou manuellement.
+- security.yml exécute Gitleaks, Bandit, pip-audit et contrôles de dépendances ; les règles Trivy s'appliquent aux images construites dans container.yml.
+- container.yml construit l'image, valide Compose et lance Trivy ; il ne pousse ni ne déploie automatiquement en production.
+- Les actions tierces sont épinglées à une révision immuable ; permissions minimales, tokens read-only par défaut, secrets réservés aux jobs nécessaires et artefacts sans données sensibles.
+- Les scans vulnérabilités et dépendances sont déclenchés lors des changements pertinents et périodiquement ; une exception est documentée, bornée et datée.
+- La protection de branche exige tous les checks rapides ; aucun workflow ne contourne la revue ni ne crée automatiquement des modifications de dépendances non examinées.
+
+#### Fichiers de configuration et politique de version
+- backend/pyproject.toml est l'unique source de configuration Python : dépendances et groupes, Ruff, Pyright, pytest et couverture. backend/uv.lock verrouille la résolution complète.
+- Groupes uv séparés : runtime, dev/quality, test, security et performance ; seuls les groupes nécessaires sont installés dans chaque image/job.
+- Python est épinglé à 3.14.11 par .python-version et requires-python >=3.14,<3.15. La version de uv, images de base, actions et outils externes sont épinglées explicitement dans leurs contextes respectifs.
+- Aucune seconde liste requirements.txt, aucun projet Python à la racine et aucune configuration Ruff/Pyright/pytest concurrente ne sont autorisés.
+- .gitignore exclut .venv, .env, secrets, caches, rapports temporaires, artefacts de tests, données locales, téléchargements, dumps et volumes ; .editorconfig normalise UTF-8, LF et indentation ; .gitattributes stabilise les fins de ligne et types de fichiers.
+
+#### Critères d'acceptation
+Un nouveau développeur peut installer et exécuter tous les contrôles depuis README/CONTRIBUTING avec les commandes uv --project backend ; les workflows CI reproduisent les contrôles locaux ; les secrets/données locales sont exclus ; les scripts de restauration sont testés en environnement isolé et tous les checks de pull request sont requis avant fusion.
+
+#### Conséquences et limites
+Cette décision rend explicites les outils déjà retenus (uv, Ruff, Pyright, pytest, pytest-cov, pytest-asyncio, pip-audit, Bandit, Gitleaks, Trivy, Locust, GitHub Actions). Les versions exactes hors runtime Python doivent être épinglées après tests de compatibilité, puis conservées dans uv.lock, les images ou révisions d'actions pertinentes ; aucune version non testée n'est inventée.
 
 ## Règle de maintenance du document
 
