@@ -1,1 +1,1 @@
-"""Application adapters and components for Opportunity Agent."""
+"""Application workflows orchestrating domain policies through outbound ports."""

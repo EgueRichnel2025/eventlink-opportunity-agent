@@ -1,0 +1,44 @@
+"""Transactional boundary for atomic opportunity matching operations."""
+
+from types import TracebackType
+from typing import Protocol, Self
+
+from opportunity_agent.application.ports.repositories.matching_repositories import (
+    CannotLinkConstraintRepository,
+    OpportunityMatchDecisionRepository,
+)
+
+
+class MatchingUnitOfWork(Protocol):
+    """Expose matching repositories inside one transaction.
+
+    Implementations must roll back on exceptions or when commit was not called.
+    The decision and any associated constraint revision must become durable
+    together. Repository revision writes must enforce their compare-and-swap
+    preconditions within the same transaction.
+    """
+
+    @property
+    def match_decisions(self) -> OpportunityMatchDecisionRepository:
+        """Repository for append-only decision records."""
+        ...
+
+    @property
+    def cannot_link_constraints(self) -> CannotLinkConstraintRepository:
+        """Repository for active constraints and immutable revision history."""
+        ...
+
+    async def __aenter__(self) -> Self:
+        """Begin the transaction and expose this unit of work."""
+        ...
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Close the transaction, rolling back unless it was committed."""
+
+    async def commit(self) -> None:
+        """Commit all writes in the current matching transaction."""
