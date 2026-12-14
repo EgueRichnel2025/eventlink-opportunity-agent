@@ -2331,7 +2331,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; versions exactes, compatibilité, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5, après les scénarios de l’étape 4** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
-| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.3 validées le 2026-12-14 ; découverte communautaire, traitement des publications/opportunités canoniques et recherche personnalisée ponctuelle documentés ; veille persistante, synchronisation, assistance, actualisation et résilience à formaliser** |
+| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.4 validées le 2026-12-14 ; découverte communautaire, traitement canonique, recherche ponctuelle et veille persistante documentés ; synchronisation, assistance, actualisation et résilience à formaliser** |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
 ### Politique de commits Git
@@ -2502,6 +2502,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Cycle complet de découverte communautaire | Déclenchement idempotent par Scheduler/Orchestrator ; planification des sources autorisées ; collecte, ingestion, extraction et analyse sourcées ; rapprochement distinct de la recommandation ; validation déterministe ; mise à jour versionnée du catalogue ; synchronisation EventLink séparée ; traitement partiel, erreurs et annulation | **VALIDÉ — section 19.1** |
 | Traitement des publications et constitution des opportunités canoniques | Déduplication technique des Source Items avant analyse ; versions de publication distinctes ; extraction par champ et preuves conservées ; rapprochement prudent avec contraintes CANNOT_LINK ; consolidation par champ sans écrasement d'une preuve supérieure ; validation et cycle de vie séparés ; correction des fusions traçable | **VALIDÉ — section 19.2** |
 | Recherche personnalisée ponctuelle et recommandations | Commande EventLink authentifiée, idempotente et versionnée ; référence de profil opaque et critères minimaux ; consultation du catalogue prioritaire ; découverte externe seulement si la couverture est insuffisante ; contraintes impératives avant préférences ; critères SATISFIED/NOT_SATISFIED/UNKNOWN ; recommandation explicable ; contrôle final de version et d'autorisation avant livraison | **VALIDÉ — section 19.3** |
+| Veille personnalisée persistante | Veille et profil maîtres détenus par EventLink ; déclencheurs événementiels sur nouvelles opportunités et changements significatifs, complétés par évaluations planifiées ; coalescence/idempotence des déclencheurs ; réévaluation ciblée sur version de critères valide ; recommandations versionnées et différentielles ; suspension, révocation, purge et contrôle d'autorisation avant chaque livraison | **VALIDÉ — section 19.4** |
 
 ## 15. Journal des décisions
 | Date | Décision / évolution | Conséquence |
@@ -2644,6 +2645,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation du cycle complet de découverte communautaire (décision 19.1). | Le Scheduler déclenche une occurrence persistée et idempotente ; l'Agent Orchestrator accepte et supervise le cycle selon les priorités, budgets et limites. Le Search Planner prépare un plan compatible avec la gouvernance des sources ; les connecteurs produisent des Source Items sourcés, analysés et persistés. Le matching reste distinct du classement personnalisé ; les règles déterministes valident les opportunités avant l'actualisation du catalogue. La synchronisation vers EventLink demeure un workflow distinct, durable et réconciliable. Les états de tâche, complétude, validation métier et livraison restent séparés ; les résultats partiels, erreurs, reprises et annulations sont explicites. |
 | 2026-12-14 | Validation du traitement des publications et de la constitution des opportunités canoniques (décision 19.2). | Le traitement distingue la déduplication technique des Source Items, la détection de publications modifiées, le rapprochement métier et la consolidation des opportunités. Chaque assertion de champ conserve sa preuve, sa provenance, sa nature (explicite, inférée, manquante ou contradictoire) et les références de version. Le Matching Engine produit des décisions explicables ; une similarité seule ou un score IA ne provoque aucune fusion. Les éditions distinctes et contraintes CANNOT_LINK sont respectées. Les états de preuve/validation restent distincts du cycle de vie canonique ; les corrections sont versionnées, idempotentes et traçables. |
 | 2026-12-14 | Validation de la recherche personnalisée ponctuelle et des recommandations (décision 19.3). | EventLink transmet une demande authentifiée, idempotente, assortie d'une référence de profil opaque, de critères minimaux et de leur version. Le catalogue canonique est consulté en priorité ; une recherche externe ciblée n'est lancée que si la couverture est insuffisante et dans les limites autorisées. Le Recommendation Engine applique les contraintes impératives avant les préférences et conserve SATISFIED, NOT_SATISFIED et UNKNOWN sans convertir l'inconnu en satisfaction. Les résultats sont explicables, contextualisés et versionnés ; la version et l'autorisation sont vérifiées à nouveau avant livraison. EventLink conserve la propriété des profils, de l'affichage et des notifications ; une révocation bloque les traitements personnalisés différés et déclenche les règles REV-06. |
+| 2026-12-14 | Validation de la veille personnalisée persistante (décision 19.4). | EventLink reste propriétaire des veilles, profils, critères et autorisations. Les évaluations sont déclenchées par les créations et modifications importantes du catalogue ainsi que par des échéances planifiées et des changements de critères. Les déclencheurs simultanés sont coalescés par identité logique et versions pour éviter les calculs redondants. Le système sélectionne uniquement les veilles potentiellement concernées, réévalue leurs opportunités avec la dernière version autorisée, compare les résultats antérieurs et ne produit un événement que pour une création, modification ou invalidation réelle de recommandation. Les livraisons sont versionnées, idempotentes et revalidées avant envoi ; suspension, expiration, révocation, suppression et désynchronisation arrêtent les traitements concernés. EventLink reste seul responsable de l'affichage et des notifications. |
 | 2026-12-14 | Définition des contrôles d'architecture et de conformité du dépôt (décision 18.22). | Un contrôle interne AST/graphe d'imports, exécuté localement et dans pytest/CI, vérifie frontières, cycles, imports interdits, modèles ORM et secrets. Les contrôles rapides de qualité, tests, sécurité, build et Compose deviennent bloquants avant fusion ; les campagnes lentes restent séparées. |
 | 2026-12-14 | Validation de `icalendar` pour le parsing initial des calendriers — décision 17.85. | `icalendar` 7.3.3 est retenu pour parser les fichiers iCalendar `.ics`, avec référence de version publiée le 8 décembre 2026, compatibilité Python 3.14 déclarée et licence BSD-2-Clause à revérifier lors du verrouillage. HTTPX réalise le téléchargement ; le parseur n'accède pas lui-même au réseau. Périmètre initial centré sur `VEVENT` ; `VTODO`, `VJOURNAL` et `VALARM` ne deviennent pas des opportunités. Conserver UID, dates, fuseaux/VTIMEZONE, propriétés utiles et provenance. Distinguer DATE, DATE-TIME UTC, DATE-TIME avec TZID et date/heure flottante ; aucune attribution arbitraire de fuseau. Préserver RRULE, RDATE, EXDATE et RECURRENCE-ID ; ne pas développer sans borne les occurrences. Aucun moteur additionnel de récurrence n'est retenu : `recurring-ical-events` (LGPL-3.0-or-later) est seulement un candidat soumis à revue de licence et d'architecture. Contenus et URL non fiables, tailles/profondeur/temps limités, erreurs explicites, UID interprété dans le contexte de la source. Versions, conversions temporelles, récurrences, licences et tests Python 3.14 à l'étape 3. |
 | 2026-12-14 | Validation du parsing initial de JSON Feed — décision 17.84. | Utiliser le module standard `json` de Python pour décoder JSON Feed et les modèles Pydantic déjà retenus pour valider et normaliser le format, sans dépendance spécialisée. Cibler JSON Feed 1.1 et accepter 1.0 en compatibilité ; reconnaître `application/feed+json` et `application/json` seulement lorsque le document valide effectivement le schéma JSON Feed. Exiger `version`, `title`, `items` et un identifiant `id` non vide pour chaque élément ingéré. Extraire les titres, URL, contenus texte/HTML, auteurs, tags, dates, pièces jointes et métadonnées lorsqu'ils existent ; préserver sans interprétation arbitraire les extensions inconnues. Limiter taille, profondeur, nombre d'éléments et ressources ; rejeter JSON invalide, clés dupliquées et constantes non standard ; contenus non fiables, provenance et réingestion idempotente. Une entrée absente d'un instantané ultérieur ne prouve pas sa suppression. Versions, limites, modèles et tests Python 3.14 à l'étape 3. |
@@ -7907,6 +7909,223 @@ Le scénario est accepté lorsque les contrôles démontrent que :
 Cette décision ne fixe pas les endpoints, schémas DTO, noms d'en-têtes, signatures HMAC, structure exacte des clés, seuils de suffisance du catalogue, formule ou pondération du classement, budgets chiffrés, délais et nombres de reprises. Ces détails seront définis dans les contrats et scénarios de l'étape 4 correspondants puis vérifiés à l'étape 5.
 
 Aucune interface utilisateur, préférence maître, notification ou compte utilisateur n'est ajouté à Opportunity Agent. Aucune collecte externe n'est déclenchée sans nécessité démontrée et autorisation valide. La veille persistante reste un scénario indépendant à formaliser.
+
+### 19.4 Veille personnalisée persistante
+
+**DÉCISION VALIDÉE LE 14 DÉCEMBRE 2026.** Une veille persistante est un objet de recherche détenu par EventLink qui autorise des évaluations répétées tant qu'il demeure actif et autorisé. Opportunity Agent exécute les traitements, calcule les recommandations et transmet les changements utiles ; il ne devient pas le propriétaire du profil ou de la veille et n'envoie aucune notification directement à l'utilisateur.
+
+#### Objectif et périmètre
+
+Le scénario définit la création, l'activation, les déclenchements, les réévaluations, la comparaison des résultats, la mise à jour des recommandations et l'arrêt d'une veille persistante.
+
+La veille est distincte d'une recherche ponctuelle (19.3) : elle ne représente pas une seule tâche, mais un contexte durable qui peut produire plusieurs occurrences d'évaluation. Chaque occurrence reste une tâche indépendante avec son identité, son budget, son état et son résultat.
+
+La veille est également distincte :
+- du catalogue communautaire, qui conserve les opportunités sans données de profil ;
+- des déclenchements techniques APScheduler, qui ne définissent pas les règles métier de veille ;
+- du cycle de vie des recommandations et de leur livraison à EventLink ;
+- des notifications et interactions gérées exclusivement par EventLink.
+
+#### Propriété des données et identité de la veille
+
+EventLink demeure la source de vérité de la veille, du profil, des critères, des préférences, du consentement et de l'autorisation. Il transmet à Opportunity Agent les références et données minimales nécessaires, notamment :
+
+- watch_ref : identifiant opaque stable de la veille ;
+- profile_ref : référence pseudonyme du profil concerné ;
+- profile_version : version des critères et préférences appliquée ;
+- contexte et portée de la veille, avec son état actif/suspendu/expiré/supprimé ;
+- critères impératifs et préférences souples utiles à l'évaluation ;
+- référence ou preuve de l'autorisation et limites de traitement ;
+- version du contrat, clé d'idempotence et identifiants de corrélation nécessaires.
+
+Les champs exacts des contrats restent à définir, mais l'agent ne crée aucun compte ni profil maître concurrent. Il ne reçoit pas de nom, adresse e-mail, coordonnées ou données personnelles non nécessaires. Les critères éventuellement conservés par l'agent sont minimisés, versionnés et soumis à REV-06.
+
+Une veille persistante ne doit pas être créée implicitement par une recherche ponctuelle. La création, la mise à jour, la suspension, la réactivation, l'expiration et la suppression sont des commandes ou événements explicites émis par EventLink.
+
+#### Familles de déclencheurs
+
+Les réévaluations sont provoquées par deux familles complémentaires :
+
+| Famille | Déclencheurs | But |
+|---|---|---|
+| Événementielle | Nouvelle opportunité canonique devenue publiable ; modification significative d'une opportunité ; correction, expiration ou annulation d'une opportunité ; nouvelle version de critères ou d'autorisation | Réagir aux changements utiles sans attendre le prochain cycle planifié |
+| Planifiée | Échéance de réévaluation d'une veille active ; contrôle périodique ciblé du catalogue ou des données pouvant avoir changé ; réconciliation après une indisponibilité | Détecter les changements qui n'ont pas déclenché d'événement observable et maintenir la fraîcheur des résultats |
+
+La modification d'une opportunité ne doit pas déclencher aveuglément toutes les veilles. Un mécanisme de présélection identifie les veilles potentiellement concernées à partir des catégories, zones, contraintes structurées et portées disponibles. L'évaluation complète ne s'exécute que pour les candidats pertinents et autorisés.
+
+Les changements significatifs d'une opportunité incluent notamment les informations qui peuvent modifier l'admissibilité, le classement ou la décision de candidature : échéance, ouverture/fermeture, éligibilité, pays, financement, coût, format, lieu, annulation ou correction d'identité. Une modification purement cosmétique ne déclenche pas systématiquement une nouvelle recommandation.
+
+Aucune fréquence universelle de réévaluation n'est fixée ici. Les intervalles, fenêtres de silence, priorités, budgets et règles de rattrapage seront définis par catégorie et validés par des mesures ; la fréquence de six heures reste une hypothèse non approuvée.
+
+#### Acteurs et responsabilités
+
+| Acteur | Responsabilité |
+|---|---|
+| EventLink | Détenir et gérer la veille, les profils, critères, versions, consentements et autorisations ; envoyer les événements d'état |
+| API / EventLink Adapter | Authentifier les commandes et événements, contrôler les contrats, l'ordre des versions et l'idempotence |
+| Agent Orchestrator | Créer ou retrouver les occurrences d'évaluation ; appliquer priorités, budgets, concurrence, dépendances, annulation et reprise |
+| Scheduler applicatif | Créer les occurrences planifiées et déclencher l'Orchestrator sans exécuter lui-même les règles de recommandation |
+| Opportunity Events / Outbox | Publier durablement les événements de création, mise à jour, correction, expiration ou annulation canonique |
+| Watch Matcher / Search Planner | Présélectionner les veilles concernées et construire le travail de réévaluation ciblé |
+| Recommendation Engine | Réévaluer les contraintes, préférences, scores, raisons et états des recommandations |
+| Persistence | Conserver les références autorisées, versions, occurrences, résultats nécessaires et intentions de livraison |
+| EventLink Synchronization | Livrer les créations, modifications, invalidations ou retraits logiques selon le contrat et le protocole REV-03 |
+| EventLink UI / Notification | Présenter les changements et décider si, quand et comment notifier l'utilisateur |
+
+#### Création et activation d'une veille
+
+1. EventLink crée la veille à partir de son profil et de ses critères maîtres.
+2. Il transmet watch_ref, profile_ref, profile_version, portée, critères minimaux et autorisations nécessaires.
+3. L'API authentifie l'émetteur, valide le contrat et contrôle l'idempotence et la version.
+4. L'application crée ou retrouve l'objet de veille côté agent avec uniquement les données autorisées nécessaires à l'exécution.
+5. L'Orchestrator enregistre l'état reçu, les versions, la portée et les règles d'exécution. Les déclenchements ne sont activés que si la veille est explicitement active et autorisée.
+6. L'agent confirme à EventLink la prise en compte de la version et l'état de traitement ; cet accusé n'implique pas qu'une première évaluation ou une recommandation ait déjà été livrée.
+
+Une mise à jour de critères ou d'autorisation est appliquée de façon monotone par version. Les messages reçus en double sont idempotents ; les messages plus anciens ou contradictoires ne font jamais régresser l'état connu. En cas de saut de version ou d'événement manquant qui empêche de déterminer l'état courant, l'agent demande une réconciliation et suspend prudemment les traitements personnalisés dépendants.
+
+#### Séquence d'une réévaluation événementielle
+
+1. **Événement de catalogue.** Une opportunité canonique est créée, devient publiable, change de façon significative, est corrigée, expire ou est annulée. La transaction métier persistante publie un événement outbox contenant des références et versions suffisantes, sans données personnelles.
+2. **Réception idempotente.** Le consommateur enregistre ou retrouve l'événement par son identité stable et vérifie sa version. Une redélivrance du même événement ne crée pas une nouvelle vague logique de travail.
+3. **Présélection des veilles.** Le Watch Matcher recherche les veilles actives dont la portée et les critères structurés peuvent être concernés. Les veilles suspendues, expirées, supprimées ou non autorisées sont exclues.
+4. **Coalescence et planification.** Si plusieurs changements arrivent pour une même opportunité ou veille avant traitement, l'agent peut les regrouper pour évaluer l'état canonique le plus récent. Il conserve les références des événements sources et leurs versions afin de ne pas perdre la traçabilité. Les occurrences incompatibles ou de portée différente ne sont pas fusionnées.
+5. **Vérification du contexte.** Avant le calcul, l'agent vérifie la dernière version connue de la veille, les autorisations, budgets et état de suspension/révocation. Une incohérence impose la réconciliation, pas une évaluation sur une autorisation présumée valide.
+6. **Évaluation ciblée.** Le Recommendation Engine compare l'opportunité concernée, dans sa version courante, avec les contraintes et préférences applicables. Les critères impératifs sont évalués avant les préférences ; UNKNOWN reste explicite.
+7. **Comparaison du résultat.** Le système compare la recommandation calculée avec le dernier résultat logique connu pour le même watch_ref, profile_version, canonical_opportunity_id et contexte de classement pertinent.
+8. **Décision de changement.** Un résultat inchangé ne produit pas un nouvel événement de recommandation. Une nouvelle correspondance produit une recommandation initiale ; une modification importante produit une mise à jour versionnée ; une incompatibilité ou disparition justifiée produit l'état de retrait/invalidation prévu par le contrat.
+9. **Persistance et outbox.** La nouvelle révision de recommandation et son événement de livraison sont enregistrés de manière durable et idempotente. Aucun envoi réseau n'est effectué au sein de la transaction de persistance.
+10. **Livraison et suivi.** Le workflow EventLink Synchronization transmet l'événement. L'accusé technique et la confirmation métier demeurent distincts. Les événements non confirmés sont réconciliés avant toute nouvelle émission logique.
+11. **Clôture de l'occurrence.** L'Orchestrator enregistre le statut de la tâche, la complétude, le nombre d'éléments évalués, les modifications réelles, les limites et les erreurs. La veille reste active indépendamment du résultat de cette occurrence.
+
+#### Séquence d'une réévaluation planifiée
+
+1. APScheduler signale l'échéance technique au Scheduler applicatif.
+2. Le Scheduler vérifie la planification, la fenêtre de réévaluation, l'état et la version de la veille, les occurrences déjà créées et les limites applicables.
+3. Il crée ou retrouve une occurrence durable avec une identité stable et idempotente, puis demande à l'Orchestrator de l'exécuter.
+4. Le Watch Matcher détermine les opportunités ou segments du catalogue qui doivent réellement être réévalués. Le cycle ne refait pas systématiquement toute la recherche Web.
+5. L'agent consulte les versions canoniques et les preuves disponibles, puis lance une recherche externe ciblée uniquement si un changement utile ne peut pas être évalué à partir des informations connues et que cette collecte est autorisée.
+6. Le Recommendation Engine recalcule les résultats et compare ceux-ci aux recommandations existantes.
+7. Les seules créations, modifications ou invalidations réelles sont persistées et transmises ; les résultats inchangés ne génèrent pas de livraisons inutiles.
+8. L'occurrence est clôturée avec son état et sa complétude propres. La planification suivante reste distincte du statut de la recommandation et de la livraison.
+
+#### Comparaison et cycle de vie des recommandations
+
+Pour une même veille et une opportunité canonique :
+
+| Résultat de la réévaluation | Effet attendu |
+|---|---|
+| Aucune recommandation antérieure et compatibilité établie | Créer une recommandation initiale stable et un événement versionné |
+| Recommandation antérieure, résultat et raisons inchangés | Ne rien livrer ; enregistrer uniquement l'exécution si nécessaire |
+| Score ou rang modifié de façon significative | Produire une mise à jour liée à la même identité de recommandation, avec nouvelle version |
+| Informations nouvelles rendant un critère impératif inconnu | Marquer explicitement l'incertitude et appliquer la politique de retrait ou de reclassement prévue ; ne pas maintenir une affirmation de compatibilité sans preuve |
+| Contrainte impérative désormais NOT_SATISFIED | Invalider ou retirer la recommandation selon le contrat, sans supprimer l'opportunité du catalogue communautaire |
+| Opportunité expirée, annulée ou archivée | Réévaluer et transmettre l'état de fin ou retrait nécessaire ; EventLink reste responsable de son affichage |
+| Recommandation devenue pertinente après nouvelle preuve | Réactiver ou actualiser selon une nouvelle révision contrôlée, sans effacer l'historique précédent |
+| Critères ou profil modifiés | Réévaluer sous la nouvelle profile_version ; les résultats de l'ancienne version ne sont pas présentés comme actuels |
+
+L'identité stable recommendation_id et la version de calcul restent distinctes. Une mise à jour n'est pas une nouvelle recommandation initiale. L'identifiant d'événement et la clé d'idempotence du transport sont également distincts, conformément à REV-07.
+
+#### Coalescence, déduplication et maîtrise du fan-out
+
+- Les déclencheurs provenant de plusieurs sources peuvent être coalescés lorsqu'ils concernent la même veille, la même opportunité canonique et une séquence de versions compatible.
+- La coalescence conserve l'ensemble des références d'événements et la version canonique la plus récente évaluée ; elle ne fait pas disparaître les événements d'audit.
+- L'identité logique d'une évaluation comprend au minimum la veille, la version des critères, l'opportunité canonique et la version de cette opportunité, avec le contexte de déclenchement nécessaire.
+- Une contrainte d'unicité ou une réservation atomique empêche plusieurs workers de lancer simultanément la même évaluation logique.
+- Les changements de critères, autorisation ou portée ne sont jamais fusionnés avec une évaluation antérieure utilisant une autre version.
+- Les changements cosmétiques ou répétitions de même version ne doivent pas générer de nouvelles recommandations.
+- Le fan-out d'une opportunité très populaire vers un grand nombre de veilles est limité par des budgets, priorités, lots et réservations de concurrence. Les traitements peuvent être différés ou batchés ; ils ne doivent pas épuiser les ressources globales.
+- Les événements sont traités de façon at-least-once, mais les effets métier et les livraisons restent idempotents.
+- Une veille très large ou coûteuse ne peut pas contourner les quotas par multiplication des déclencheurs ou en demandant une nouvelle tâche à chaque événement.
+
+#### États, suspension et révocation
+
+Les dimensions restent indépendantes :
+
+| Dimension | Exemples | Responsabilité |
+|---|---|---|
+| État de la veille | ACTIVE, SUSPENDED, EXPIRED, DELETED ou état contractuel équivalent | EventLink, source de vérité ; agent applique l'état reçu |
+| Version de critères | profile_version monotone | EventLink fournit ; agent vérifie avant calcul/livraison |
+| État de l'occurrence | Cycle de tâche ACCEPTED à SUCCEEDED/PARTIALLY_SUCCEEDED/FAILED/CANCELLED/EXPIRED | Agent Orchestrator |
+| État de complétude | COMPLETE, PARTIAL, UNKNOWN | Résultat de chaque occurrence |
+| État de recommandation | Créée, inchangée, mise à jour, invalidée/retirée selon le contrat | Recommendation Engine |
+| État de livraison | PENDING, DELIVERED, CONFIRMED, RETRY_PENDING, REJECTED ou QUARANTINED | EventLink Synchronization |
+
+- **Suspension :** arrêter les nouveaux déclenchements ; annuler les tâches annulables ; empêcher les résultats tardifs de produire une livraison.
+- **Réactivation :** ne reprendre qu'après confirmation d'un état actif et d'une version cohérente depuis EventLink ; créer une nouvelle évaluation sur les versions courantes.
+- **Modification des critères :** invalider ou achever sans livraison les calculs dépendant d'une ancienne version ; évaluer à nouveau avec les critères les plus récents.
+- **Expiration :** ne plus créer d'occurrences après l'échéance connue ; traiter les résultats et données dérivées selon REV-06.
+- **Suppression ou révocation :** bloquer immédiatement les tâches et livraisons personnalisées concernées, invalider les résultats différés et exécuter les purges requises.
+- **Désynchronisation ou EventLink indisponible :** suspendre prudemment le travail personnalisé si l'autorisation ou la version actuelle ne peut être confirmée ; les travaux communautaires indépendants peuvent continuer.
+- **Événement tardif :** toute livraison en attente revalide l'état de la veille et sa version avant envoi ; un événement ancien ne peut pas réactiver une veille ou restaurer des critères révoqués.
+
+Avant chaque livraison personnalisée, y compris lors d'une reprise après indisponibilité ou réponse incertaine, l'agent revalide l'état, la version et l'autorisation de la veille selon REV-02 (section 16.5), vérifie l'identité et l'état de l'événement selon REV-03 (section 16.6), respecte le versionnement et les raisons de recommandation de REV-07 (section 16.10), puis applique la minimisation et les purges de REV-06 (section 16.9). Si l'un de ces contrôles ne peut pas être effectué, la livraison est suspendue et réconciliée avant toute reprise.
+
+La suppression d'une veille ne supprime pas les opportunités canoniques ni les preuves communautaires indépendantes. Les données personnelles et résultats individualisés deviennent soumis aux règles de purge, d'anonymisation et de rétention de REV-06.
+
+#### Erreurs, reprises et réconciliation
+
+| Cas | Comportement requis |
+|---|---|
+| Événement de catalogue reçu en double | Dédupliquer par event_id/version et reprendre ou retourner l'occurrence existante |
+| Événements nombreux sur une même opportunité | Coalescer les changements compatibles ; évaluer la dernière version sans perdre les références d'audit |
+| Versions reçues dans le désordre | Ignorer la régression, demander réconciliation si un trou de version empêche de connaître l'état courant |
+| Fan-out supérieur au budget | Mettre en attente, batcher ou différer par priorité ; ne pas dépasser les limites |
+| Worker interrompu | Reprendre à partir de l'état durable et vérifier les effets déjà appliqués |
+| PostgreSQL indisponible | Ne pas déclarer l'occurrence ou les événements persistés ; réessayer après rétablissement selon politique bornée |
+| RabbitMQ indisponible | Conserver les intentions dans l'outbox et republier idempotemment après rétablissement |
+| Recommendation Engine indisponible | Reprise bornée ; aucune ancienne recommandation ne doit être présentée comme fraîche sans vérification |
+| EventLink indisponible | Conserver les événements durablement, mais revalider la veille et l'autorisation avant de reprendre les livraisons |
+| Réponse d'EventLink incertaine | Consulter ou réconcilier l'état de l'événement avant de le renvoyer ; conserver la même identité logique |
+| Suspension pendant le calcul | Demander l'annulation ; vérifier encore l'état juste avant la livraison |
+| Révocation pendant une livraison en attente | Invalider l'événement personnalisé lorsque cela est possible et ne pas le transmettre à la reprise |
+| Modification d'opportunité après calcul | Invalider les résultats dépendants et réévaluer sur la version canonique récente |
+| Erreur permanente de contrat | Quarantaine et alerte d'exploitation ; pas de boucle de retries |
+| Résultat inchangé | Ne pas créer un événement ou une notification inutile |
+
+#### Idempotence et persistance
+
+- Les identités de veille, tâche/occurrence, événement source, recommandation, version de recommandation et événement de livraison sont distinctes.
+- La création d'une occurrence planifiée et la réservation d'une évaluation événementielle reposent sur des contraintes d'unicité et opérations atomiques dans PostgreSQL.
+- La clé logique d'évaluation protège le calcul d'une veille pour une version de critères et une version d'opportunité données ; elle ne remplace pas la clé d'idempotence de la livraison.
+- Les événements de changement de catalogue sont émis via outbox en cohérence transactionnelle avec la modification canonique.
+- La persistance de la nouvelle révision de recommandation et de son événement de livraison est atomique via outbox.
+- Aucun appel réseau, IA ou attente broker ne se déroule dans une transaction PostgreSQL ouverte.
+- La reprise d'une tâche vérifie l'état d'autorisation, les versions et les effets déjà appliqués avant toute mutation.
+- L'état de planification APScheduler et l'occurrence métier restent distincts du cycle de vie de la veille et des tâches.
+- Les logs et traces utilisent des références opaques et des métadonnées minimales ; les critères complets et données personnelles ne sont pas exposés.
+
+#### Critères d'acceptation
+
+Le scénario est accepté lorsque les tests démontrent que :
+
+1. une veille n'est activée que par une commande EventLink authentifiée et autorisée ;
+2. sa création, son état et ses critères restent sous l'autorité d'EventLink ;
+3. un événement de nouvelle opportunité peut déclencher l'évaluation des seules veilles potentiellement concernées ;
+4. une modification mineure sans effet métier ne provoque pas de livraison inutile ;
+5. une échéance planifiée ne crée pas une occurrence en double après redémarrage ;
+6. des déclencheurs événementiels et planifiés simultanés sont coalescés pour une même évaluation logique ;
+7. la coalescence conserve les références des événements et les versions effectivement évaluées ;
+8. la limite de fan-out et les budgets empêchent qu'une opportunité très populaire sature les workers ;
+9. une évaluation utilise une version de critères et une version canonique cohérentes ;
+10. SATISFIED, NOT_SATISFIED et UNKNOWN restent traités selon REV-07 ;
+11. un résultat inchangé ne génère ni nouvelle recommandation initiale ni événement de livraison ;
+12. une modification réelle produit une nouvelle version liée à la même recommandation ;
+13. une incompatibilité, expiration ou annulation peut produire l'invalidation/retrait approprié sans supprimer l'opportunité communautaire ;
+14. suspension, révocation, suppression ou expiration bloquent les nouveaux travaux et livraisons personnalisés ;
+15. toute reprise revalide version et autorisation avant livraison ;
+16. les redélivrances et réponses incertaines ne créent pas de recommandations ou événements doublons ;
+17. EventLink seul contrôle l'affichage et l'envoi des notifications ;
+18. les données personnelles sont minimisées et purgées selon REV-06 ;
+19. l'état de veille, l'occurrence, la complétude, la recommandation et la livraison restent séparés ;
+20. une indisponibilité d'EventLink n'entraîne jamais une livraison personnalisée aveugle au rétablissement.
+
+#### Limites et décisions reportées
+
+Cette décision n'impose aucune fréquence de veille, seuil de changement significatif, fenêtre de coalescence, taille de lot, budget, niveau de priorité, SLA ou règle de rétention chiffrée. Ces valeurs seront définies sur la base des catégories, des coûts, de la charge et des mesures lors des décisions contractuelles et des validations de l'étape 5.
+
+Les noms exacts des événements, DTO, champs de persistance, index, contraintes SQL, endpoints, signatures, délais de reprise et modalités de réconciliation restent à formaliser. La conception interdit néanmoins les livraisons non idempotentes, le fan-out sans limite et la reprise sans vérification de version et d'autorisation.
+
+Aucun code, table, migration, tâche planifiée ou fichier de configuration n'est créé par cette décision.
 
 ## Règle de maintenance du document
 
