@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.13 définies ; adaptateurs EventLink, persistance PostgreSQL et messagerie documentés ; planification, API, configuration, tests et infrastructure à finaliser** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.14 définies ; adaptateurs EventLink, persistance PostgreSQL et messagerie documentés ; planification, API, configuration, tests et infrastructure à finaliser** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2496,6 +2496,8 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 
 | Organisation détaillée de persistence/ | Séparation database, models, repositories, transactions, outbox/inbox, controls et audit ; SQLAlchemy 2.x/Alembic/Psycopg 3 ; PostgreSQL source de vérité ; migrations uniques, sessions courtes, pools bornés et recherches FTS/pgvector | **DÉFINI — section 18.13** |
 
+| Organisation détaillée de messaging/ | Dramatiq actors/workers et TaskDispatcher derrière RabbitMQ ; files logiques isolées par charge ; outbox durable, messages minimaux, redélivrance au moins une fois, idempotence, propagation W3C et arrêt gracieux | **DÉFINI — section 18.14** |
+
 ## 15. Journal des décisions
 
 | Date | Décision / évolution | Conséquence |
@@ -2513,6 +2515,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Définition de l'organisation de ai/ (décision 18.11). | Le module IA encapsule LiteLLM, l'analyse structurée, la détection de langue, les embeddings Qwen3-Embedding-0.6B, le chunking, la récupération hybride PostgreSQL et la génération sourcée. Les modèles restent non autoritaires ; prompts, versions, budgets, citations, abstention, sécurité et évaluation sont explicitement gérés. |
 | 2026-12-14 | Définition de l'organisation de integrations/ (décision 18.12). | Les communications sortantes EventLink sont isolées derrière des gateways HTTPX, un publisher de webhooks signés, un client de réconciliation et un adaptateur de transfert média. Les contrats, signatures, idempotence, accusés techniques et confirmations métier restent distincts ; comptes et préférences demeurent propriété d'EventLink. |
 | 2026-12-14 | Définition de l'organisation de persistence/ (décision 18.13). | persistence/ devient l'unique frontière des modèles ORM, sessions, requêtes SQL, transactions et migrations. Les repositories implémentent les ports ; outbox/inbox, quotas, budgets, circuits, leases et audit sont durables dans PostgreSQL. Les accès sync/async sont séparés et les migrations sont exécutées hors démarrage des processus applicatifs. |
+| 2026-12-14 | Définition de l'organisation de messaging/ (décision 18.14). | messaging/ implémente TaskDispatcher et exécute des acteurs Dramatiq via RabbitMQ. Les tâches restent persistées dans PostgreSQL, les messages sont minimaux, les publications reposent sur l'outbox, les redélivrances sont supposées possibles et l'idempotence, les confirmations, la propagation W3C et l'arrêt gracieux sont obligatoires. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5849,7 +5852,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.13 définies le 2026-12-14 ; détail des modules et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.14 définies le 2026-12-14 ; détail des modules et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -6850,6 +6853,52 @@ Tests de migrations depuis une base vide et une révision antérieure, contraint
 
 #### Conséquences et limites
 Les décisions 17.4, 17.8 à 17.14 et 17.53 à 17.57 prévalent. Tailles de pool, index, rétentions, RPO/RTO et seuils de recherche sont qualifiés sur un environnement représentatif ; aucun cache dédié ni Redis n'est ajouté.
+
+### 18.14 Organisation détaillée de messaging/
+
+**Décision de conception :** messaging/ est l'adaptateur asynchrone d'exécution. Il implémente le port TaskDispatcher et déclenche des unités de travail dans Dramatiq via RabbitMQ. Il n'est ni le propriétaire de l'état des tâches ni l'orchestrateur des workflows.
+
+#### Arborescence approuvée
+<pre>
+messaging/
+├── broker.py
+├── actors/
+│   ├── execute_workflow_task.py
+│   ├── process_source_batch.py
+│   ├── run_ai_analysis.py
+│   ├── synchronize_eventlink.py
+│   └── reconcile_pending_work.py
+├── workers/
+│   ├── worker_runtime.py
+│   ├── task_context.py
+│   └── graceful_shutdown.py
+├── dispatching/
+│   └── dramatiq_task_dispatcher.py
+├── messages/
+│   ├── task_envelope.py
+│   └── message_validation.py
+└── health.py
+</pre>
+
+#### Responsabilités et garanties
+- broker.py construit RabbitMQ, files, middleware, confirmations et paramètres de transport.
+- dispatching/ adapte TaskDispatcher en publication Dramatiq ; la publication ne part qu'à partir de l'outbox durable.
+- actors/ contient des points d'entrée fins qui rechargent task_id et execution_attempt_id, valident le message puis délèguent à l'Orchestrator ou au cas applicatif concerné.
+- workers/ configure les processus, contexte de corrélation, cycle de vie des ressources et arrêt gracieux.
+- messages/ définit une enveloppe versionnée et minimale ; les payloads métier sont relus depuis PostgreSQL et ne sont pas copiés intégralement dans RabbitMQ.
+- Les files sont durables, les messages persistants et les publications confirmées ; les acquittements interviennent après enregistrement de l'étape selon le contrat.
+- Les files logiques isolent découverte/IO, traitement des sources, IA et synchronisation EventLink afin qu'une charge ne bloque pas toutes les autres.
+- Une livraison au moins une fois est supposée : chaque acteur vérifie tâche durable, tentative, clé d'idempotence et état métier avant tout effet.
+- Les erreurs permanentes ne bouclent pas en retry. Les erreurs temporaires suivent des tentatives bornées et des délais progressifs ; l'épuisement est persisté.
+- Les messages transportent traceparent/tracestate lorsqu'ils existent, sans prompt, token, donnée personnelle ni contenu source.
+- SIGTERM retire la readiness, cesse la consommation et draine les tâches dans un délai borné ; un message non acquitté peut être redélivré.
+- La configuration et les définitions RabbitMQ sont versionnées dans infrastructure/rabbitmq/ ; PostgreSQL sert à réconcilier les tâches après restauration.
+
+#### Critères d'acceptation
+Tester acteurs, confirmations, panne entre outbox et broker, redélivrance, message invalide, worker tué, saturation de file, retries, arrêt gracieux, propagation de trace, restauration des définitions et réconciliation PostgreSQL.
+
+#### Conséquences et limites
+Les décisions Dramatiq/RabbitMQ, outbox/inbox, idempotence et shutdown restent applicables. Les files isolent l'exploitation mais ne sont ni des microservices ni des domaines métier séparés. Le nombre de workers, concurrence, timeouts et seuils sont dimensionnés par mesure.
 
 ## Règle de maintenance du document
 
