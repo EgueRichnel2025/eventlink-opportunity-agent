@@ -1,5 +1,9 @@
-"""SQLAlchemy repository implementations."""
+"""SQLAlchemy repository adapters."""
 
+from .catalog import (
+    SqlAlchemyCanonicalOpportunityRepository,
+    SqlAlchemySourceItemRepository,
+)
 from .matching import (
     SqlAlchemyCannotLinkConstraintRepository,
     SqlAlchemyMatchCandidateRepository,
@@ -8,6 +12,8 @@ from .matching import (
 
 __all__ = [
     "SqlAlchemyCannotLinkConstraintRepository",
+    "SqlAlchemyCanonicalOpportunityRepository",
     "SqlAlchemyMatchCandidateRepository",
     "SqlAlchemyOpportunityMatchDecisionRepository",
+    "SqlAlchemySourceItemRepository",
 ]

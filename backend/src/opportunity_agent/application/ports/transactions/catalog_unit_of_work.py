@@ -1,0 +1,45 @@
+"""Transactional boundary for source ingestion and canonical catalog mutations."""
+
+from types import TracebackType
+from typing import Protocol, Self
+
+from opportunity_agent.application.ports.repositories.catalog_repositories import (
+    CanonicalOpportunityRepository,
+    SourceItemRepository,
+)
+
+
+class CatalogUnitOfWork(Protocol):
+    """Expose source-item and canonical-opportunity repositories in one transaction.
+
+    Source publication version writes and canonical opportunity changes must commit
+    atomically when a workflow changes both aggregates. No network access, document
+    extraction, model inference, or EventLink calls may run inside this transaction.
+    """
+
+    @property
+    def source_items(self) -> SourceItemRepository:
+        """Repository for stable source publication identities and immutable versions."""
+        ...
+
+    @property
+    def opportunities(self) -> CanonicalOpportunityRepository:
+        """Repository for canonical opportunity snapshots and source relationships."""
+        ...
+
+    async def __aenter__(self) -> Self:
+        """Begin the transaction and expose the catalog repositories."""
+        ...
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Close the transaction, rolling back unless it was committed."""
+        ...
+
+    async def commit(self) -> None:
+        """Commit all catalog writes atomically."""
+        ...

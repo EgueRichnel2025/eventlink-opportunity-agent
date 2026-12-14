@@ -144,6 +144,11 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
     names = {table.name for table in tables}
 
     assert names == {
+        "source_items",
+        "source_item_versions",
+        "canonical_opportunities",
+        "canonical_opportunity_versions",
+        "canonical_opportunity_source_links",
         "match_candidates",
         "opportunity_match_decisions",
         "cannot_link_constraints",
@@ -155,6 +160,12 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
     assert "NUMERIC(20, 18)" in ddl["opportunity_match_decisions"]
     assert "NUMERIC(20, 18)" in ddl["match_candidates"]
     assert "FOREIGN KEY(source_decision_id)" in ddl["cannot_link_constraint_revisions"]
+    assert "FOREIGN KEY(source_item_id, source_item_version)" in ddl["match_candidates"]
+    assert "FOREIGN KEY(opportunity_id, opportunity_version)" in ddl["match_candidates"]
+    assert "FOREIGN KEY(opportunity_a_id)" in ddl["opportunity_match_decisions"]
+    assert "FOREIGN KEY(opportunity_b_id)" in ddl["opportunity_match_decisions"]
+    assert "FOREIGN KEY(opportunity_a_id)" in ddl["cannot_link_constraints"]
+    assert "FOREIGN KEY(opportunity_b_id)" in ddl["cannot_link_constraints"]
     assert (
         "FOREIGN KEY(constraint_id, previous_revision_id)"
         in ddl["cannot_link_constraint_revisions"]

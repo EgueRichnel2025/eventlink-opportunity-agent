@@ -1,0 +1,66 @@
+"""Application-owned repository contracts for source publications and the canonical catalog."""
+
+from typing import Protocol
+
+from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
+    CanonicalOpportunity,
+)
+from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.domain.source_items.entities.source_item import SourceItem
+from opportunity_agent.domain.source_items.value_objects.source_identity import SourceIdentity
+
+
+class SourceItemRepository(Protocol):
+    """Version-aware repository for source-scoped publication identities."""
+
+    async def find_matching_identity(self, identity: SourceIdentity) -> SourceItem | None:
+        """Find one matching publication without guessing when identity evidence is ambiguous."""
+
+    async def get_current(self, source_item_id: EntityId) -> SourceItem | None:
+        """Return the current immutable content version for one source item."""
+
+    async def get_version(
+        self,
+        source_item_id: EntityId,
+        version: int,
+    ) -> SourceItem | None:
+        """Return one exact historical source item version."""
+
+    async def add_initial(self, item: SourceItem) -> None:
+        """Persist a new stable publication identity and its first version."""
+
+    async def add_revision(
+        self,
+        item: SourceItem,
+        *,
+        expected_previous_version: int,
+    ) -> None:
+        """Append a source item version after checking its current version and identity."""
+
+
+class CanonicalOpportunityRepository(Protocol):
+    """Version-aware repository for canonical opportunity aggregates."""
+
+    async def get_current(self, opportunity_id: EntityId) -> CanonicalOpportunity | None:
+        """Return the current canonical aggregate and its source item associations."""
+
+    async def get_version(
+        self,
+        opportunity_id: EntityId,
+        version: int,
+    ) -> CanonicalOpportunity | None:
+        """Return one historical opportunity snapshot and its source links at that version."""
+
+    async def add_initial(self, opportunity: CanonicalOpportunity) -> None:
+        """Persist a new candidate aggregate, version one, and all initial source links."""
+
+    async def add_revision(
+        self,
+        opportunity: CanonicalOpportunity,
+        *,
+        expected_previous_version: int,
+    ) -> None:
+        """Append a canonical version and any newly attached source links."""
+
+
+__all__ = ["CanonicalOpportunityRepository", "SourceItemRepository"]

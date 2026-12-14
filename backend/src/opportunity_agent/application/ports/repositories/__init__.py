@@ -1,5 +1,6 @@
-"""Repository ports owned by the application layer."""
+"""Repository ports owned by application workflows."""
 
+from .catalog_repositories import CanonicalOpportunityRepository, SourceItemRepository
 from .matching_repositories import (
     CannotLinkConstraintRepository,
     MatchCandidateRepository,
@@ -8,6 +9,8 @@ from .matching_repositories import (
 
 __all__ = [
     "CannotLinkConstraintRepository",
+    "CanonicalOpportunityRepository",
     "MatchCandidateRepository",
     "OpportunityMatchDecisionRepository",
+    "SourceItemRepository",
 ]

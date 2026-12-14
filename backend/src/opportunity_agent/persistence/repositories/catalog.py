@@ -1,0 +1,624 @@
+"""SQLAlchemy repositories for immutable SourceItem and CanonicalOpportunity versions."""
+
+from datetime import date, datetime
+from typing import cast
+from uuid import UUID
+
+from sqlalchemy import and_, or_, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
+    CanonicalOpportunity,
+)
+from opportunity_agent.domain.opportunities.value_objects.opportunity_status import (
+    OpportunityStatus,
+)
+from opportunity_agent.domain.opportunities.value_objects.opportunity_version import (
+    OpportunityVersion,
+)
+from opportunity_agent.domain.shared.errors import DomainError, InvariantViolation
+from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.domain.shared.value_objects.language_code import LanguageCode
+from opportunity_agent.domain.source_items.entities.source_item import (
+    CompletenessAssessment,
+    SourceItem,
+    TemporalPoint,
+)
+from opportunity_agent.domain.source_items.value_objects.source_identity import SourceIdentity
+from opportunity_agent.domain.source_items.value_objects.source_provenance import SourceProvenance
+from opportunity_agent.persistence.errors import (
+    PersistenceConcurrencyConflict,
+    PersistenceMappingError,
+    PersistenceResourceNotFound,
+    SourceItemIdentityAmbiguity,
+    SourceItemIdentityConflict,
+)
+from opportunity_agent.persistence.models.catalog import (
+    CanonicalOpportunityModel,
+    CanonicalOpportunitySourceLinkModel,
+    CanonicalOpportunityVersionModel,
+    SourceItemModel,
+    SourceItemVersionModel,
+)
+
+
+def _uuid(value: EntityId) -> UUID:
+    return cast(UUID, value)
+
+
+def _temporal_columns(
+    value: TemporalPoint | None,
+) -> tuple[date | None, datetime | None]:
+    """Preserve whether a source supplied a calendar date or a precise instant."""
+    if isinstance(value, datetime):
+        return None, value
+    if isinstance(value, date):
+        return value, None
+    return None, None
+
+
+def _temporal_value(
+    calendar_date: date | None,
+    instant: datetime | None,
+    *,
+    field: str,
+) -> TemporalPoint | None:
+    if calendar_date is not None and instant is not None:
+        raise PersistenceMappingError(
+            f"Stored {field} must be either a calendar date or an instant, not both."
+        )
+    return instant if instant is not None else calendar_date
+
+
+def _completeness_to_json(value: CompletenessAssessment) -> dict[str, object]:
+    return {
+        "missing_fields": sorted(value.missing_fields),
+        "is_truncated": value.is_truncated,
+        "limitations": list(value.limitations),
+    }
+
+
+def _completeness_from_json(value: object) -> CompletenessAssessment:
+    if not isinstance(value, dict):
+        raise PersistenceMappingError("Stored source completeness must be a JSON object.")
+    payload = cast(dict[str, object], value)
+    missing_fields = payload.get("missing_fields")
+    is_truncated = payload.get("is_truncated")
+    limitations = payload.get("limitations")
+    if (
+        not isinstance(missing_fields, list)
+        or not all(isinstance(item, str) for item in cast(list[object], missing_fields))
+        or type(is_truncated) is not bool
+        or not isinstance(limitations, list)
+        or not all(isinstance(item, str) for item in cast(list[object], limitations))
+    ):
+        raise PersistenceMappingError("Stored source completeness has an invalid shape.")
+    typed_missing = cast(list[str], missing_fields)
+    typed_limitations = cast(list[str], limitations)
+    try:
+        return CompletenessAssessment(
+            missing_fields=frozenset(typed_missing),
+            is_truncated=is_truncated,
+            limitations=tuple(typed_limitations),
+        )
+    except DomainError as error:
+        raise PersistenceMappingError("Stored source completeness is invalid.") from error
+
+
+def _source_version_to_model(item: SourceItem) -> SourceItemVersionModel:
+    published_date, published_instant = _temporal_columns(item.published_at)
+    source_updated_date, source_updated_instant = _temporal_columns(item.source_updated_at)
+    return SourceItemVersionModel(
+        source_item_id=_uuid(item.source_item_id),
+        version=item.version,
+        connector_id=item.provenance.connector_id,
+        original_url=item.provenance.original_url,
+        query_id=_uuid(item.provenance.query_id) if item.provenance.query_id else None,
+        job_id=_uuid(item.provenance.job_id) if item.provenance.job_id else None,
+        retrieved_at=item.retrieved_at,
+        content_fingerprint=item.content_fingerprint,
+        title=item.title,
+        snippet=item.snippet,
+        normalized_text=item.normalized_text,
+        author_label=item.author_label,
+        raw_content_ref=item.raw_content_ref,
+        content_type=item.content_type,
+        language_code=str(item.language) if item.language is not None else None,
+        published_at_date=published_date,
+        published_at_instant=published_instant,
+        source_updated_at_date=source_updated_date,
+        source_updated_at_instant=source_updated_instant,
+        completeness=_completeness_to_json(item.completeness),
+    )
+
+
+def source_item_from_models(
+    identity_model: SourceItemModel,
+    version_model: SourceItemVersionModel,
+) -> SourceItem:
+    """Reconstruct a typed SourceItem from its stable identity and one immutable version."""
+    if identity_model.source_item_id != version_model.source_item_id:
+        raise PersistenceMappingError("Source item identity and version rows do not match.")
+    try:
+        source_id = EntityId(identity_model.source_id)
+        identity = SourceIdentity(
+            source_id=source_id,
+            external_item_id=identity_model.external_item_id,
+            canonical_url=identity_model.canonical_url,
+        )
+        provenance = SourceProvenance(
+            source_id=source_id,
+            connector_id=version_model.connector_id,
+            original_url=version_model.original_url,
+            retrieved_at=version_model.retrieved_at,
+            query_id=EntityId(version_model.query_id) if version_model.query_id else None,
+            job_id=EntityId(version_model.job_id) if version_model.job_id else None,
+        )
+        language = (
+            LanguageCode(version_model.language_code)
+            if version_model.language_code is not None
+            else None
+        )
+        return SourceItem(
+            source_item_id=EntityId(identity_model.source_item_id),
+            identity=identity,
+            provenance=provenance,
+            content_fingerprint=version_model.content_fingerprint,
+            retrieved_at=version_model.retrieved_at,
+            version=version_model.version,
+            title=version_model.title,
+            snippet=version_model.snippet,
+            normalized_text=version_model.normalized_text,
+            author_label=version_model.author_label,
+            raw_content_ref=version_model.raw_content_ref,
+            content_type=version_model.content_type,
+            language=language,
+            published_at=_temporal_value(
+                version_model.published_at_date,
+                version_model.published_at_instant,
+                field="published_at",
+            ),
+            source_updated_at=_temporal_value(
+                version_model.source_updated_at_date,
+                version_model.source_updated_at_instant,
+                field="source_updated_at",
+            ),
+            completeness=_completeness_from_json(version_model.completeness),
+        )
+    except (DomainError, TypeError, ValueError) as error:
+        raise PersistenceMappingError("Stored source item cannot be reconstructed.") from error
+
+
+def _opportunity_version_to_model(
+    opportunity: CanonicalOpportunity,
+) -> CanonicalOpportunityVersionModel:
+    return CanonicalOpportunityVersionModel(
+        opportunity_id=_uuid(opportunity.opportunity_id),
+        version=opportunity.version.value,
+        status=opportunity.status.value,
+        title=opportunity.title,
+        category=opportunity.category,
+        organizer=opportunity.organizer,
+        description=opportunity.description,
+        status_evidence_reference=opportunity.status_evidence_reference,
+        updated_at=opportunity.updated_at,
+    )
+
+
+def canonical_opportunity_from_models(
+    aggregate: CanonicalOpportunityModel,
+    version: CanonicalOpportunityVersionModel,
+    source_item_ids: tuple[UUID, ...],
+) -> CanonicalOpportunity:
+    """Reconstruct one canonical snapshot and only the source links active at its version."""
+    if aggregate.opportunity_id != version.opportunity_id:
+        raise PersistenceMappingError("Opportunity aggregate and version rows do not match.")
+    if aggregate.current_version < version.version:
+        raise PersistenceMappingError("Opportunity current version cannot precede its history.")
+    if aggregate.current_version == version.version and aggregate.current_status != version.status:
+        raise PersistenceMappingError(
+            "Opportunity aggregate status does not match its current version snapshot."
+        )
+    try:
+        return CanonicalOpportunity(
+            opportunity_id=EntityId(aggregate.opportunity_id),
+            title=version.title,
+            category=version.category,
+            source_item_ids=frozenset(EntityId(item_id) for item_id in source_item_ids),
+            created_at=aggregate.created_at,
+            updated_at=version.updated_at,
+            status=OpportunityStatus(version.status),
+            version=OpportunityVersion(version.version),
+            organizer=version.organizer,
+            description=version.description,
+            status_evidence_reference=version.status_evidence_reference,
+        )
+    except (DomainError, TypeError, ValueError) as error:
+        raise PersistenceMappingError(
+            "Stored canonical opportunity cannot be reconstructed."
+        ) from error
+
+
+class SqlAlchemySourceItemRepository:
+    """Identity-safe repository with immutable version rows and a current-version pointer."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def _lock_identity(self, identity: SourceIdentity) -> None:
+        """Serialize identity lookups across mixed external-id/URL fallback cases."""
+        prefix = f"source-item-identity:{_uuid(identity.source_id).hex}:"
+        lock_keys: list[str] = []
+        if identity.external_item_id is not None:
+            lock_keys.append(f"{prefix}external:{identity.external_item_id}")
+        if identity.canonical_url is not None:
+            lock_keys.append(f"{prefix}url:{identity.canonical_url}")
+        for lock_key in sorted(lock_keys):
+            await self._session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+                {"lock_key": lock_key},
+            )
+
+    def _identity_predicate(self, identity: SourceIdentity):
+        if identity.external_item_id is not None:
+            predicates = [SourceItemModel.external_item_id == identity.external_item_id]
+            if identity.canonical_url is not None:
+                predicates.append(
+                    and_(
+                        SourceItemModel.external_item_id.is_(None),
+                        SourceItemModel.canonical_url == identity.canonical_url,
+                    )
+                )
+            return or_(*predicates)
+        return SourceItemModel.canonical_url == identity.canonical_url
+
+    async def _matching_identity_models(
+        self,
+        identity: SourceIdentity,
+    ) -> tuple[SourceItemModel, ...]:
+        statement = select(SourceItemModel).where(
+            SourceItemModel.source_id == _uuid(identity.source_id),
+            self._identity_predicate(identity),
+        )
+        result = await self._session.execute(statement)
+        return tuple(result.scalars().all())
+
+    async def find_matching_identity(self, identity: SourceIdentity) -> SourceItem | None:
+        """Find a matching publication using the domain's source-scoped identity rules."""
+        await self._lock_identity(identity)
+        matches = await self._matching_identity_models(identity)
+        if len(matches) > 1:
+            raise SourceItemIdentityAmbiguity()
+        if not matches:
+            return None
+        return await self.get_current(EntityId(matches[0].source_item_id))
+
+    async def get_current(self, source_item_id: EntityId) -> SourceItem | None:
+        statement = (
+            select(SourceItemModel, SourceItemVersionModel)
+            .join(
+                SourceItemVersionModel,
+                and_(
+                    SourceItemVersionModel.source_item_id == SourceItemModel.source_item_id,
+                    SourceItemVersionModel.version == SourceItemModel.current_version,
+                ),
+            )
+            .where(SourceItemModel.source_item_id == _uuid(source_item_id))
+        )
+        result = await self._session.execute(statement)
+        row = result.one_or_none()
+        return source_item_from_models(*row) if row is not None else None
+
+    async def get_version(
+        self,
+        source_item_id: EntityId,
+        version: int,
+    ) -> SourceItem | None:
+        statement = (
+            select(SourceItemModel, SourceItemVersionModel)
+            .join(
+                SourceItemVersionModel,
+                SourceItemVersionModel.source_item_id == SourceItemModel.source_item_id,
+            )
+            .where(
+                SourceItemModel.source_item_id == _uuid(source_item_id),
+                SourceItemVersionModel.version == version,
+            )
+        )
+        result = await self._session.execute(statement)
+        row = result.one_or_none()
+        return source_item_from_models(*row) if row is not None else None
+
+    async def add_initial(self, item: SourceItem) -> None:
+        """Create a stable publication identity and its first content snapshot."""
+        if item.version != 1:
+            raise InvariantViolation(
+                "SOURCE_ITEM_INITIAL_VERSION_INVALID",
+                "A new source item must begin at version one.",
+            )
+        await self._lock_identity(item.identity)
+        matches = await self._matching_identity_models(item.identity)
+        if matches:
+            if len(matches) > 1:
+                raise SourceItemIdentityAmbiguity()
+            raise SourceItemIdentityConflict()
+
+        self._session.add(
+            SourceItemModel(
+                source_item_id=_uuid(item.source_item_id),
+                source_id=_uuid(item.identity.source_id),
+                external_item_id=item.identity.external_item_id,
+                canonical_url=item.identity.canonical_url,
+                current_version=1,
+                created_at=item.retrieved_at,
+            )
+        )
+        await self._session.flush()
+        self._session.add(_source_version_to_model(item))
+        await self._session.flush()
+
+    async def add_revision(
+        self,
+        item: SourceItem,
+        *,
+        expected_previous_version: int,
+    ) -> None:
+        """Append a changed content snapshot only when its expected version is current."""
+        statement = (
+            select(SourceItemModel)
+            .where(SourceItemModel.source_item_id == _uuid(item.source_item_id))
+            .with_for_update()
+        )
+        result = await self._session.execute(statement)
+        aggregate = result.scalar_one_or_none()
+        if aggregate is None:
+            raise PersistenceResourceNotFound("SourceItem", str(item.source_item_id))
+        if aggregate.current_version != expected_previous_version:
+            raise PersistenceConcurrencyConflict(
+                "The current source item version changed before the revision was persisted."
+            )
+        if item.version != aggregate.current_version + 1:
+            raise InvariantViolation(
+                "SOURCE_ITEM_REVISION_NUMBER_MISMATCH",
+                "A source item revision must increment the current version by exactly one.",
+            )
+        if (
+            aggregate.source_id != _uuid(item.identity.source_id)
+            or aggregate.external_item_id != item.identity.external_item_id
+            or aggregate.canonical_url != item.identity.canonical_url
+        ):
+            raise InvariantViolation(
+                "SOURCE_ITEM_IDENTITY_CHANGED",
+                "A source item revision must preserve its original source-scoped identity.",
+            )
+
+        previous_result = await self._session.execute(
+            select(SourceItemVersionModel).where(
+                SourceItemVersionModel.source_item_id == _uuid(item.source_item_id),
+                SourceItemVersionModel.version == expected_previous_version,
+            )
+        )
+        previous_version = previous_result.scalar_one_or_none()
+        if previous_version is None:
+            raise PersistenceMappingError(
+                "The current SourceItem pointer refers to a missing immutable version row."
+            )
+        if previous_version.content_fingerprint is None:
+            raise InvariantViolation(
+                "SOURCE_ITEM_FINGERPRINT_MISSING",
+                "A source item without a prior fingerprint cannot be version-compared safely.",
+            )
+        if item.content_fingerprint is None or (
+            item.content_fingerprint == previous_version.content_fingerprint
+        ):
+            raise InvariantViolation(
+                "SOURCE_ITEM_FINGERPRINT_UNCHANGED",
+                "A new source item version requires a changed content fingerprint.",
+            )
+
+        aggregate.current_version = item.version
+        await self._session.flush()
+        self._session.add(_source_version_to_model(item))
+        await self._session.flush()
+
+
+class SqlAlchemyCanonicalOpportunityRepository:
+    """Repository for current canonical aggregates and immutable version snapshots."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def _source_links(
+        self,
+        opportunity_id: EntityId,
+        version: int,
+    ) -> tuple[UUID, ...]:
+        statement = (
+            select(CanonicalOpportunitySourceLinkModel.source_item_id)
+            .where(
+                CanonicalOpportunitySourceLinkModel.opportunity_id == _uuid(opportunity_id),
+                CanonicalOpportunitySourceLinkModel.attached_in_version <= version,
+            )
+            .distinct()
+            .order_by(CanonicalOpportunitySourceLinkModel.source_item_id)
+        )
+        result = await self._session.execute(statement)
+        return tuple(result.scalars().all())
+
+    async def _current_source_item_versions(
+        self,
+        source_item_ids: frozenset[EntityId],
+    ) -> dict[UUID, int]:
+        """Resolve the exact current SourceItem versions for one opportunity snapshot."""
+        if not source_item_ids:
+            return {}
+        identifiers = tuple(_uuid(value) for value in source_item_ids)
+        statement = (
+            select(
+                SourceItemModel.source_item_id,
+                SourceItemModel.current_version,
+            )
+            .where(SourceItemModel.source_item_id.in_(identifiers))
+            .order_by(SourceItemModel.source_item_id)
+            .with_for_update()
+        )
+        result = await self._session.execute(statement)
+        versions = {source_id: version for source_id, version in result.all()}
+        missing = set(identifiers) - versions.keys()
+        if missing:
+            missing_id = min(missing, key=lambda value: value.int)
+            raise PersistenceResourceNotFound("SourceItem", str(missing_id))
+        return versions
+
+    async def get_current(self, opportunity_id: EntityId) -> CanonicalOpportunity | None:
+        statement = (
+            select(CanonicalOpportunityModel, CanonicalOpportunityVersionModel)
+            .join(
+                CanonicalOpportunityVersionModel,
+                and_(
+                    CanonicalOpportunityVersionModel.opportunity_id
+                    == CanonicalOpportunityModel.opportunity_id,
+                    CanonicalOpportunityVersionModel.version
+                    == CanonicalOpportunityModel.current_version,
+                ),
+            )
+            .where(CanonicalOpportunityModel.opportunity_id == _uuid(opportunity_id))
+        )
+        result = await self._session.execute(statement)
+        row = result.one_or_none()
+        if row is None:
+            return None
+        aggregate, version = row
+        source_item_ids = await self._source_links(
+            EntityId(aggregate.opportunity_id),
+            version.version,
+        )
+        return canonical_opportunity_from_models(aggregate, version, source_item_ids)
+
+    async def get_version(
+        self,
+        opportunity_id: EntityId,
+        version: int,
+    ) -> CanonicalOpportunity | None:
+        statement = (
+            select(CanonicalOpportunityModel, CanonicalOpportunityVersionModel)
+            .join(
+                CanonicalOpportunityVersionModel,
+                CanonicalOpportunityVersionModel.opportunity_id
+                == CanonicalOpportunityModel.opportunity_id,
+            )
+            .where(
+                CanonicalOpportunityModel.opportunity_id == _uuid(opportunity_id),
+                CanonicalOpportunityVersionModel.version == version,
+            )
+        )
+        result = await self._session.execute(statement)
+        row = result.one_or_none()
+        if row is None:
+            return None
+        aggregate, version_model = row
+        source_item_ids = await self._source_links(
+            EntityId(aggregate.opportunity_id),
+            version_model.version,
+        )
+        return canonical_opportunity_from_models(aggregate, version_model, source_item_ids)
+
+    async def add_initial(self, opportunity: CanonicalOpportunity) -> None:
+        """Persist a new candidate aggregate, version one, and its required source links."""
+        if opportunity.version.value != 1:
+            raise InvariantViolation(
+                "OPPORTUNITY_INITIAL_VERSION_INVALID",
+                "A new canonical opportunity must begin at version one.",
+            )
+        source_versions = await self._current_source_item_versions(opportunity.source_item_ids)
+        self._session.add(
+            CanonicalOpportunityModel(
+                opportunity_id=_uuid(opportunity.opportunity_id),
+                current_version=1,
+                current_status=opportunity.status.value,
+                created_at=opportunity.created_at,
+            )
+        )
+        await self._session.flush()
+        self._session.add(_opportunity_version_to_model(opportunity))
+        self._session.add_all(
+            [
+                CanonicalOpportunitySourceLinkModel(
+                    opportunity_id=_uuid(opportunity.opportunity_id),
+                    source_item_id=_uuid(source_item_id),
+                    attached_in_version=1,
+                    source_item_version=source_versions[_uuid(source_item_id)],
+                    attached_at=opportunity.created_at,
+                )
+                for source_item_id in sorted(opportunity.source_item_ids, key=str)
+            ]
+        )
+        await self._session.flush()
+
+    async def add_revision(
+        self,
+        opportunity: CanonicalOpportunity,
+        *,
+        expected_previous_version: int,
+    ) -> None:
+        """Append a version and new source links with an aggregate row lock."""
+        statement = (
+            select(CanonicalOpportunityModel)
+            .where(CanonicalOpportunityModel.opportunity_id == _uuid(opportunity.opportunity_id))
+            .with_for_update()
+        )
+        result = await self._session.execute(statement)
+        aggregate = result.scalar_one_or_none()
+        if aggregate is None:
+            raise PersistenceResourceNotFound(
+                "CanonicalOpportunity",
+                str(opportunity.opportunity_id),
+            )
+        if aggregate.current_version != expected_previous_version:
+            raise PersistenceConcurrencyConflict(
+                "The current canonical opportunity version changed before the revision "
+                "was persisted."
+            )
+        if opportunity.version.value != aggregate.current_version + 1:
+            raise InvariantViolation(
+                "OPPORTUNITY_REVISION_NUMBER_MISMATCH",
+                "A canonical opportunity revision must increment the current version "
+                "by exactly one.",
+            )
+        if aggregate.created_at != opportunity.created_at:
+            raise InvariantViolation(
+                "OPPORTUNITY_CREATION_TIMESTAMP_CHANGED",
+                "A canonical opportunity revision must preserve its creation timestamp.",
+            )
+
+        current_source_ids = frozenset(
+            EntityId(identifier)
+            for identifier in await self._source_links(
+                EntityId(aggregate.opportunity_id),
+                aggregate.current_version,
+            )
+        )
+        if not current_source_ids.issubset(opportunity.source_item_ids):
+            raise InvariantViolation(
+                "OPPORTUNITY_SOURCE_LINK_REMOVED",
+                "Canonical opportunity revisions cannot silently remove source item history.",
+            )
+        source_versions = await self._current_source_item_versions(opportunity.source_item_ids)
+
+        aggregate.current_version = opportunity.version.value
+        aggregate.current_status = opportunity.status.value
+        await self._session.flush()
+        self._session.add(_opportunity_version_to_model(opportunity))
+        self._session.add_all(
+            [
+                CanonicalOpportunitySourceLinkModel(
+                    opportunity_id=_uuid(opportunity.opportunity_id),
+                    source_item_id=_uuid(source_item_id),
+                    attached_in_version=opportunity.version.value,
+                    source_item_version=source_versions[_uuid(source_item_id)],
+                    attached_at=opportunity.updated_at,
+                )
+                for source_item_id in sorted(opportunity.source_item_ids, key=str)
+            ]
+        )
+        await self._session.flush()

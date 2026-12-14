@@ -46,6 +46,21 @@ class MatchCandidateModel(Base):
             "retrieval_score IS NULL OR (retrieval_score >= 0 AND retrieval_score <= 1)",
             name="ck_match_candidates_retrieval_score",
         ),
+        ForeignKeyConstraint(
+            ["source_item_id", "source_item_version"],
+            ["source_item_versions.source_item_id", "source_item_versions.version"],
+            name="fk_match_candidates_source_item_version",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["opportunity_id", "opportunity_version"],
+            [
+                "canonical_opportunity_versions.opportunity_id",
+                "canonical_opportunity_versions.version",
+            ],
+            name="fk_match_candidates_opportunity_version",
+            ondelete="RESTRICT",
+        ),
         Index(
             "ix_match_candidates_source_item_version",
             "source_item_id",
@@ -100,6 +115,18 @@ class OpportunityMatchDecisionModel(Base):
             "similarity_score IS NULL OR (similarity_score >= 0 AND similarity_score <= 1)",
             name="ck_match_decisions_similarity_score",
         ),
+        ForeignKeyConstraint(
+            ["opportunity_a_id"],
+            ["canonical_opportunities.opportunity_id"],
+            name="fk_match_decisions_opportunity_a",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["opportunity_b_id"],
+            ["canonical_opportunities.opportunity_id"],
+            name="fk_match_decisions_opportunity_b",
+            ondelete="RESTRICT",
+        ),
         Index(
             "ix_match_decisions_pair_decided_at",
             "opportunity_a_id",
@@ -146,6 +173,18 @@ class CannotLinkConstraintModel(Base):
         CheckConstraint(
             "current_status IN ('active', 'released')",
             name="ck_cannot_link_constraints_status",
+        ),
+        ForeignKeyConstraint(
+            ["opportunity_a_id"],
+            ["canonical_opportunities.opportunity_id"],
+            name="fk_cannot_link_constraints_opportunity_a",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["opportunity_b_id"],
+            ["canonical_opportunities.opportunity_id"],
+            name="fk_cannot_link_constraints_opportunity_b",
+            ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
             ["constraint_id", "current_version", "current_status"],

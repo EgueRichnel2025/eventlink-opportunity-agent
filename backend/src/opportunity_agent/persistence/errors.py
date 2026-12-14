@@ -32,3 +32,35 @@ class PersistenceMappingError(PersistenceError):
 
     def __init__(self, message: str) -> None:
         super().__init__("PERSISTENCE_MAPPING_ERROR", message)
+
+
+class SourceItemIdentityConflict(PersistenceError):
+    """Raised when another transaction already registered the same source-scoped identity."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "SOURCE_ITEM_IDENTITY_CONFLICT",
+            "A source item with the same source-scoped publication identity already exists.",
+        )
+
+
+class SourceItemIdentityAmbiguity(PersistenceError):
+    """Raised when the supplied source identity matches multiple stored publications."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "SOURCE_ITEM_IDENTITY_AMBIGUOUS",
+            "The source identity matches multiple publications and cannot be resolved safely.",
+        )
+
+
+class PersistenceResourceNotFound(PersistenceError):
+    """Raised when a versioned persistence write refers to a missing aggregate."""
+
+    def __init__(self, resource: str, identifier: str) -> None:
+        super().__init__(
+            "PERSISTENCE_RESOURCE_NOT_FOUND",
+            f"{resource} with identifier {identifier} was not found.",
+        )
+        self.resource = resource
+        self.identifier = identifier

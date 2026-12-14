@@ -8,18 +8,23 @@ from .database import (
 from .models import Base
 from .repositories import (
     SqlAlchemyCannotLinkConstraintRepository,
+    SqlAlchemyCanonicalOpportunityRepository,
     SqlAlchemyMatchCandidateRepository,
     SqlAlchemyOpportunityMatchDecisionRepository,
+    SqlAlchemySourceItemRepository,
 )
-from .transactions import SqlAlchemyMatchingUnitOfWork
+from .transactions import SqlAlchemyCatalogUnitOfWork, SqlAlchemyMatchingUnitOfWork
 
 __all__ = [
     "Base",
     "DatabasePoolSettings",
     "SqlAlchemyCannotLinkConstraintRepository",
+    "SqlAlchemyCanonicalOpportunityRepository",
+    "SqlAlchemyCatalogUnitOfWork",
     "SqlAlchemyMatchCandidateRepository",
     "SqlAlchemyMatchingUnitOfWork",
     "SqlAlchemyOpportunityMatchDecisionRepository",
+    "SqlAlchemySourceItemRepository",
     "create_async_session_factory",
     "create_postgres_async_engine",
 ]
