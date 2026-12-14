@@ -1,2 +1,161 @@
-# eventlink-opportunity-agent
-Autonomous AI agent for discovering, analyzing and recommending opportunities through EventLink
+# EventLink Opportunity Agent
+
+Agent autonome de découverte, de vérification et de recommandation d'opportunités, conçu pour fonctionner comme un service indépendant connecté à **EventLink**.
+
+> **État du projet — 14 décembre 2026 :** les étapes de conception 1 à 4 sont terminées et documentées. L'étape 5 (implémentation et validation d'exécution) est prête, mais **n'a pas encore commencé**. Ce dépôt contient actuellement les documents de référence du projet ; il ne fournit pas encore d'API ou de service exécutable.
+
+## Pourquoi ce projet ?
+
+Les opportunités utiles — bourses, stages, formations, hackathons, concours, événements, programmes d'incubation ou emplois — sont publiées sur de nombreuses sources et sous des formats différents. Les trouver, vérifier leurs conditions, repérer les doublons et suivre leurs changements demande un travail répétitif.
+
+EventLink Opportunity Agent vise à automatiser ce travail tout en conservant la provenance des informations et en rendant visibles les incertitudes. Il ne doit pas simplement extraire des mots-clés ou présenter une réponse générée comme un fait vérifié.
+
+## Ce que l'agent doit faire
+
+- **Découvrir** des opportunités à partir de sources publiques, institutionnelles et spécialisées, uniquement selon des méthodes d'accès autorisées.
+- **Collecter et normaliser** les publications, pages, flux et documents en conservant leur origine et leurs versions.
+- **Analyser** les contenus pour en extraire les informations utiles, les conditions, les dates et les preuves associées.
+- **Rapprocher** les publications qui décrivent la même opportunité, sans fusionner deux éditions distinctes sur la seule base d'une similarité.
+- **Valider** les informations et distinguer ce qui est confirmé, incertain, manquant ou contradictoire.
+- **Maintenir** un catalogue canonique versionné et actualiser les opportunités lorsque les sources changent.
+- **Personnaliser** les résultats à partir des critères transmis par EventLink, pour une recherche ponctuelle ou une veille persistante.
+- **Assister** les utilisateurs avec des réponses et comparaisons explicables, appuyées sur les informations et preuves disponibles.
+- **Synchroniser** les opportunités et recommandations avec EventLink de façon sécurisée, idempotente et réconciliable.
+
+## Relation avec EventLink
+
+Opportunity Agent est un service autonome et possède son propre dépôt et sa propre base de données. Il ne contient pas l'interface utilisateur d'EventLink et n'accède pas directement à la base de données d'EventLink.
+
+| Responsabilité | Propriétaire |
+|---|---|
+| Comptes, identité, profils, critères et préférences maîtres | EventLink |
+| Interface, conversations, présentation et notifications | EventLink |
+| Découverte, collecte et gouvernance des sources | Opportunity Agent |
+| Preuves, publications sources et catalogue canonique d'opportunités | Opportunity Agent |
+| Recherche, évaluation et recommandations calculées | Opportunity Agent |
+| Transmission, confirmation et réconciliation des résultats | Contrat d'intégration EventLink ↔ Opportunity Agent |
+
+Les deux systèmes communiqueront au moyen de contrats versionnés et d'échanges HTTPS sécurisés. Les endpoints et payloads réels restent à convenir avec EventLink : aucune API distante n'est supposée disponible tant que ce contrat n'a pas été confirmé.
+
+## Architecture en bref
+
+Le projet est conçu comme **une application Python modulaire**, et non comme un ensemble de microservices prématurément séparés. Ses modules ont des responsabilités distinctes et respectent une direction de dépendances orientée vers le domaine.
+
+```text
+EventLink
+   │
+   │ API HTTPS / webhooks / réconciliation
+   ▼
+Opportunity Agent
+   ├── API et adaptateurs entrants
+   ├── Application
+   │   ├── cas d'utilisation
+   │   ├── workflows
+   │   └── Agent Orchestrator
+   ├── Domaine
+   │   ├── gouvernance des sources
+   │   ├── publications sources
+   │   ├── opportunités canoniques
+   │   ├── matching et validation
+   │   └── recommandations
+   ├── Adaptateurs sortants
+   │   ├── connecteurs de sources
+   │   ├── capacités IA et RAG
+   │   ├── intégration EventLink
+   │   └── persistance PostgreSQL
+   └── Exécution
+       ├── workers Dramatiq / RabbitMQ
+       └── Scheduler / APScheduler
+```
+
+La structure cible du dépôt sépare explicitement les stacks :
+
+```text
+backend/          Application Python et tests du backend
+infrastructure/   Docker, Compose, PostgreSQL, RabbitMQ et observabilité
+docs/             Conception et documentation du projet
+scripts/          Commandes de qualité et opérations explicites
+.github/          Workflows GitHub Actions
+```
+
+Cette arborescence est **validée dans la conception**, mais les dossiers ne sont pas encore tous créés. Les responsabilités détaillées et les règles d'import figurent dans le document de conception.
+
+## Technologies retenues en conception
+
+Les choix ci-dessous constituent la cible technologique initiale. Ils ne signifient pas que les dépendances sont déjà installées, que leurs versions sont verrouillées ou que les services ont été testés dans ce dépôt.
+
+| Domaine | Choix de conception |
+|---|---|
+| Runtime | Python 3.14 ; référence initiale 3.14.11 |
+| API | FastAPI et Pydantic |
+| Base de données | PostgreSQL, SQLAlchemy, Alembic et Psycopg 3 |
+| Recherche du catalogue | PostgreSQL Full Text Search et `pg_trgm` |
+| Recherche vectorielle | pgvector, pour les fonctions RAG prévues |
+| Tâches asynchrones | Dramatiq et RabbitMQ |
+| Planification | APScheduler |
+| HTTP sortant | HTTPX ; Playwright uniquement en repli pour les pages nécessitant le rendu JavaScript |
+| Recherche Web initiale | Brave Search API, sous réserve du benchmark de couverture avant production |
+| Extraction | Docling, Trafilatura et Tesseract OCR selon le type de contenu |
+| IA / RAG | LiteLLM comme interface ; QwenCloud avec Qwen4-35B-A3B pour la génération et Qwen3-Embedding-0.6B pour les embeddings, sous réserve des validations prévues |
+| Environnement | uv, Docker et Docker Compose |
+| Qualité et tests | Ruff, Pyright, pytest et pytest-cov |
+| Sécurité et CI | Gitleaks, Bandit, pip-audit, Trivy et GitHub Actions |
+| Observabilité | Logs JSON, Prometheus et OpenTelemetry ; Collector et Jaeger pour les traces |
+
+Les versions exactes, la compatibilité réelle, les paramètres et les performances seront verrouillés et vérifiés pendant l'implémentation. Les intégrations externes resteront désactivées tant que leurs conditions, permissions, quotas et capacités ne sont pas qualifiés.
+
+## État d'avancement
+
+| Étape | Travail | État |
+|---|---|---|
+| 1 | Architecture générale et revue de cohérence | **Terminée** |
+| 2 | Choix technologiques — 84 décisions | **Terminée** |
+| 3 | Arborescence et responsabilités — 23 décisions | **Terminée** |
+| 4 | Scénarios et workflows — 15 décisions, 275 critères d'acceptation | **Terminée** |
+| 5 | Implémentation, tests et validation d'exécution | **À commencer** |
+
+### Prochaines tâches
+
+1. Préparer le runtime Python 3.14.11 dans un environnement isolé et résoudre les dépendances avec uv.
+2. Créer les stacks racine et initialiser le projet Python dans `backend/`.
+3. Mettre en place les contrôles de qualité, les tests d'architecture et les workflows CI.
+4. Construire le domaine métier et ses contrats avant les adaptateurs techniques.
+5. Ajouter progressivement la persistance, l'orchestration, les connecteurs, le catalogue, les recommandations et l'intégration EventLink.
+6. Valider chaque étape par des tests reproductibles, puis effectuer les mesures de sécurité, de performance et de résilience.
+
+Le dépôt ne doit pas être présenté comme opérationnel tant que les tests d'exécution et les intégrations concernées n'ont pas été réellement validés.
+
+## Documentation de référence
+
+Le document de conception centralise les décisions validées, les responsabilités des modules, les scénarios, les invariants, les critères d'acceptation et les points restant à vérifier :
+
+- [Document de conception complet](docs/CONCEPTION_AGENT.md)
+- [Vision et principes directeurs](docs/CONCEPTION_AGENT.md#1-vision-du-produit)
+- [Architecture interne](docs/CONCEPTION_AGENT.md#5-architecture-interne-de-lagent--structure-modulaire-validée)
+- [Répartition des responsabilités EventLink / Agent](docs/CONCEPTION_AGENT.md#6-répartition-des-responsabilités-entre-les-deux-projets)
+- [Choix technologiques](docs/CONCEPTION_AGENT.md#17-étape-2--évaluation-et-décisions-technologiques)
+- [Arborescence et responsabilités](docs/CONCEPTION_AGENT.md#18-étape-3--arborescence-et-responsabilités-du-dépôt)
+- [Scénarios et workflows](docs/CONCEPTION_AGENT.md#19-étape-4--scénarios-et-workflows-métier-complets)
+- [Audit initial de l'étape 5](docs/CONCEPTION_AGENT.md#20-audit-initial-de-létape-5--14-décembre-2026)
+
+## Principes de développement
+
+- Garder les stacks et responsabilités clairement séparées.
+- Faire du domaine métier la référence pour les règles et invariants ; les modèles IA assistent l'analyse mais ne remplacent pas les preuves ni les validations déterministes.
+- Conserver la provenance des informations et rendre les incertitudes explicites.
+- Respecter les permissions, conditions d'utilisation, quotas et limites des sources.
+- Préférer les changements petits, atomiques, testés et réversibles.
+- Ne jamais versionner de secrets, données personnelles non nécessaires ou fichiers temporaires.
+- Ne déclarer un composant terminé qu'après lecture du diff, exécution des contrôles pertinents et validation du résultat.
+
+Les messages de commit suivent une convention lisible, par exemple `docs:`, `feat:`, `fix:`, `test:`, `build:`, `ci:` et `refactor:`. Les commits sont fréquents lorsqu'une unité autonome est réellement terminée ; ils ne sont pas multipliés artificiellement.
+
+## État actuel du dépôt
+
+Ce dépôt est pour le moment un **dépôt de conception**. Le code applicatif, les migrations, les fichiers Docker/Compose, les tests exécutables et les workflows CI seront ajoutés au fil de l'étape 5. Les instructions de lancement seront publiées ici une fois qu'un environnement de développement reproductible aura été construit et testé.
+
+---
+
+**Projet :** EventLink Opportunity Agent<br>
+**Dépôt :** [`EgueRichnel2025/eventlink-opportunity-agent`](https://github.com/EgueRichnel2025/eventlink-opportunity-agent)<br>
+**Document de référence :** [`docs/CONCEPTION_AGENT.md`](docs/CONCEPTION_AGENT.md)
