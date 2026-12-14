@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.6 validées le 2026-12-14 ; séparation des stacks, configuration Python, dépendances entre modules, organisation d'application/, familles de cas d'utilisation et organisation détaillée des workflows définies ; détail des autres modules, fichiers et contrôles automatiques à poursuivre** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.7 validées le 2026-12-14 ; séparation des stacks, configuration Python, dépendances entre modules, organisation d'application/, familles de cas d'utilisation, workflows et ports applicatifs définies ; détail des autres modules, fichiers et contrôles automatiques à poursuivre** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2483,6 +2483,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Organisation interne de application/ | Séparation en use_cases/, workflows/, ports/, contracts/ et errors/ ; cas d'utilisation regroupés par capacité métier ; workflows composés et reprenables ; ports classés par capacité externe ; contrats séparés en commandes, requêtes et résultats ; erreurs applicatives structurées | **VALIDÉ — section 18.4** |
 | Organisation détaillée de use_cases/ | Six familles métier : discovery/, opportunity_lifecycle/, source_item_matching/, recommendations/, knowledge_assistance/ et eventlink_synchronization/ ; cas d'utilisation nommés par verbe et objet ; commandes/requêtes et résultats typés ; dépendances limitées au domaine, aux contrats, ports et workflows autorisés | **VALIDÉ — section 18.5** |
 | Organisation détaillée de workflows/ | Cinq familles de parcours : discovery/, opportunity_processing/, knowledge_assistance/, recommendation_evaluation/ et eventlink_synchronization/ ; séparation entre orchestration métier, supervision des tâches, exécution asynchrone, déclenchement planifié et transport externe ; workflows testables par substitution de ports | **VALIDÉ — section 18.6** |
+| Organisation détaillée de application/ports/ | Contrats séparés en repositories/, source_connectors/, ai/, integrations/, task_dispatching/ et transactions/ ; interfaces orientées capacités, indépendantes des fournisseurs et implémentations techniques ; dépendances testables par substitution | **VALIDÉ — section 18.7** |
 
 ## 15. Journal des décisions
 
@@ -2494,6 +2495,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de l'organisation interne de application/ (décision 18.4). | application/ est structurée en use_cases/, workflows/, ports/, contracts/ et errors/. Les cas d'utilisation expriment les intentions applicatives ; les workflows coordonnent les parcours composés et reprenables ; les ports définissent les capacités requises ; les contrats transportent les commandes, requêtes et résultats sans exposer les modèles techniques ; les erreurs applicatives portent des catégories et codes stables. Les règles de dépendance 18.3 restent obligatoires. |
 | 2026-12-14 | Validation de l'organisation détaillée de use_cases/ (décision 18.5). | Six familles sont retenues : discovery/, opportunity_lifecycle/, source_item_matching/, recommendations/, knowledge_assistance/ et eventlink_synchronization/. Les opérations sont nommées par verbe et objet ; elles utilisent des entrées typées, des résultats explicites et les seuls ports/workflows autorisés. Les profils et préférences restent sous la propriété d'EventLink. Le rapprochement des publications sources reste distinct du classement personnalisé ; les réponses documentaires reposent sur les preuves disponibles. |
 | 2026-12-14 | Validation de l'organisation détaillée de workflows/ (décision 18.6). | Cinq familles sont retenues : discovery/, opportunity_processing/, knowledge_assistance/, recommendation_evaluation/ et eventlink_synchronization/. Les workflows coordonnent les parcours métier sans embarquer les détails des adaptateurs, du broker ou du planificateur. La supervision des tâches, leur exécution asynchrone, les déclenchements planifiés et les livraisons EventLink restent des responsabilités distinctes. Les états nécessaires à la reprise sont persistés ; les tests couvrent les parcours partiels, reprises, annulations, redémarrages et effets idempotents. |
+| 2026-12-14 | Validation de l'organisation détaillée de application/ports/ (décision 18.7). | Les ports sont regroupés par capacités dans repositories/, source_connectors/, ai/, integrations/, task_dispatching/ et transactions/. Les contrats restent indépendants des technologies, modèles ORM, transports et SDK ; les adaptateurs concrets les implémentent dans leurs modules respectifs. Chaque port doit répondre à un besoin réel et être testable par substitution. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5830,7 +5832,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.6 validées par l'utilisateur le 2026-12-14.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.7 validées par l'utilisateur le 2026-12-14.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -6340,6 +6342,107 @@ Une tâche terminée n'implique pas nécessairement que l'opportunité a changé
 - La famille recommendation_delivery/ de l'ébauche initiale est renommée recommendation_evaluation/ ; les opérations de livraison sont regroupées dans eventlink_synchronization/.
 - Les mécanismes techniques détaillés de supervision, de persistance des transitions, de verrouillage, de reprise et de réconciliation devront être formalisés dans les décisions restantes et les scénarios de l'étape 4.
 - Aucun dossier ni fichier applicatif n'est créé à ce stade. L'implémentation demeure bloquée jusqu'à la validation suffisante des étapes de conception 1 à 4.
+
+### 18.7 Organisation détaillée de application/ports/
+
+**Décision validée le 14 décembre 2026 :** les contrats de capacités requis par l'application sont regroupés par responsabilité fonctionnelle. Un port exprime ce que l'application demande à un composant extérieur, sans imposer la technologie qui fournit cette capacité. Les noms des interfaces doivent être explicites et les contrats rester indépendants des frameworks, transports, SDK et modèles de persistance.
+
+#### Arborescence approuvée
+
+<pre>
+application/
+└── ports/
+    │
+    ├── repositories/
+    │   ├── opportunity_repository.py
+    │   ├── source_item_repository.py
+    │   ├── source_registry_repository.py
+    │   ├── recommendation_repository.py
+    │   ├── delivery_repository.py
+    │   └── task_execution_repository.py
+    │
+    ├── source_connectors/
+    │   └── opportunity_source_connector.py
+    │
+    ├── ai/
+    │   ├── opportunity_analyzer.py
+    │   ├── document_extractor.py
+    │   ├── embedding_generator.py
+    │   └── answer_generator.py
+    │
+    ├── integrations/
+    │   └── eventlink_gateway.py
+    │
+    ├── task_dispatching/
+    │   └── task_dispatcher.py
+    │
+    └── transactions/
+        └── unit_of_work.py
+</pre>
+
+Cette arborescence fixe les familles et les contrats candidats approuvés. Les signatures exactes, les paramètres, les types de retour, les exceptions applicatives et les éventuelles spécialisations seront précisés dans les décisions contractuelles et les scénarios de l'étape 4. Un fichier ne sera conservé que si un besoin applicatif concret le justifie. Aucun fichier Python ni dossier réel n'est créé par cette décision.
+
+#### Responsabilités des familles de ports
+
+| Famille | Responsabilité | Implémentation concrète attendue | Limites |
+|---|---|---|---|
+| repositories/ | Définir les contrats de lecture et d'écriture des données et états persistants utilisés par l'application | persistence/ | Aucun modèle ORM, session SQLAlchemy ou détail PostgreSQL dans les interfaces |
+| source_connectors/ | Définir les capacités de collecte auprès des sources autorisées et le retour d'éléments normalisés avec provenance | connectors/ | Ne contient pas les clients de collecte concrets ni les décisions de validation métier |
+| ai/ | Définir les capacités d'analyse, d'extraction documentaire, de génération d'embeddings et de réponses | ai/ | Ne publie pas de règle métier faisant autorité et n'expose aucun SDK de fournisseur |
+| integrations/ | Définir les communications avec EventLink et les autres systèmes externes | integrations/ | Ne contient ni logique de workflow ni client HTTP concret |
+| task_dispatching/ | Permettre à l'application de demander un travail asynchrone selon un contrat explicite | messaging/ | Ne dépend pas de Dramatiq, RabbitMQ ni du mécanisme de sérialisation du broker |
+| transactions/ | Définir les frontières transactionnelles et le contrat Unit of Work lorsque plusieurs opérations doivent être atomiques | persistence/ | Ne gère pas de session ou transaction concrète dans application/ |
+
+#### Contrats de dépôt et séparation des états
+
+Les dépôts sont séparés selon les objets et états dont ils sont propriétaires :
+
+- opportunity_repository.py concerne les opportunités canoniques et leur cycle de vie métier.
+- source_item_repository.py concerne les éléments collectés auprès des sources, leur provenance et leur rattachement.
+- source_registry_repository.py concerne les métadonnées applicatives du registre des sources ; il ne décide pas de l'autorisation de collecte à lui seul, qui reste soumise à la gouvernance des sources.
+- recommendation_repository.py concerne les résultats et versions de recommandations.
+- delivery_repository.py concerne les états de livraison et de réconciliation avec EventLink.
+- task_execution_repository.py concerne l'état durable des tâches et exécutions supervisées.
+
+Les états de livraison, d'exécution, de workflow et de l'opportunité restent distincts conformément à 18.6. Le découpage en interfaces séparées ne signifie pas nécessairement une table ou un agrégat par fichier ; le modèle relationnel sera précisé dans les décisions de persistance.
+
+#### Règles concernant les ports spécialisés
+
+- opportunity_source_connector.py représente la capacité applicative d'interroger une source autorisée. Les connecteurs concrets et leurs protocoles demeurent dans connectors/.
+- opportunity_analyzer.py représente une capacité d'analyse ou de classification d'opportunités ; la décision métier finale reste dans les règles et cas d'utilisation concernés.
+- document_extractor.py représente l'extraction de contenu structuré à partir d'un document déjà obtenu ; il ne télécharge pas une page ni ne choisit une source externe.
+- embedding_generator.py représente la production de vecteurs ; il ne choisit pas seul le moteur de persistance ou de recherche.
+- answer_generator.py représente la génération d'une réponse à partir du contexte et des preuves fournis ; la récupération des preuves, les contrôles, les citations et la politique d'abstention sont orchestrés et validés par l'application.
+- eventlink_gateway.py représente la frontière de communication avec EventLink. Les appels REST, webhooks ou opérations de réconciliation sont implémentés dans integrations/ selon les contrats retenus. Les profils, comptes et préférences restent la propriété d'EventLink.
+- task_dispatcher.py permet de demander une exécution asynchrone sans importer les classes ni décorateurs Dramatiq. Il ne devient pas un orchestrateur de workflow.
+- unit_of_work.py formalise la frontière de cohérence transactionnelle ; il ne divulgue aucune session SQLAlchemy et ne doit pas maintenir une transaction ouverte pendant une opération réseau ou un appel IA.
+
+#### Principes de conception obligatoires
+
+1. **Un port exprime une capacité, pas une technologie.** Aucun contrat ne mentionne HTTPX, SQLAlchemy, Psycopg, Dramatiq, RabbitMQ, LiteLLM ou un SDK fournisseur.
+2. **Les adaptateurs implémentent les ports.** Les dépendances restent conformes à 18.3 : l'application connaît les abstractions, les modules techniques fournissent les implémentations et le point de composition les relie.
+3. **Aucun port artificiel.** Une interface n'est ajoutée que lorsqu'un cas d'utilisation ou workflow a un besoin démontré ; les noms de fichiers proposés sont une base de découpage et pourront être affinés si un contrat commun est plus cohérent.
+4. **Aucun modèle technique dans un contrat.** Les ports échangent des entités, valeurs et contrats applicatifs typés ; ils ne retournent ni modèle ORM, ni réponse HTTP, ni message natif du broker, ni objet propre à un fournisseur IA.
+5. **Pas de dépôt fourre-tout.** Les interfaces sont regroupées selon la responsabilité des données ou de la capacité, en évitant un Repository générique qui masquerait les invariants et besoins d'accès.
+6. **Pas de couplage entre ports.** Un port n'en appelle pas un autre et ne choisit pas son adaptateur. La coordination des capacités appartient aux cas d'utilisation et workflows.
+7. **Transactions bornées.** Une transaction de base ne reste jamais ouverte pendant une collecte réseau, un appel IA, une attente de broker ou une synchronisation EventLink.
+8. **Contrats substituables.** Les implémentations simulées permettent de tester les décisions applicatives sans lancer les fournisseurs, la base ou le broker.
+
+#### Critères d'acceptation
+
+- Chaque port dispose d'un contrat typé, documenté par sa responsabilité, ses règles d'erreur et ses garanties d'idempotence ou de cohérence lorsqu'elles sont nécessaires.
+- Les adaptateurs concrets peuvent être remplacés sans modifier les cas d'utilisation ni les workflows consommateurs.
+- Les tests unitaires substituent les ports et couvrent résultats, absence de données, erreurs temporaires/permanentes et cas limites pertinents.
+- Les contrats de persistance distinguent les états d'opportunité, de recommandation, de tâche et de livraison.
+- Les tests d'architecture vérifient que application/ports/ n'importe aucun adaptateur concret ou SDK et que les dépendances restent acycliques.
+- Les appels réseau et IA sont exclus des transactions de persistance ; les scénarios de concurrence et d'idempotence sont testés là où ils s'appliquent.
+
+#### Conséquences et limites
+
+- Cette décision détaille application/ports/ présenté en 18.4 et les principes de dépendance établis en 18.3 ; elle ne modifie pas les modules racine.
+- Les noms proposés pour les interfaces et fichiers sont approuvés comme organisation de référence ; les signatures et modèles de données ne sont pas encore figés.
+- Le point de composition et l'injection des implémentations, l'organisation interne des modules techniques, les modèles PostgreSQL et les contrats d'événements restent à détailler.
+- Aucun dossier ni fichier de code n'est créé. L'implémentation reste bloquée jusqu'à la validation suffisante des étapes 1 à 4.
 
 ## Règle de maintenance du document
 
