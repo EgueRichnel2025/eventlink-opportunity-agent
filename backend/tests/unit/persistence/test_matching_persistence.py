@@ -146,6 +146,7 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
     assert names == {
         "source_items",
         "source_item_versions",
+        "source_item_observations",
         "canonical_opportunities",
         "canonical_opportunity_versions",
         "canonical_opportunity_source_links",

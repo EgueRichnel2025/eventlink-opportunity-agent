@@ -47,6 +47,9 @@ from opportunity_agent.domain.source_items.entities.source_item import (
     CompletenessAssessment,
     SourceItem,
 )
+from opportunity_agent.domain.source_items.entities.source_item_observation import (
+    SourceItemObservation,
+)
 from opportunity_agent.domain.source_items.value_objects.source_identity import (
     SourceIdentity,
 )
@@ -540,6 +543,32 @@ async def test_postgres_catalogue_repositories_preserve_source_and_opportunity_v
         async with unit_of_work as transaction:
             await transaction.source_items.add_initial(first_source)
             await transaction.source_items.add_initial(second_source)
+            await transaction.source_item_observations.add(
+                SourceItemObservation.create(
+                    source_item_id=first_source.source_item_id,
+                    source_item_version=1,
+                    provenance=first_source.provenance,
+                )
+            )
+            await transaction.commit()
+
+        # Retrieving unchanged content creates another observation, not a new content version.
+        repeated_provenance = SourceProvenance(
+            source_id=first_source.identity.source_id,
+            connector_id=first_source.provenance.connector_id,
+            original_url=first_source.provenance.original_url,
+            retrieved_at=NOW + timedelta(minutes=30),
+            query_id=first_source.provenance.query_id,
+            job_id=first_source.provenance.job_id,
+        )
+        async with unit_of_work as transaction:
+            await transaction.source_item_observations.add(
+                SourceItemObservation.create(
+                    source_item_id=first_source.source_item_id,
+                    source_item_version=1,
+                    provenance=repeated_provenance,
+                )
+            )
             await transaction.commit()
 
         first_revision = first_source.revise(
@@ -566,6 +595,13 @@ async def test_postgres_catalogue_repositories_preserve_source_and_opportunity_v
             await transaction.source_items.add_revision(
                 first_revision,
                 expected_previous_version=1,
+            )
+            await transaction.source_item_observations.add(
+                SourceItemObservation.create(
+                    source_item_id=first_source.source_item_id,
+                    source_item_version=2,
+                    provenance=first_revision.provenance,
+                )
             )
             await transaction.commit()
 
@@ -627,6 +663,24 @@ async def test_postgres_catalogue_repositories_preserve_source_and_opportunity_v
         assert versioned_links == [
             (first_source.source_item_id, 2),
             (second_source.source_item_id, 1),
+        ]
+
+        async with engine.begin() as connection:
+            observation_rows = await connection.execute(
+                text(
+                    "SELECT source_item_version, retrieved_at "
+                    "FROM source_item_observations "
+                    "WHERE source_item_id = :source_item_id "
+                    "ORDER BY retrieved_at"
+                ),
+                {"source_item_id": first_source.source_item_id},
+            )
+            observations = observation_rows.all()
+        assert [row.source_item_version for row in observations] == [1, 1, 2]
+        assert [row.retrieved_at for row in observations] == [
+            NOW,
+            NOW + timedelta(minutes=30),
+            NOW + timedelta(hours=1),
         ]
     finally:
         await _clean_dedicated_test_database(engine)

@@ -6,6 +6,7 @@ from .catalog import (
     CanonicalOpportunitySourceLinkModel,
     CanonicalOpportunityVersionModel,
     SourceItemModel,
+    SourceItemObservationModel,
     SourceItemVersionModel,
 )
 from .matching import (
@@ -25,5 +26,6 @@ __all__ = [
     "MatchCandidateModel",
     "OpportunityMatchDecisionModel",
     "SourceItemModel",
+    "SourceItemObservationModel",
     "SourceItemVersionModel",
 ]

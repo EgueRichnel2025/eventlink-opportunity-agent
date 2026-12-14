@@ -9,11 +9,13 @@ from .matching import (
     SqlAlchemyMatchCandidateRepository,
     SqlAlchemyOpportunityMatchDecisionRepository,
 )
+from .source_item_observations import SqlAlchemySourceItemObservationRepository
 
 __all__ = [
     "SqlAlchemyCannotLinkConstraintRepository",
     "SqlAlchemyCanonicalOpportunityRepository",
     "SqlAlchemyMatchCandidateRepository",
     "SqlAlchemyOpportunityMatchDecisionRepository",
+    "SqlAlchemySourceItemObservationRepository",
     "SqlAlchemySourceItemRepository",
 ]

@@ -7,11 +7,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from opportunity_agent.application.ports.repositories.catalog_repositories import (
     CanonicalOpportunityRepository,
+    SourceItemObservationRepository,
     SourceItemRepository,
 )
 from opportunity_agent.persistence.repositories.catalog import (
     SqlAlchemyCanonicalOpportunityRepository,
     SqlAlchemySourceItemRepository,
+)
+from opportunity_agent.persistence.repositories.source_item_observations import (
+    SqlAlchemySourceItemObservationRepository,
 )
 
 
@@ -23,6 +27,7 @@ class SqlAlchemyCatalogUnitOfWork:
         self._session: AsyncSession | None = None
         self._source_items: SourceItemRepository | None = None
         self._opportunities: CanonicalOpportunityRepository | None = None
+        self._source_item_observations: SourceItemObservationRepository | None = None
         self._committed = False
 
     @property
@@ -31,6 +36,13 @@ class SqlAlchemyCatalogUnitOfWork:
         if self._source_items is None:
             raise RuntimeError("Catalog unit of work has not been entered.")
         return self._source_items
+
+    @property
+    def source_item_observations(self) -> SourceItemObservationRepository:
+        """Repository for append-only source acquisition observations."""
+        if self._source_item_observations is None:
+            raise RuntimeError("Catalog unit of work has not been entered.")
+        return self._source_item_observations
 
     @property
     def opportunities(self) -> CanonicalOpportunityRepository:
@@ -51,6 +63,7 @@ class SqlAlchemyCatalogUnitOfWork:
         self._session = session
         self._source_items = SqlAlchemySourceItemRepository(session)
         self._opportunities = SqlAlchemyCanonicalOpportunityRepository(session)
+        self._source_item_observations = SqlAlchemySourceItemObservationRepository(session)
         self._committed = False
         return self
 
@@ -71,10 +84,11 @@ class SqlAlchemyCatalogUnitOfWork:
             self._session = None
             self._source_items = None
             self._opportunities = None
+            self._source_item_observations = None
             self._committed = False
 
     async def commit(self) -> None:
-        """Commit source, opportunity and source-membership writes atomically."""
+        """Commit source versions, acquisition observations and opportunity links atomically."""
         session = self._session
         if session is None:
             raise RuntimeError("Catalog unit of work must be entered before commit.")

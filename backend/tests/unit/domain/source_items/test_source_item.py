@@ -11,6 +11,9 @@ from opportunity_agent.domain.source_items.entities.source_item import (
     CompletenessAssessment,
     SourceItem,
 )
+from opportunity_agent.domain.source_items.entities.source_item_observation import (
+    SourceItemObservation,
+)
 from opportunity_agent.domain.source_items.value_objects.source_identity import SourceIdentity
 from opportunity_agent.domain.source_items.value_objects.source_provenance import SourceProvenance
 
@@ -252,4 +255,31 @@ def test_source_item_rejects_boolean_version_and_invalid_content_type() -> None:
             provenance=provenance,
             content_fingerprint=FINGERPRINT_A,
             content_type="*/*",
+        )
+
+
+def test_source_item_observation_records_exact_content_version_and_provenance() -> None:
+    item = make_source_item()
+
+    observation = SourceItemObservation.create(
+        source_item_id=item.source_item_id,
+        source_item_version=item.version,
+        provenance=item.provenance,
+    )
+
+    assert observation.source_item_id == item.source_item_id
+    assert observation.source_item_version == 1
+    assert observation.provenance == item.provenance
+    assert observation.observation_id is not None
+
+
+@pytest.mark.parametrize("invalid_version", [0, -1, True, 1.0])
+def test_source_item_observation_rejects_invalid_version(invalid_version) -> None:
+    item = make_source_item()
+
+    with pytest.raises(InvalidValueObject):
+        SourceItemObservation.create(
+            source_item_id=item.source_item_id,
+            source_item_version=invalid_version,
+            provenance=item.provenance,
         )

@@ -7,6 +7,9 @@ from opportunity_agent.domain.opportunities.entities.canonical_opportunity impor
 )
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_items.entities.source_item import SourceItem
+from opportunity_agent.domain.source_items.entities.source_item_observation import (
+    SourceItemObservation,
+)
 from opportunity_agent.domain.source_items.value_objects.source_identity import SourceIdentity
 
 
@@ -38,6 +41,13 @@ class SourceItemRepository(Protocol):
         """Append a source item version after checking its current version and identity."""
 
 
+class SourceItemObservationRepository(Protocol):
+    """Append-only record of each acquisition, including unchanged content."""
+
+    async def add(self, observation: SourceItemObservation) -> None:
+        """Persist one observation linked to an exact source-item version."""
+
+
 class CanonicalOpportunityRepository(Protocol):
     """Version-aware repository for canonical opportunity aggregates."""
 
@@ -63,4 +73,8 @@ class CanonicalOpportunityRepository(Protocol):
         """Append a canonical version and any newly attached source links."""
 
 
-__all__ = ["CanonicalOpportunityRepository", "SourceItemRepository"]
+__all__ = [
+    "CanonicalOpportunityRepository",
+    "SourceItemObservationRepository",
+    "SourceItemRepository",
+]

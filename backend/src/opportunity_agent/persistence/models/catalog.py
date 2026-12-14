@@ -255,3 +255,35 @@ class CanonicalOpportunitySourceLinkModel(Base):
     attached_in_version: Mapped[int] = mapped_column(Integer, primary_key=True)
     source_item_version: Mapped[int] = mapped_column(Integer, nullable=False)
     attached_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class SourceItemObservationModel(Base):
+    """Append-only acquisition event linked to the exact immutable content version."""
+
+    __tablename__ = "source_item_observations"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["source_item_id", "source_item_version"],
+            ["source_item_versions.source_item_id", "source_item_versions.version"],
+            name="fk_source_item_observations_source_version",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "source_item_version >= 1",
+            name="ck_source_item_observations_positive_source_version",
+        ),
+        Index(
+            "ix_source_item_observations_source_retrieved",
+            "source_item_id",
+            "retrieved_at",
+        ),
+    )
+
+    observation_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    source_item_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    source_item_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    connector_id: Mapped[str] = mapped_column(Text, nullable=False)
+    original_url: Mapped[str] = mapped_column(Text, nullable=False)
+    query_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    job_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

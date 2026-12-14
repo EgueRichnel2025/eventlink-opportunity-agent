@@ -5,6 +5,7 @@ from typing import Protocol, Self
 
 from opportunity_agent.application.ports.repositories.catalog_repositories import (
     CanonicalOpportunityRepository,
+    SourceItemObservationRepository,
     SourceItemRepository,
 )
 
@@ -20,6 +21,11 @@ class CatalogUnitOfWork(Protocol):
     @property
     def source_items(self) -> SourceItemRepository:
         """Repository for stable source publication identities and immutable versions."""
+        ...
+
+    @property
+    def source_item_observations(self) -> SourceItemObservationRepository:
+        """Repository for append-only acquisition observations."""
         ...
 
     @property

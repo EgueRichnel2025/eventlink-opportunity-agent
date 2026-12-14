@@ -10,6 +10,9 @@ from test_catalog_persistence import NOW, make_opportunity, make_source_item, so
 
 from opportunity_agent.domain.shared.errors import InvariantViolation
 from opportunity_agent.domain.shared.identifiers import new_entity_id
+from opportunity_agent.domain.source_items.entities.source_item_observation import (
+    SourceItemObservation,
+)
 from opportunity_agent.persistence.errors import (
     PersistenceMappingError,
     SourceItemIdentityConflict,
@@ -21,6 +24,9 @@ from opportunity_agent.persistence.repositories.catalog import (
     SqlAlchemyCanonicalOpportunityRepository,
     SqlAlchemySourceItemRepository,
     _opportunity_version_to_model,
+)
+from opportunity_agent.persistence.repositories.source_item_observations import (
+    SqlAlchemySourceItemObservationRepository,
 )
 from opportunity_agent.persistence.transactions import SqlAlchemyCatalogUnitOfWork
 
@@ -145,4 +151,30 @@ async def test_catalog_unit_of_work_properties_remain_unavailable_after_exit() -
     with pytest.raises(RuntimeError, match="has not been entered"):
         _ = unit_of_work.source_items
     with pytest.raises(RuntimeError, match="has not been entered"):
+        _ = unit_of_work.source_item_observations
+    with pytest.raises(RuntimeError, match="has not been entered"):
         _ = unit_of_work.opportunities
+
+
+@pytest.mark.asyncio
+async def test_source_item_observation_repository_appends_exact_version_and_provenance() -> None:
+    source = make_source_item()
+    observation = SourceItemObservation.create(
+        source_item_id=source.source_item_id,
+        source_item_version=1,
+        provenance=source.provenance,
+    )
+    session = SimpleNamespace(add=Mock(), flush=AsyncMock())
+
+    await SqlAlchemySourceItemObservationRepository(session).add(observation)
+
+    model = session.add.call_args.args[0]
+    assert model.observation_id == observation.observation_id
+    assert model.source_item_id == source.source_item_id
+    assert model.source_item_version == 1
+    assert model.connector_id == source.provenance.connector_id
+    assert model.original_url == source.provenance.original_url
+    assert model.retrieved_at == source.provenance.retrieved_at
+    assert model.query_id == source.provenance.query_id
+    assert model.job_id == source.provenance.job_id
+    session.flush.assert_awaited_once()
