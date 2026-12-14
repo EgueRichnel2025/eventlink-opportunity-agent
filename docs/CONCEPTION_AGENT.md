@@ -2331,7 +2331,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; versions exactes, compatibilité, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5, après les scénarios de l’étape 4** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
-| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 et 19.2 validées le 2026-12-14 ; découverte communautaire et traitement des publications/opportunités canoniques documentés ; parcours personnalisés, synchronisation, assistance, actualisation et résilience à formaliser** |
+| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.3 validées le 2026-12-14 ; découverte communautaire, traitement des publications/opportunités canoniques et recherche personnalisée ponctuelle documentés ; veille persistante, synchronisation, assistance, actualisation et résilience à formaliser** |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
 ### Politique de commits Git
@@ -2501,6 +2501,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Audit transversal et clôture de l'étape 3 | Cohérence des 22 décisions, alignement des arborescences, règles statiques d'import et de cycle, checks de CI bloquants, séparation entre conception clôturée et validations d'exécution à venir | **VALIDÉ — section 18.23 ; étape 3 terminée, étape 4 ouverte** |
 | Cycle complet de découverte communautaire | Déclenchement idempotent par Scheduler/Orchestrator ; planification des sources autorisées ; collecte, ingestion, extraction et analyse sourcées ; rapprochement distinct de la recommandation ; validation déterministe ; mise à jour versionnée du catalogue ; synchronisation EventLink séparée ; traitement partiel, erreurs et annulation | **VALIDÉ — section 19.1** |
 | Traitement des publications et constitution des opportunités canoniques | Déduplication technique des Source Items avant analyse ; versions de publication distinctes ; extraction par champ et preuves conservées ; rapprochement prudent avec contraintes CANNOT_LINK ; consolidation par champ sans écrasement d'une preuve supérieure ; validation et cycle de vie séparés ; correction des fusions traçable | **VALIDÉ — section 19.2** |
+| Recherche personnalisée ponctuelle et recommandations | Commande EventLink authentifiée, idempotente et versionnée ; référence de profil opaque et critères minimaux ; consultation du catalogue prioritaire ; découverte externe seulement si la couverture est insuffisante ; contraintes impératives avant préférences ; critères SATISFIED/NOT_SATISFIED/UNKNOWN ; recommandation explicable ; contrôle final de version et d'autorisation avant livraison | **VALIDÉ — section 19.3** |
 
 ## 15. Journal des décisions
 | Date | Décision / évolution | Conséquence |
@@ -2642,6 +2643,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Audit transversal et clôture de l'étape 3 (décision 18.23), réalisés dans le cadre du mandat de traiter tous les points restants de cette phase. | Les décisions structurelles 18.1 à 18.22 sont approuvées comme référence de conception. L'arborescence racine est alignée sur application/orchestration/, configuration/, bootstrap/, infrastructure/, les scripts et les fichiers de contribution/sécurité. Le contrôle d'architecture est défini par analyse AST standard-library et détection de cycles ; les checks qualité, intégration, sécurité et conteneur constituent les contrôles requis avant fusion. L'étape 3 est close sur le plan documentaire ; aucune implémentation ni validation d'exécution n'est déclarée. Les scénarios détaillés sont transférés à l'étape 4 et les tests réels à l'étape 5. |
 | 2026-12-14 | Validation du cycle complet de découverte communautaire (décision 19.1). | Le Scheduler déclenche une occurrence persistée et idempotente ; l'Agent Orchestrator accepte et supervise le cycle selon les priorités, budgets et limites. Le Search Planner prépare un plan compatible avec la gouvernance des sources ; les connecteurs produisent des Source Items sourcés, analysés et persistés. Le matching reste distinct du classement personnalisé ; les règles déterministes valident les opportunités avant l'actualisation du catalogue. La synchronisation vers EventLink demeure un workflow distinct, durable et réconciliable. Les états de tâche, complétude, validation métier et livraison restent séparés ; les résultats partiels, erreurs, reprises et annulations sont explicites. |
 | 2026-12-14 | Validation du traitement des publications et de la constitution des opportunités canoniques (décision 19.2). | Le traitement distingue la déduplication technique des Source Items, la détection de publications modifiées, le rapprochement métier et la consolidation des opportunités. Chaque assertion de champ conserve sa preuve, sa provenance, sa nature (explicite, inférée, manquante ou contradictoire) et les références de version. Le Matching Engine produit des décisions explicables ; une similarité seule ou un score IA ne provoque aucune fusion. Les éditions distinctes et contraintes CANNOT_LINK sont respectées. Les états de preuve/validation restent distincts du cycle de vie canonique ; les corrections sont versionnées, idempotentes et traçables. |
+| 2026-12-14 | Validation de la recherche personnalisée ponctuelle et des recommandations (décision 19.3). | EventLink transmet une demande authentifiée, idempotente, assortie d'une référence de profil opaque, de critères minimaux et de leur version. Le catalogue canonique est consulté en priorité ; une recherche externe ciblée n'est lancée que si la couverture est insuffisante et dans les limites autorisées. Le Recommendation Engine applique les contraintes impératives avant les préférences et conserve SATISFIED, NOT_SATISFIED et UNKNOWN sans convertir l'inconnu en satisfaction. Les résultats sont explicables, contextualisés et versionnés ; la version et l'autorisation sont vérifiées à nouveau avant livraison. EventLink conserve la propriété des profils, de l'affichage et des notifications ; une révocation bloque les traitements personnalisés différés et déclenche les règles REV-06. |
 | 2026-12-14 | Définition des contrôles d'architecture et de conformité du dépôt (décision 18.22). | Un contrôle interne AST/graphe d'imports, exécuté localement et dans pytest/CI, vérifie frontières, cycles, imports interdits, modèles ORM et secrets. Les contrôles rapides de qualité, tests, sécurité, build et Compose deviennent bloquants avant fusion ; les campagnes lentes restent séparées. |
 | 2026-12-14 | Validation de `icalendar` pour le parsing initial des calendriers — décision 17.85. | `icalendar` 7.3.3 est retenu pour parser les fichiers iCalendar `.ics`, avec référence de version publiée le 8 décembre 2026, compatibilité Python 3.14 déclarée et licence BSD-2-Clause à revérifier lors du verrouillage. HTTPX réalise le téléchargement ; le parseur n'accède pas lui-même au réseau. Périmètre initial centré sur `VEVENT` ; `VTODO`, `VJOURNAL` et `VALARM` ne deviennent pas des opportunités. Conserver UID, dates, fuseaux/VTIMEZONE, propriétés utiles et provenance. Distinguer DATE, DATE-TIME UTC, DATE-TIME avec TZID et date/heure flottante ; aucune attribution arbitraire de fuseau. Préserver RRULE, RDATE, EXDATE et RECURRENCE-ID ; ne pas développer sans borne les occurrences. Aucun moteur additionnel de récurrence n'est retenu : `recurring-ical-events` (LGPL-3.0-or-later) est seulement un candidat soumis à revue de licence et d'architecture. Contenus et URL non fiables, tailles/profondeur/temps limités, erreurs explicites, UID interprété dans le contexte de la source. Versions, conversions temporelles, récurrences, licences et tests Python 3.14 à l'étape 3. |
 | 2026-12-14 | Validation du parsing initial de JSON Feed — décision 17.84. | Utiliser le module standard `json` de Python pour décoder JSON Feed et les modèles Pydantic déjà retenus pour valider et normaliser le format, sans dépendance spécialisée. Cibler JSON Feed 1.1 et accepter 1.0 en compatibilité ; reconnaître `application/feed+json` et `application/json` seulement lorsque le document valide effectivement le schéma JSON Feed. Exiger `version`, `title`, `items` et un identifiant `id` non vide pour chaque élément ingéré. Extraire les titres, URL, contenus texte/HTML, auteurs, tags, dates, pièces jointes et métadonnées lorsqu'ils existent ; préserver sans interprétation arbitraire les extensions inconnues. Limiter taille, profondeur, nombre d'éléments et ressources ; rejeter JSON invalide, clés dupliquées et constantes non standard ; contenus non fiables, provenance et réingestion idempotente. Une entrée absente d'un instantané ultérieur ne prouve pas sa suppression. Versions, limites, modèles et tests Python 3.14 à l'étape 3. |
@@ -7730,6 +7732,181 @@ Le scénario est accepté lorsque les tests démontrent que :
 Cette décision ne fixe pas de seuil universel de similarité, de score de confiance ou de priorité des preuves. Ces paramètres doivent être évalués par champ et catégorie sur des exemples représentatifs, avec mesure des faux rapprochements et des rapprochements manqués. Elle ne fige pas non plus les signatures de ports, les schémas SQL, le format des assertions ou les structures exactes des contrats d'événements ; ceux-ci seront dérivés des scénarios et vérifiés à l'étape 5.
 
 Aucune donnée collectée réelle, aucun schéma de base et aucun code n'est créé par cette décision. Les contenus sources restent des données non fiables et les opportunités canoniques conservent une identité et un cycle de vie propres.
+
+### 19.3 Recherche personnalisée ponctuelle et recommandations
+
+**DÉCISION VALIDÉE LE 14 DÉCEMBRE 2026.** Le scénario couvre une demande de recherche individualisée initiée dans EventLink, exécutée par Opportunity Agent et restituée à EventLink sous forme de résultats et de recommandations explicables. EventLink reste propriétaire des profils, critères, préférences, autorisations, interactions et notifications. L'agent n'en reçoit qu'une référence pseudonyme et les données minimales nécessaires à cette exécution.
+
+#### Objectif et périmètre
+
+Le parcours permet à un utilisateur de rechercher des opportunités adaptées à des contraintes et préférences, sans lancer systématiquement une nouvelle collecte Web. Il commence par la réception et la validation d'une commande EventLink, consulte le catalogue canonique, déclenche au besoin une recherche externe ciblée, évalue les opportunités selon les critères, puis transmet un résultat versionné.
+
+La recherche personnalisée ponctuelle est une exécution limitée à une demande précise. Elle est distincte :
+- de la découverte communautaire, qui alimente le catalogue sans profil individuel (19.1) ;
+- du traitement et rapprochement des publications qui construisent les opportunités canoniques (19.2) ;
+- de la veille personnalisée persistante, qui déclenche des évaluations répétées tant qu'elle reste active et sera définie séparément ;
+- de la synchronisation du catalogue communautaire et de la livraison technique des événements ;
+- de l'affichage, des interactions et des notifications, qui appartiennent à EventLink.
+
+Une opportunité découverte pendant cette demande ne rejoint le catalogue communautaire que si elle passe indépendamment le pipeline normal de gouvernance, validation et publication. Les critères personnels ne sont jamais incorporés à sa fiche canonique.
+
+#### Acteurs et responsabilités
+
+| Acteur | Responsabilité |
+|---|---|
+| EventLink | Créer la demande, détenir le profil et les critères maîtres, fournir les autorisations et versions, afficher les résultats et gérer les notifications |
+| API / EventLink Adapter | Authentifier EventLink, valider le contrat, vérifier l'idempotence et transmettre une commande applicative |
+| Agent Orchestrator | Créer ou retrouver la tâche, contrôler budgets, priorités, concurrence, dépendances, annulation et cycle de vie |
+| Search Planner | Structurer l'intention, les contraintes, la portée et le plan de consultation du catalogue et, si nécessaire, des sources externes |
+| Catalog Search | Rechercher les opportunités canoniques connues à l'aide des filtres structurés et moyens de recherche retenus |
+| Source Governance / Connectors | Autoriser et exécuter uniquement les acquisitions externes nécessaires et permises |
+| Ingestion / AI / Matching / Opportunity Engine | Faire passer les nouveaux contenus par les parcours communs 19.1 et 19.2 ; aucune publication non validée n'est recommandée comme confirmée |
+| Recommendation Engine | Évaluer les contraintes et préférences, calculer un classement explicable et produire les raisons et avertissements |
+| Persistence | Conserver l'exécution, les versions, références et résultats nécessaires, avec minimisation des données |
+| EventLink Synchronization | Livrer de manière durable et idempotente les résultats et recommandations vers EventLink |
+| EventLink UI / notification | Présenter les résultats, permettre les interactions et appliquer les préférences de notification |
+
+#### Données d'entrée et préconditions
+
+La commande contient uniquement les éléments nécessaires au traitement, notamment :
+
+- un identifiant stable de demande ou de contexte (context_ref) ;
+- une référence pseudonyme opaque (profile_ref) lorsque la demande est liée à un profil ;
+- la version courante des critères/profil (profile_version) ;
+- les critères structurés, leur portée et leur distinction entre impératifs et préférences ;
+- les contraintes de recherche nécessaires (catégories, zone, format, échéance ou autre périmètre déclaré) ;
+- la portée explicite PERSONALIZED_ONE_SHOT ;
+- une clé d'idempotence de la commande et les informations de corrélation nécessaires ;
+- les autorisations et limites d'exécution applicables, ou leur référence vérifiable.
+
+Les champs précis du DTO et le format des clés seront définis dans le contrat API, mais les garanties ci-dessous sont obligatoires :
+
+- EventLink reste la source de vérité de l'objet de recherche, du profil, des critères et de l'autorisation.
+- L'agent ne reçoit pas de nom, d'adresse e-mail, de coordonnées ou de profil complet lorsqu'ils ne sont pas indispensables.
+- La version est monotone pour un même objet de recherche : un événement ancien reçu après un événement récent ne peut pas faire régresser la version connue.
+- La demande doit être authentique, cohérente, autorisée, non expirée et dans les limites de budget applicables.
+- Une demande déjà reçue avec la même identité logique retourne ou reprend la tâche existante ; elle ne déclenche pas un second calcul indépendant.
+- Une demande ponctuelle ne crée pas implicitement une veille persistante ni une autorisation de collecte future.
+
+#### Séquence nominale de bout en bout
+
+1. **Réception.** EventLink envoie la commande de recherche ponctuelle avec son contexte opaque, la version des critères et les seules données nécessaires. L'API authentifie le service et valide la forme générale du contrat.
+2. **Contrôle de cohérence et idempotence.** L'adaptateur vérifie la clé d'idempotence, la portée et l'identité du contexte. Une répétition retourne la tâche logique existante. Un identifiant réutilisé avec un contenu incompatible est rejeté comme conflit, et ne modifie pas silencieusement la demande précédente.
+3. **Contrôle de version et d'autorisation.** L'agent compare la version reçue avec sa version la plus récente connue et vérifie que la recherche est active et autorisée. Une demande plus ancienne ou une incohérence de version entraîne un refus prudent ou une mise en attente de réconciliation, jamais l'application rétrograde des critères.
+4. **Acceptation par l'Orchestrator.** L'Orchestrator persiste ou retrouve la tâche, vérifie les priorités, budgets, limites de concurrence et échéances, puis accepte ou diffère l'exécution. Pour une tâche asynchrone, l'API retourne un accusé d'acceptation et une référence de tâche ; cet accusé ne signifie pas que la recherche ou la livraison est terminée.
+5. **Interprétation du besoin.** Le Search Planner transforme les critères structurés ou l'intention déjà interprétée par EventLink en plan. Il conserve les contraintes impératives séparées des préférences et n'élargit pas silencieusement les critères.
+6. **Consultation prioritaire du catalogue.** Le moteur interroge d'abord les opportunités canoniques connues avec des filtres structurés, recherche textuelle ou récupération appropriée. Les opportunités non publiables ou dont la validation ne permet pas une présentation sûre ne sont pas exposées comme résultats confirmés.
+7. **Évaluation de la couverture.** Le système mesure si les résultats connus couvrent suffisamment les catégories, contraintes et portée de la demande. Aucun seuil universel n'est imposé ici ; les critères de suffisance devront être évalués et configurés par type de requête sans affaiblir les contraintes impératives.
+8. **Recherche externe ciblée si nécessaire.** Si la couverture est insuffisante, le Search Planner sélectionne des sources pertinentes et approuvées. Les budgets, quotas, restrictions par origine et autorisations sont contrôlés. Les nouveaux résultats sont traités via 19.1 et 19.2 ; seuls les dossiers validés peuvent devenir des opportunités recommandables comme confirmées.
+9. **Constitution du jeu candidat.** Les opportunités connues et nouvelles sont dédupliquées par identité canonique, vérifiées sur leur version et leurs états métier, puis limitées à la portée de la demande. Une même opportunité trouvée dans plusieurs sources n'est pas présentée plusieurs fois.
+10. **Application des contraintes impératives.** Pour chaque opportunité, le Recommendation Engine évalue chacune des contraintes nécessaires et attribue SATISFIED, NOT_SATISFIED ou UNKNOWN selon les preuves disponibles. Une contrainte impérative connue NOT_SATISFIED exclut l'opportunité du groupe pleinement admissible. Une contrainte impérative UNKNOWN ne peut jamais être présentée comme satisfaite ; selon le contrat de restitution, l'opportunité peut être écartée du groupe admissible ou présentée séparément comme « à vérifier », avec avertissement explicite.
+11. **Classement des préférences.** Parmi les opportunités admissibles, le moteur évalue les préférences souples, calcule un score ou ordre explicable et construit des raisons compréhensibles. Les préférences ne peuvent pas compenser une contrainte impérative non satisfaite. Un score n'est ni une probabilité de réussite, ni une garantie d'éligibilité, ni une preuve d'authenticité.
+12. **Construction des recommandations.** Chaque résultat personnalisé est lié à une opportunité canonique et à sa version, au profile_ref et profile_version, au context_ref, à la portée de la recherche, au ranking_version, à l'horodatage du calcul, aux états des critères, aux raisons et références de preuve utiles.
+13. **Contrôle juste avant livraison.** Avant toute transmission, l'agent revalide que le contexte et la référence de profil sont encore actifs, que l'autorisation est confirmée et que la version des critères utilisée est toujours la version applicable. Si une version plus récente est connue, le résultat ancien est invalidé et recalculé si le budget et l'autorisation le permettent. Si l'état actuel ne peut pas être confirmé, la livraison personnalisée est suspendue.
+14. **Persistance et livraison.** Les recommandations et événements de livraison sont persistés avec leurs identifiants et clés d'idempotence distincts. La livraison utilise le workflow EventLink Synchronization et le protocole REV-03 ; accusé technique et confirmation métier restent distincts.
+15. **Clôture.** L'Orchestrator enregistre l'état de la tâche, la complétude, les résultats synthétiques, les erreurs éventuelles et l'état de livraison. EventLink reçoit les résultats confirmés selon le contrat et demeure seul responsable de leur présentation à l'utilisateur.
+
+#### Règles de décision et de classement
+
+Les critères sont interprétés sans ambiguïté entre trois dimensions :
+
+| Type de critère | Rôle | Effet |
+|---|---|---|
+| Contrainte impérative | Condition nécessaire à la compatibilité déclarée | NOT_SATISFIED exclut du groupe admissible ; UNKNOWN interdit une affirmation de conformité et impose une catégorie incertaine ou une exclusion définie par le contrat |
+| Préférence souple | Facteur de classement ou de personnalisation | Influence le rang et les raisons, sans annuler une incompatibilité impérative |
+| Critère non fourni / hors portée | Élément qui ne fait pas partie de la demande | N'est pas inventé ni évalué comme une exigence |
+
+Les états sont strictement définis :
+
+- SATISFIED : les preuves disponibles soutiennent que le critère est satisfait ;
+- NOT_SATISFIED : une preuve suffisante établit que le critère n'est pas rempli ;
+- UNKNOWN : l'information manque, est ambiguë, périmée ou insuffisamment vérifiée.
+
+UNKNOWN ne signifie ni SATISFIED ni NOT_SATISFIED. Le système ne doit pas transformer l'incertitude en compatibilité pour améliorer artificiellement le classement.
+
+Les raisons transmises indiquent les critères importants évalués, les éléments qui correspondent, les incompatibilités, les informations inconnues et les preuves consultables. Elles expliquent le résultat sans reproduire le profil entier ni révéler des données personnelles non nécessaires.
+
+#### Résultats et états de sortie
+
+Les dimensions suivantes restent séparées :
+
+| Dimension | Exemples | Signification |
+|---|---|---|
+| État de tâche | ACCEPTED, QUEUED, RUNNING, WAITING, SUCCEEDED, PARTIALLY_SUCCEEDED, FAILED, CANCELLED, EXPIRED | Cycle de vie de l'exécution détenu par l'Orchestrator |
+| Complétude | COMPLETE, PARTIAL, UNKNOWN | Étendue réelle de la recherche par rapport au plan et aux sources disponibles |
+| État d'autorisation/contexte | Actif, suspendu, révoqué, expiré, désynchronisé selon l'état fourni par EventLink | Droit actuel d'effectuer et de livrer un traitement personnalisé |
+| Version de critères | profile_version utilisée et version courante confirmée | Fraîcheur et validité du contexte |
+| État d'évaluation d'un critère | SATISFIED, NOT_SATISFIED, UNKNOWN | Résultat de l'évaluation individuelle |
+| Résultat de recherche | Résultats admissibles, résultats à vérifier, liste vide explicite | Ensemble des éléments identifiés dans le périmètre |
+| État de recommandation | Version calculée, maintenue, remplacée ou invalidée | Cycle de vie logique de la recommandation |
+| État de livraison | PENDING, DELIVERED, CONFIRMED, RETRY_PENDING, REJECTED ou QUARANTINED selon REV-03 | Transmission et confirmation par EventLink |
+
+Une tâche peut être SUCCEEDED avec une liste vide si la recherche a été menée correctement sans trouver de résultat admissible. Une tâche peut être PARTIALLY_SUCCEEDED avec des résultats valides si certaines sources n'ont pas pu être consultées. La complétude ne se déduit donc ni du nombre de recommandations, ni du statut de livraison.
+
+#### Gestion des cas non nominaux
+
+| Cas | Comportement requis |
+|---|---|
+| Demande reçue plusieurs fois avec la même clé et le même contenu | Retourner la tâche logique existante et ses résultats/états connus |
+| Même clé réutilisée avec un contenu différent | Rejeter comme conflit d'idempotence ; ne pas écraser la demande antérieure |
+| Version ancienne reçue après une version plus récente | Ne pas régresser ; rejeter, différer ou demander une réconciliation |
+| Catalogue suffisant | Ne pas lancer de collecte externe inutile |
+| Catalogue insuffisant | Lancer seulement les recherches externes ciblées et autorisées |
+| Aucun résultat admissible | Retourner une liste vide explicite ; ne pas relâcher les critères impératifs |
+| Contrainte impérative NOT_SATISFIED | Exclure du groupe déclaré conforme, avec raison si utile |
+| Contrainte impérative UNKNOWN | Ne pas affirmer la conformité ; exclure ou placer dans un groupe « à vérifier » explicitement séparé |
+| Préférence non satisfaite | Réduire le rang ou expliquer l'écart, sans traiter la préférence comme une contrainte impérative |
+| Source externe indisponible | Continuer avec les sources indépendantes si possible, puis signaler PARTIAL si la couverture est incomplète |
+| Budget ou quota atteint | Arrêter les appels excédentaires et préserver les résultats déjà validés |
+| Analyse IA indisponible ou réponse invalide | Reprise bornée ou résultat partiel/attente ; ne pas inventer de critères satisfaits |
+| Version modifiée pendant la recherche | Invalider le résultat calculé avec l'ancienne version ; recalculer si autorisé et possible |
+| Suspension reçue | Arrêter les nouveaux déclenchements et empêcher les livraisons personnalisées différées |
+| Suppression ou révocation reçue | Annuler les travaux annulables, invalider le résultat et appliquer les règles de purge REV-06 |
+| EventLink indisponible avant vérification d'autorisation | Suspendre la livraison personnalisée et ne pas présumer que l'autorisation précédente est toujours valable |
+| EventLink indisponible après persistance d'un résultat | Conserver l'événement selon REV-03, mais vérifier version et autorisation de nouveau avant toute reprise de livraison |
+| Annulation de la demande | Arrêter les branches annulables et empêcher la livraison tardive ; les opportunités communautaires déjà intégrées ne sont pas effacées |
+| Échec technique après calcul mais avant livraison | Conserver le résultat durable, vérifier l'autorisation et la version avant reprise, puis livrer idempotemment |
+
+#### Idempotence, versionnement et confidentialité
+
+- L'identité de la demande, celle de la tâche, celle de la recommandation, l'identifiant d'événement et la clé d'idempotence de transport sont distincts ; ils protègent des opérations différentes.
+- Une répétition de commande n'engendre pas une seconde exécution logique pour le même contexte/version/objectif.
+- Une même opportunité canonique ne crée pas plusieurs recommandations initiales identiques pour le même profile_ref, profile_version et context_ref.
+- Une modification du profil, des critères, de l'opportunité ou du résultat de classement produit une mise à jour versionnée liée à la recommandation existante conformément à REV-07 ; elle n'est pas confondue avec une nouvelle demande initiale.
+- Les versions de critères reçues dans le désordre ne font jamais régresser l'état connu. La version appliquée est enregistrée avec le résultat.
+- Avant livraison, le système vérifie à nouveau la version et l'autorisation ; une vérification impossible entraîne une suspension prudente.
+- Les résultats personnalisés et critères minimaux sont conservés uniquement le temps nécessaire aux finalités autorisées ; suppression et anonymisation sont propagées conformément à REV-06.
+- Les profils, préférences et interactions maîtres restent dans EventLink. Aucune donnée personnelle ou préférence individuelle n'est injectée dans les fiches canoniques ou dans les recherches communautaires. Les créations, mises à jour, suspensions, expirations, suppressions et révocations du contexte de recherche suivent le cycle de vie EventLink défini par REV-02 (section 16.5) ; en cas d'état ou de version désynchronisés, les traitements personnalisés concernés sont suspendus jusqu'à réconciliation.
+- Les logs et traces ne contiennent ni critères complets, ni identifiants personnels, ni secrets ; ils utilisent des références opaques et des métadonnées minimisées.
+
+#### Critères d'acceptation
+
+Le scénario est accepté lorsque les contrôles démontrent que :
+
+1. une commande authentifiée et valide crée ou retrouve une seule tâche logique ;
+2. une clé d'idempotence réutilisée avec un contenu différent est rejetée sans effet ;
+3. une version ancienne ne remplace jamais une version plus récente ;
+4. seule une référence opaque et les critères minimaux nécessaires entrent dans l'agent ;
+5. le catalogue est consulté avant toute collecte externe ;
+6. une recherche externe ne part que si la couverture est insuffisante et que la source est autorisée ;
+7. les nouvelles publications passent par le pipeline partagé de validation et de matching ;
+8. une même opportunité canonique n'apparaît pas en doublon dans les résultats ;
+9. les contraintes impératives sont évaluées avant le classement des préférences ;
+10. NOT_SATISFIED ne peut pas être compensé par un score de préférence ;
+11. UNKNOWN n'est jamais transformé en SATISFIED et une incertitude impérative est explicitement signalée ;
+12. chaque recommandation expose sa portée, ses versions, ses raisons et les références de preuve utiles ;
+13. la version des critères et l'autorisation sont vérifiées avant livraison ;
+14. une suspension, révocation ou suppression bloque les traitements et livraisons différés concernés ;
+15. l'indisponibilité d'EventLink ne déclenche pas une livraison aveugle à son rétablissement ;
+16. l'annulation empêche les livraisons tardives non autorisées sans effacer les effets communautaires valides ;
+17. les états de tâche, complétude, critères, recommandation et livraison restent distincts ;
+18. les résultats et données personnelles sont conservés, purgés ou anonymisés selon REV-06.
+
+#### Limites et décisions reportées
+
+Cette décision ne fixe pas les endpoints, schémas DTO, noms d'en-têtes, signatures HMAC, structure exacte des clés, seuils de suffisance du catalogue, formule ou pondération du classement, budgets chiffrés, délais et nombres de reprises. Ces détails seront définis dans les contrats et scénarios de l'étape 4 correspondants puis vérifiés à l'étape 5.
+
+Aucune interface utilisateur, préférence maître, notification ou compte utilisateur n'est ajouté à Opportunity Agent. Aucune collecte externe n'est déclenchée sans nécessité démontrée et autorisation valide. La veille persistante reste un scénario indépendant à formaliser.
 
 ## Règle de maintenance du document
 
