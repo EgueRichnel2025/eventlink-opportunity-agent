@@ -24,6 +24,44 @@ uv run --no-sync ruff format --check src tests
 printf '\n==> Pyright strict type checking\n'
 uv run --no-sync pyright
 
+printf '\n==> Validating Alembic template and offline migration DDL\n'
+migration_check_dir="$(mktemp -d)"
+trap 'rm -rf "$migration_check_dir"' EXIT
+
+UV_LINK_MODE=copy uv run --no-sync python - <<'PYTHON'
+from pathlib import Path
+from mako.template import Template
+
+template = Path("migrations/script.py.mako")
+for parent in (None, "previous_revision", ("first_parent", "second_parent")):
+    rendered = Template(filename=str(template)).render(
+        message="quality check",
+        up_revision="quality_revision",
+        down_revision=parent,
+        create_date="2026-12-14",
+        branch_labels=None,
+        depends_on=None,
+        upgrades="pass",
+        downgrades="pass",
+    )
+    assert "Revision ID: quality_revision" in rendered
+    assert "${" not in rendered
+PYTHON
+
+migration_url='postgresql+psycopg://offline:offline@127.0.0.1/offline_db'
+EVENTLINK_DATABASE_URL="$migration_url" UV_LINK_MODE=copy uv run --no-sync \
+    alembic -c alembic.ini upgrade head --sql > "$migration_check_dir/upgrade.sql"
+EVENTLINK_DATABASE_URL="$migration_url" UV_LINK_MODE=copy uv run --no-sync \
+    alembic -c alembic.ini downgrade 0001_matching_persistence:base --sql \
+    > "$migration_check_dir/downgrade.sql"
+
+grep -q 'CREATE TABLE match_candidates' "$migration_check_dir/upgrade.sql"
+grep -q 'CREATE TABLE opportunity_match_decisions' "$migration_check_dir/upgrade.sql"
+grep -q 'CREATE TABLE cannot_link_constraints' "$migration_check_dir/upgrade.sql"
+grep -q 'CREATE TABLE cannot_link_constraint_revisions' "$migration_check_dir/upgrade.sql"
+grep -q 'uq_cannot_link_constraints_active_pair' "$migration_check_dir/upgrade.sql"
+grep -q 'DROP TABLE match_candidates' "$migration_check_dir/downgrade.sql"
+
 printf '\n==> Pytest with coverage\n'
 # Disable ambient system plugins (e.g. ROS) and load only project-owned plugins.
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --no-sync pytest \
