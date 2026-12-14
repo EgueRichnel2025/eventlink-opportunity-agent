@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.7 validées le 2026-12-14 ; séparation des stacks, configuration Python, dépendances entre modules, organisation d'application/, familles de cas d'utilisation, workflows et ports applicatifs définies ; détail des autres modules, fichiers et contrôles automatiques à poursuivre** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.8 validées le 2026-12-14 ; séparation des stacks, configuration Python, dépendances entre modules, organisation d'application/, cas d'utilisation, workflows, ports et organisation du domaine définis ; détail des autres modules, fichiers et contrôles automatiques à poursuivre** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2484,6 +2484,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Organisation détaillée de use_cases/ | Six familles métier : discovery/, opportunity_lifecycle/, source_item_matching/, recommendations/, knowledge_assistance/ et eventlink_synchronization/ ; cas d'utilisation nommés par verbe et objet ; commandes/requêtes et résultats typés ; dépendances limitées au domaine, aux contrats, ports et workflows autorisés | **VALIDÉ — section 18.5** |
 | Organisation détaillée de workflows/ | Cinq familles de parcours : discovery/, opportunity_processing/, knowledge_assistance/, recommendation_evaluation/ et eventlink_synchronization/ ; séparation entre orchestration métier, supervision des tâches, exécution asynchrone, déclenchement planifié et transport externe ; workflows testables par substitution de ports | **VALIDÉ — section 18.6** |
 | Organisation détaillée de application/ports/ | Contrats séparés en repositories/, source_connectors/, ai/, integrations/, task_dispatching/ et transactions/ ; interfaces orientées capacités, indépendantes des fournisseurs et implémentations techniques ; dépendances testables par substitution | **VALIDÉ — section 18.7** |
+| Organisation détaillée de domain/ | Six espaces métier : shared/, source_governance/, source_items/, opportunities/, matching/ et recommendations/ ; entités, objets-valeurs, politiques et événements métier indépendants des frameworks, fournisseurs IA, transports et stockage | **VALIDÉ — section 18.8** |
 
 ## 15. Journal des décisions
 
@@ -2496,6 +2497,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de l'organisation détaillée de use_cases/ (décision 18.5). | Six familles sont retenues : discovery/, opportunity_lifecycle/, source_item_matching/, recommendations/, knowledge_assistance/ et eventlink_synchronization/. Les opérations sont nommées par verbe et objet ; elles utilisent des entrées typées, des résultats explicites et les seuls ports/workflows autorisés. Les profils et préférences restent sous la propriété d'EventLink. Le rapprochement des publications sources reste distinct du classement personnalisé ; les réponses documentaires reposent sur les preuves disponibles. |
 | 2026-12-14 | Validation de l'organisation détaillée de workflows/ (décision 18.6). | Cinq familles sont retenues : discovery/, opportunity_processing/, knowledge_assistance/, recommendation_evaluation/ et eventlink_synchronization/. Les workflows coordonnent les parcours métier sans embarquer les détails des adaptateurs, du broker ou du planificateur. La supervision des tâches, leur exécution asynchrone, les déclenchements planifiés et les livraisons EventLink restent des responsabilités distinctes. Les états nécessaires à la reprise sont persistés ; les tests couvrent les parcours partiels, reprises, annulations, redémarrages et effets idempotents. |
 | 2026-12-14 | Validation de l'organisation détaillée de application/ports/ (décision 18.7). | Les ports sont regroupés par capacités dans repositories/, source_connectors/, ai/, integrations/, task_dispatching/ et transactions/. Les contrats restent indépendants des technologies, modèles ORM, transports et SDK ; les adaptateurs concrets les implémentent dans leurs modules respectifs. Chaque port doit répondre à un besoin réel et être testable par substitution. |
+| 2026-12-14 | Validation de l'organisation détaillée de domain/ (décision 18.8). | Le domaine est organisé en shared/, source_governance/, source_items/, opportunities/, matching/ et recommendations/. Les entités et objets-valeurs portent les concepts et invariants ; les politiques expriment les règles métier transversales et les événements décrivent des faits métier accomplis. Le domaine reste indépendant de l'application, des frameworks, des fournisseurs IA, du stockage et des transports. Les frontières d'agrégats et les contrats détaillés restent à préciser avant l'implémentation. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5832,7 +5834,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.7 validées par l'utilisateur le 2026-12-14.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.8 validées par l'utilisateur le 2026-12-14.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -6442,6 +6444,128 @@ Les états de livraison, d'exécution, de workflow et de l'opportunité restent 
 - Cette décision détaille application/ports/ présenté en 18.4 et les principes de dépendance établis en 18.3 ; elle ne modifie pas les modules racine.
 - Les noms proposés pour les interfaces et fichiers sont approuvés comme organisation de référence ; les signatures et modèles de données ne sont pas encore figés.
 - Le point de composition et l'injection des implémentations, l'organisation interne des modules techniques, les modèles PostgreSQL et les contrats d'événements restent à détailler.
+- Aucun dossier ni fichier de code n'est créé. L'implémentation reste bloquée jusqu'à la validation suffisante des étapes 1 à 4.
+
+### 18.8 Organisation détaillée de domain/
+
+**Décision validée le 14 décembre 2026 :** le domaine est organisé par concepts et responsabilités métier. Il porte les identités, invariants, règles et événements métier sans dépendre des frameworks, du stockage, des transports, des connecteurs ou des fournisseurs IA.
+
+#### Arborescence approuvée
+
+<pre>
+domain/
+│
+├── shared/
+│   ├── identifiers.py
+│   ├── value_objects/
+│   │   ├── date_range.py
+│   │   ├── location.py
+│   │   └── language_code.py
+│   └── errors.py
+│
+├── source_governance/
+│   ├── entities/
+│   │   └── source_authorization.py
+│   ├── value_objects/
+│   │   └── source_access_status.py
+│   └── policies/
+│       └── source_usage_policy.py
+│
+├── source_items/
+│   ├── entities/
+│   │   └── source_item.py
+│   ├── value_objects/
+│   │   ├── source_identity.py
+│   │   └── source_provenance.py
+│   └── policies/
+│       └── source_item_lifecycle_policy.py
+│
+├── opportunities/
+│   ├── entities/
+│   │   └── canonical_opportunity.py
+│   ├── value_objects/
+│   │   ├── opportunity_status.py
+│   │   └── opportunity_version.py
+│   ├── policies/
+│   │   └── opportunity_lifecycle_policy.py
+│   └── events/
+│       └── opportunity_events.py
+│
+├── matching/
+│   ├── entities/
+│   │   └── source_item_assignment.py
+│   ├── value_objects/
+│   │   ├── match_candidate.py
+│   │   └── cannot_link_constraint.py
+│   └── policies/
+│       └── source_matching_policy.py
+│
+└── recommendations/
+    ├── entities/
+    │   └── recommendation.py
+    ├── value_objects/
+    │   ├── constraint_result.py
+    │   ├── recommendation_reason.py
+    │   └── recommendation_score.py
+    └── policies/
+        └── recommendation_ranking_policy.py
+</pre>
+
+Cette arborescence fixe les six espaces métier et les catégories de composants attendues. Les fichiers sont des candidats de référence : ils ne seront conservés que si les concepts et invariants identifiés le justifient. Aucun dossier ni fichier Python n'est créé par cette décision.
+
+#### Responsabilités des espaces métier
+
+| Espace | Responsabilité | Limites |
+|---|---|---|
+| shared/ | Identifiants, valeurs et erreurs réellement communs à plusieurs sous-domaines | Pas de règles métier propres à un domaine et pas de fourre-tout |
+| source_governance/ | Autorisation, statut et règles d'usage des sources | Ne réalise aucune collecte réseau et ne remplace pas les contrôles opérationnels |
+| source_items/ | Identité des publications collectées, provenance et cycle de vie des éléments sources | Un élément source n'est pas une opportunité canonique |
+| opportunities/ | Opportunités canoniques, statut métier, versions et événements de cycle de vie | Ne connaît pas l'état de livraison EventLink |
+| matching/ | Candidats de rapprochement, affectations et règles de séparation ou de fusion | Ne calcule pas la pertinence personnalisée d'une opportunité |
+| recommendations/ | Résultats de recommandation, scores, raisons et règles de classement | Ne possède ni les profils ni les préférences utilisateur conservés par EventLink |
+
+#### Distinctions métier obligatoires
+
+1. **Source Item et Canonical Opportunity sont deux concepts distincts.** Un contenu collecté reste un élément source avec sa provenance. Une opportunité canonique représente l'opportunité métier consolidée que plusieurs éléments sources peuvent décrire.
+2. **Matching et Recommendation sont deux décisions différentes.** Le matching détermine si des éléments sources se rapportent à la même opportunité. La recommandation évalue l'adéquation d'une opportunité aux critères autorisés transmis par EventLink.
+3. **État métier et état de livraison sont séparés.** Le statut d'une opportunité ne dépend pas du succès ou de l'échec de sa synchronisation. Les états de tâche, de workflow et de livraison restent également distincts.
+4. **La gouvernance des sources est une règle métier.** Les connecteurs appliquent les autorisations et limites opérationnelles, mais le domaine exprime les règles qui déterminent si l'usage d'une source est autorisé.
+5. **Les profils et préférences restent la propriété d'EventLink.** Le domaine de l'agent ne crée pas de modèle maître concurrent pour les comptes ou profils personnels.
+
+#### Types de composants du domaine
+
+- **Entités :** portent une identité stable, un état contrôlé et les invariants associés.
+- **Objets-valeurs :** représentent des concepts définis par leurs valeurs ; ils sont immuables lorsque leur nature métier le permet et valident leurs propres contraintes.
+- **Politiques :** regroupent des règles métier cohérentes qui ne relèvent pas naturellement d'une seule entité.
+- **Événements métier :** décrivent des faits métier accomplis, nommés au passé et indépendants de tout format de message ou broker.
+- **Erreurs métier :** expriment des violations d'invariants ou des situations métier impossibles, sans exposer des exceptions de framework ou de base de données.
+
+Les frontières exactes des agrégats, leurs invariants transactionnels, les règles de concurrence et les événements précis seront définis à partir des scénarios de l'étape 4. La présente décision ne présume pas qu'un dossier correspond à un agrégat, une table ou une transaction.
+
+#### Règles de dépendance et d'autorité
+
+1. Le domaine ne dépend ni de application/, ni de api/, connectors/, ai/, integrations/, persistence/, messaging/, scheduling/ ou observability/.
+2. Aucun import FastAPI, Pydantic de transport, SQLAlchemy, Psycopg, PostgreSQL, HTTPX, Dramatiq, RabbitMQ, LiteLLM ou SDK fournisseur n'est autorisé dans domain/.
+3. Les entités et politiques ne réalisent aucun accès réseau, lecture de fichier, accès base de données, émission de message ou appel IA.
+4. Un modèle ou score produit par un LLM est une proposition ; il ne constitue jamais à lui seul une décision métier faisant autorité. Les invariants et transitions sont vérifiés par du code déterministe.
+5. Les événements métier ne contiennent pas de classes de messages RabbitMQ, de payload HTTP ni de détails de sérialisation. Leur publication appartient aux couches applicatives et adaptateurs.
+6. shared/ reste minimal : un concept ne peut y être placé que s'il est réellement partagé et conserve exactement la même signification dans les domaines consommateurs.
+7. Les sous-domaines ne se modifient pas mutuellement par accès direct à leurs états internes ; leurs interactions passent par des contrats métier explicites qui seront définis avec les agrégats et scénarios.
+
+#### Critères d'acceptation
+
+- Les invariants des entités et objets-valeurs sont testables sans base de données, réseau, broker ni fournisseur IA.
+- Les politiques métier sont déterministes et couvrent les cas limites, transitions interdites et conflits pertinents.
+- Les tests démontrent la distinction entre élément source, opportunité canonique, rapprochement, recommandation et livraison.
+- Les événements métier décrivent des faits validés et ne dépendent d'aucun transport.
+- Les contrôles d'architecture vérifient l'absence de dépendances techniques et de cycles entre sous-domaines.
+- Les règles métier faisant autorité restent applicables même lorsque les résultats d'analyse IA sont absents, incomplets ou erronés.
+
+#### Conséquences et limites
+
+- Cette décision détaille le module domain/ de l'arborescence racine validée en 18.1 et applique les règles de dépendance de 18.3.
+- Les six espaces métier et leurs responsabilités sont approuvés ; les agrégats, frontières transactionnelles, événements détaillés et signatures seront définis ultérieurement.
+- Les modèles de persistance, schémas API et contrats d'intégration ne sont pas définis par cette décision.
 - Aucun dossier ni fichier de code n'est créé. L'implémentation reste bloquée jusqu'à la validation suffisante des étapes 1 à 4.
 
 ## Règle de maintenance du document
