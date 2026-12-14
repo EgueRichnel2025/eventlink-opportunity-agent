@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.14 définies ; adaptateurs EventLink, persistance PostgreSQL et messagerie documentés ; planification, API, configuration, tests et infrastructure à finaliser** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.15 définies ; scheduler, API et observabilité documentés ; configuration, tests, infrastructure et clôture architecturale à finaliser** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2498,6 +2498,8 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 
 | Organisation détaillée de messaging/ | Dramatiq actors/workers et TaskDispatcher derrière RabbitMQ ; files logiques isolées par charge ; outbox durable, messages minimaux, redélivrance au moins une fois, idempotence, propagation W3C et arrêt gracieux | **DÉFINI — section 18.14** |
 
+| Organisation détaillée de scheduling/ | APScheduler limité au déclenchement temporel ; un Scheduler actif protégé par lease, planifications/occurrences persistées dans PostgreSQL, rattrapage par politique et dispatch idempotent vers l'Orchestrator | **DÉFINI — section 18.15** |
+
 ## 15. Journal des décisions
 
 | Date | Décision / évolution | Conséquence |
@@ -2516,6 +2518,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Définition de l'organisation de integrations/ (décision 18.12). | Les communications sortantes EventLink sont isolées derrière des gateways HTTPX, un publisher de webhooks signés, un client de réconciliation et un adaptateur de transfert média. Les contrats, signatures, idempotence, accusés techniques et confirmations métier restent distincts ; comptes et préférences demeurent propriété d'EventLink. |
 | 2026-12-14 | Définition de l'organisation de persistence/ (décision 18.13). | persistence/ devient l'unique frontière des modèles ORM, sessions, requêtes SQL, transactions et migrations. Les repositories implémentent les ports ; outbox/inbox, quotas, budgets, circuits, leases et audit sont durables dans PostgreSQL. Les accès sync/async sont séparés et les migrations sont exécutées hors démarrage des processus applicatifs. |
 | 2026-12-14 | Définition de l'organisation de messaging/ (décision 18.14). | messaging/ implémente TaskDispatcher et exécute des acteurs Dramatiq via RabbitMQ. Les tâches restent persistées dans PostgreSQL, les messages sont minimaux, les publications reposent sur l'outbox, les redélivrances sont supposées possibles et l'idempotence, les confirmations, la propagation W3C et l'arrêt gracieux sont obligatoires. |
+| 2026-12-14 | Définition de l'organisation de scheduling/ (décision 18.15). | scheduling/ utilise APScheduler uniquement comme mécanisme de déclenchement ; le Scheduler est unique au départ et protégé par lease. PostgreSQL conserve occurrences et états ; chaque déclenchement est idempotent et remis à l'Orchestrator. Le rattrapage, les fuseaux et les politiques de chevauchement sont explicites. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5852,7 +5855,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.14 définies le 2026-12-14 ; détail des modules et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.15 définies le 2026-12-14 ; détails des adaptateurs, processus et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -6899,6 +6902,43 @@ Tester acteurs, confirmations, panne entre outbox et broker, redélivrance, mess
 
 #### Conséquences et limites
 Les décisions Dramatiq/RabbitMQ, outbox/inbox, idempotence et shutdown restent applicables. Les files isolent l'exploitation mais ne sont ni des microservices ni des domaines métier séparés. Le nombre de workers, concurrence, timeouts et seuils sont dimensionnés par mesure.
+
+### 18.15 Organisation détaillée de scheduling/
+
+**Décision de conception :** scheduling/ est l'adaptateur de déclenchement temporel. APScheduler active des échéances et demande à l'Agent Orchestrator de créer ou retrouver les tâches correspondantes. Le Scheduler ne contient ni logique de découverte, ni étapes de workflow, ni règles d'exécution asynchrone.
+
+#### Arborescence approuvée
+<pre>
+scheduling/
+├── scheduler_runtime.py
+├── scheduler_registry.py
+├── schedule_definitions/
+│   ├── community_discovery_schedule.py
+│   ├── source_refresh_schedule.py
+│   └── maintenance_schedule.py
+├── triggers/
+│   └── schedule_dispatcher.py
+├── misfire_policy.py
+├── leader_election.py
+└── health.py
+</pre>
+
+#### Responsabilités et fonctionnement
+- scheduler_runtime.py construit et démarre APScheduler avec fuseaux conscients, paramètres bornés et cycle de vie explicite.
+- scheduler_registry.py enregistre les tâches périodiques activées ; schedule_definitions/ décrit les échéances, pas le contenu des traitements.
+- schedule_dispatcher.py transforme une échéance en demande applicative idempotente adressée à l'Orchestrator. Il n'envoie pas directement des messages RabbitMQ.
+- PostgreSQL conserve planifications métier, identifiants d'occurrence, prochaines échéances, résultats et états de déclenchement.
+- Un seul processus Scheduler actif est autorisé initialement. Une protection par lease/verrou durable évite les doubles leaders ; la perte de lease arrête les déclenchements.
+- Les dates/heures utilisent UTC pour les instants et les zones IANA pour les horaires locaux. Les heures ambiguës ou inexistantes lors des changements d'heure suivent une politique explicite, jamais une correction silencieuse.
+- Chaque famille définit sa politique de rattrapage : ignorer les occurrences obsolètes, regrouper un intervalle manqué, ou créer une occurrence de rattrapage bornée. Le backlog ne doit pas être exécuté en masse au redémarrage.
+- Le Scheduler respecte budgets, quotas, santé et disponibilité indiqués par l'application ; il peut différer un déclenchement au lieu de surcharger les workers.
+- Les tâches longues sont exécutées hors du Scheduler par Dramatiq ; la supervision et les reprises appartiennent à l'Orchestrator.
+
+#### Critères d'acceptation
+Tester démarrage/arrêt, lease et perte de leader, doublons de déclenchement, redémarrage, misfires, changement de fuseau/heure d'été, occurrence manquée, saturation, idempotence et absence de lancement direct d'un workflow depuis un callback APScheduler.
+
+#### Conséquences et limites
+APScheduler et le processus Scheduler unique restent le choix initial. Les décisions 17.7 et 17.52 s'appliquent. Job store, versions, fréquences, précision, périodes de rattrapage et horaires métier sont configurés à partir des scénarios de l'étape 4 ; aucune logique métier n'est confiée au planificateur.
 
 ## Règle de maintenance du document
 
