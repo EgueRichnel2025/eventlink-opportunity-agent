@@ -273,3 +273,40 @@ Le cas d'usage suppose que l'URL, l'identité, le contenu, les métadonnées et 
 ### Limites et prochaine étape
 
 Le registre des sources, de leurs statuts opérationnels et des autorisations n'est pas encore persisté. Les cas d'usage reçoivent un snapshot `SourceAuthorization` fourni par un appelant interne de confiance ; aucune API publique ne peut construire ce snapshot à ce stade, mais le repository de référence et l'historique de révocation restent à créer. La prochaine tranche doit introduire le port `SourceAuthorizationRepository`, les mappings/migrations de registre et la lecture du dernier état approuvé avant tout précontrôle. Ensuite seulement, le contrat commun des connecteurs pourra être branché sur le même gate avant chaque appel externe.
+
+
+## 14 décembre 2026 — registre PostgreSQL des autorisations de source
+
+### Modèle et port applicatif
+
+- `SourceAuthorizationRevision` enveloppe un snapshot de `SourceAuthorization` avec sa version, l'instant d'enregistrement, l'acteur et la justification. Les révisions sont immuables ; la version doit être positive, l'horodatage doit être timezone-aware et les deux champs d'audit ne peuvent pas être vides.
+- Le port `SourceAuthorizationRepository` expose lecture courante, lecture historique, enregistrement initial et ajout d'une révision sur version attendue. `CatalogUnitOfWork` expose ce repository sur la même `AsyncSession` que les publications, observations et opportunités.
+- `RecordSourceAuthorizationRevision` écrit la première décision ou ajoute une révision après contrôle optimiste de la version précédente. Il s'agit d'une entrée applicative interne : l'authentification et le droit de l'acteur à prendre une décision restent la responsabilité d'un service administratif appelant, pas encore implémenté.
+- `EvaluateSourceUsage` lit l'autorisation courante depuis le repository persistant ; la commande ne peut plus injecter un snapshot d'autorisation arbitraire. Le temps d'évaluation UTC est obtenu dans le cas d'usage.
+- `PersistNormalizedSourceItem` charge et verrouille (`SELECT ... FOR UPDATE`) l'autorisation courante dans le même `CatalogUnitOfWork` que l'écriture de la publication. La décision `STORE_CONTENT` et les écritures SourceItem/observation sont ainsi sérialisées par rapport à une suspension ou une révocation concurrente.
+
+### Modèle relationnel et migration
+
+- `source_authorizations` conserve l'identité stable de la source, le pointeur de version et le statut courants, ainsi que l'instant de création.
+- `source_authorization_versions` conserve l'historique immuable du statut de gouvernance, nom source, périmètre exact JSONB (méthode/opération/type MIME/finalité), référence/version de politique, revue effectuée/échéance, instant d'enregistrement, acteur et justification.
+- Les contraintes SQL protègent les statuts, les versions positives, la forme JSONB, les preuves obligatoires pour une approbation et les champs d'audit non vides. Une clé étrangère composite différée relie le pointeur courant à la version et au statut correspondants. `JSONB(none_as_null=True)` préserve la distinction SQL NULL/JSON null pour les sources non encore approuvées.
+- La migration `0004_source_auth_registry` (25 caractères, pour respecter le `VARCHAR(32)` d'Alembic) est enfant de `0003_source_item_observations`. Elle crée les deux tables, index, contraintes et clés étrangères, et possède un downgrade réversible. Une seule tête Alembic est conservée.
+
+### Défauts révélés par PostgreSQL réel et corrections
+
+- Une première tentative d'application a révélé la limite `VARCHAR(32)` sur `alembic_version.version_num` ; la migration s'est annulée transactionnellement et la base est restée à `0003`. Le revision ID a été raccourci avant une nouvelle tentative.
+- Le premier test réel du registre a révélé que `None` était converti par SQLAlchemy en JSON `null`, alors que la contrainte autorisait uniquement un vrai SQL NULL pour un périmètre absent. Le mapping a été corrigé avec `JSONB(none_as_null=True)`.
+- La migration `0004_source_auth_registry` est désormais réellement appliquée à PostgreSQL 18.7 dans `eventlink_test`. La base contient douze tables applicatives et `alembic_version` confirme la tête `0004_source_auth_registry`.
+
+### Tests et validation
+
+- Tests unitaires du domaine : révision immuable, acteur/justification normalisés, version invalide, horodatage naïf et champs d'audit vides.
+- Tests repository : sérialisation/désérialisation JSONB, données persistées mal formées, mapping historique, corruption de pointeur, DDL PostgreSQL, insertion initiale, duplicate, révision optimiste, stale version, aggregate absent, verrouillage et lecture historique.
+- Tests applicatifs : enregistrement initial, ajout de révision, refus d'une révision périmée, évaluation depuis le registre courant, refus d'autorisation absente ou d'une source différente, indisponibilité réseau, permission de stockage indépendante de la disponibilité et expiration de revue.
+- Le test PostgreSQL d'historique exécute les transitions `REVIEW_REQUIRED → APPROVED → SUSPENDED`, vérifie les trois snapshots historiques, observe un accès autorisé après approbation puis un refus après suspension et rejette une révision construite sur une version obsolète. Le test d'ingestion PostgreSQL enregistre l'autorisation dans le registre avant d'exécuter `PersistNormalizedSourceItem`, sans snapshot dans la commande.
+- Suite qualité complète : 277 tests réussis, cinq tests PostgreSQL réels (aucun ignoré), couverture 94,38 %. Ruff lint/format : réussis ; Pyright strict : 0 erreur, 0 avertissement.
+- Migrations Alembic offline upgrade/downgrade, migration réelle PostgreSQL et build wheel/source distribution : réussis.
+
+### Limites restantes
+
+Le registre d'autorisation est maintenant persistant, mais la couche administrative authentifiée qui autorise un acteur à créer une source, approuver, suspendre ou révoquer reste à développer. Le statut opérationnel `ENABLED/UNAVAILABLE` n'est pas encore un registre persistant : il reste fourni à l'évaluation par l'appelant interne. Il n'y a pas encore de connecteur, d'API publique, de worker ni d'intégration externe EventLink ; le pipeline d'extraction/validation et la consolidation canonique restent à construire.
