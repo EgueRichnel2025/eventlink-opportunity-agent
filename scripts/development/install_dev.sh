@@ -10,6 +10,20 @@ if ! command -v uv >/dev/null 2>&1; then
     exit 1
 fi
 
+uv_version="$(uv --version | awk '{print $2}')"
+if [[ ! "$uv_version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+    printf 'Error: unable to parse uv version: %s\n' "$uv_version" >&2
+    exit 1
+fi
+uv_major="${BASH_REMATCH[1]}"
+uv_minor="${BASH_REMATCH[2]}"
+uv_patch="${BASH_REMATCH[3]}"
+if (( 10#$uv_major == 0 && (10#$uv_minor < 13 || (10#$uv_minor == 13 && 10#$uv_patch < 15)) )); then
+    printf 'Error: uv >= 0.13.15 is required; found %s.\n' "$uv_version" >&2
+    exit 1
+fi
+
+printf '==> Using uv %s\n' "$uv_version"
 printf '==> Installing the project Python runtime (3.14.11)\n'
 uv python install 3.14.11
 
