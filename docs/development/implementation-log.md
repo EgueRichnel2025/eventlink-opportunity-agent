@@ -202,3 +202,28 @@ La migration n'a pas été appliquée à un PostgreSQL réel et les trois tests 
 ### Périmètre et limites
 
 Cette validation couvre les migrations, les contraintes relationnelles, les transactions, les lectures historiques et le verrouillage concurrent testé. Elle ne valide pas encore l'API, les connecteurs, les workers, les workflows complets d'ingestion/découverte/extraction, les intégrations IA/RAG, Docker Compose ou la synchronisation vers EventLink.
+
+
+## 14 décembre 2026 — observations immuables des acquisitions de publications
+
+### Modèle et comportement
+
+- `SourceItemObservation` représente une acquisition particulière et conserve son identifiant, le `SourceItem` concerné, sa version de contenu exacte et la provenance de récupération (connecteur, URL d'origine, requête/job et instant de collecte).
+- Une récupération identique du même contenu ajoute une observation liée à la version existante ; elle ne crée pas artificiellement une nouvelle version de contenu. Un changement réel du contenu produit une version `SourceItem` supplémentaire, puis une observation référence cette nouvelle version.
+- Le port `SourceItemObservationRepository` est exposé dans `CatalogUnitOfWork`. Son adaptateur SQLAlchemy partage la même `AsyncSession` que les repositories de publications et d'opportunités, ce qui permet d'enregistrer acquisition, version de contenu et mutation du catalogue dans une transaction commune.
+- La table `source_item_observations` impose une clé étrangère composite vers `(source_item_id, source_item_version)`, une version positive et un index de consultation par publication/horodatage.
+
+### Migration et tests
+
+- La migration `0003_source_item_observations`, enfant de `0002_catalogue_entities`, ajoute la table d'observations et son index ; le downgrade supprime d'abord l'index puis la table. La chaîne Alembic compte maintenant trois migrations et dix tables au total (six catalogue, quatre matching).
+- Tests unitaires ajoutés pour la création, les versions invalides, le mapping repository et l'exposition du repository au sein du `CatalogUnitOfWork`.
+- Le test PostgreSQL catalogue vérifie trois acquisitions de la même publication : deux observations liées à la version 1 lorsque le contenu reste inchangé, puis une observation liée à la version 2 après modification du contenu.
+- Suite qualité complète : 220 tests réussis, dont les trois tests PostgreSQL réels (aucun ignoré), couverture 94,04 %.
+- Ruff lint/format : réussis ; Pyright strict : 0 erreur, 0 avertissement.
+- Génération Alembic offline `upgrade head` et `downgrade head:base` : réussie.
+- Build wheel et source distribution : réussis avec `uv build --no-sources`.
+- Contrôle de la base réelle : PostgreSQL 18.7, migration courante `0003_source_item_observations`, dix tables applicatives présentes.
+
+### Limites
+
+Cette tranche persiste les faits d'acquisition mais ne déclenche pas encore les connecteurs ni les workflows d'ingestion. Les politiques de fréquence, la déduplication en amont et la planification des collectes restent à implémenter dans les cas d'usage et workers.

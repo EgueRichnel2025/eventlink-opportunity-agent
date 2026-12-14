@@ -130,7 +130,7 @@ Le premier script installe le runtime Python 3.14.11 géré par uv et synchronis
 - Runtime Python 3.14.11 géré par uv, dépendances déclarées/verrouillées et commandes reproductibles.
 - Identifiants UUIDv7, erreurs métier et objets-valeurs partagés (`DateRange`, `LanguageCode`, `Location`).
 - Gouvernance des sources : séparation disponibilité/autorisation et périmètres explicites par méthode, opération, type de contenu et finalité.
-- `SourceItem` : identité propre à une source, provenance de collecte et versionnement par empreinte de contenu.
+- `SourceItem` : identité propre à une source, provenance de collecte et versionnement par empreinte de contenu. `SourceItemObservation` conserve chaque acquisition et référence la version exacte, même lorsque le contenu n'a pas changé.
 - `CanonicalOpportunity` : statuts métier, matrice de transitions, association aux publications sources et protection de l'activation par confirmation EventLink.
 - Assertions extraites : valeurs explicites ou inférées, évaluations de champ explicites/inférées/manquantes/contradictoires, preuves localisables et liées à une version précise du `SourceItem` ; les versions de l'analyse et du schéma sont conservées.
 - Matching : décisions `SAME_OPPORTUNITY`, `DISTINCT_OPPORTUNITY`, `UNCERTAIN_MATCH` et `CANNOT_LINK`, avec critères et références d'assertions audités. Un score de similarité seul ne peut pas autoriser une fusion.
@@ -139,9 +139,9 @@ Le premier script installe le runtime Python 3.14.11 géré par uv et synchronis
 - Couche application initiale : contrats de commandes/résultats, ports de repositories et d'unité de travail, cas d'usage asynchrones pour enregistrer une décision et pour libérer une contrainte après revue humaine. La décision et la révision de contrainte sont écrites dans une même frontière transactionnelle.
 - Persistance PostgreSQL du matching : modèles SQLAlchemy pour les candidats, les décisions append-only, les agrégats de contraintes et leurs révisions immuables ; repositories asynchrones ; MatchingUnitOfWork avec commit/rollback ; moteur Psycopg 3 et session factory ; migration Alembic initiale.
 - Persistance du catalogue : SourceItems avec identité contextualisée par source et versions de contenu immuables ; opportunités canoniques avec versions de détail/statut et rattachements datés à la version exacte de chaque SourceItem ; repositories asynchrones et CatalogUnitOfWork. Les écritures de versions utilisent des verrous de ligne et des versions attendues.
-- Schéma PostgreSQL : neuf tables, deux migrations Alembic en chaîne, pointeurs de version différés, contraintes d'unicité source-scopées et clés étrangères reliant candidats/décisions/contraintes au catalogue canonique.
+- Schéma PostgreSQL : dix tables, trois migrations Alembic en chaîne, pointeurs de version différés, contraintes d'unicité source-scopées et clés étrangères reliant candidats/décisions/contraintes au catalogue canonique.
 - Garde-fous architecturaux : tests AST interdisant à l'application de dépendre des frameworks et adaptateurs externes.
-- Contrôles exécutés le 14 décembre 2026 : 214 tests réussis, dont les 3 tests d’intégration exécutés sur PostgreSQL 18.7 réel, couverture 93,90 %, Ruff et Pyright strict sans erreur. Les migrations 0001 et 0002 ont été appliquées à la base isolée `eventlink_test` ; la génération SQL offline en montée et en descente passe également.
+- Contrôles exécutés le 14 décembre 2026 : 220 tests réussis, dont les 3 tests d’intégration exécutés sur PostgreSQL 18.7 réel, couverture 94,04 %, Ruff et Pyright strict sans erreur. Les migrations 0001, 0002 et 0003 ont été appliquées à la base isolée `eventlink_test` ; la génération SQL offline en montée et en descente passe également.
 
 ### Prochaines tâches
 
@@ -180,7 +180,7 @@ Les messages de commit suivent une convention lisible, par exemple `docs:`, `fea
 
 ## État actuel du dépôt
 
-Le dépôt est passé du stade de conception à une première implémentation exécutable : fondations du domaine, premiers workflows applicatifs et persistance PostgreSQL du matching et du catalogue canonique. Les migrations 0001/0002 sont appliquées sur `eventlink_test` et les trois tests d'intégration passent sur PostgreSQL 18.7 réel, y compris le test de concurrence. L'API, les autres workflows applicatifs, les workers, les connecteurs, Docker/Compose et la CI ne sont pas encore opérationnels ; aucune intégration réelle à EventLink n'est déclarée validée.
+Le dépôt est passé du stade de conception à une première implémentation exécutable : fondations du domaine, premiers workflows applicatifs et persistance PostgreSQL du matching et du catalogue canonique. Les migrations 0001/0002/0003 sont appliquées sur `eventlink_test` et les trois tests d'intégration passent sur PostgreSQL 18.7 réel, y compris le test de concurrence. L'API, les autres workflows applicatifs, les workers, les connecteurs, Docker/Compose et la CI ne sont pas encore opérationnels ; aucune intégration réelle à EventLink n'est déclarée validée.
 
 ---
 
