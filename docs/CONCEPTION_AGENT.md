@@ -2331,7 +2331,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; versions exactes, compatibilité, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5, après les scénarios de l’étape 4** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
-| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.6 validées le 2026-12-14 ; découverte communautaire, traitement canonique, recherche ponctuelle, veille persistante, synchronisation EventLink et assistance conversationnelle documentés ; actualisation et résilience à formaliser** |
+| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.7 validées le 2026-12-14 ; découverte communautaire, traitement canonique, recherche ponctuelle, veille persistante, synchronisation EventLink, assistance et actualisation ciblée documentés ; résolution autonome des ambiguïtés, gestion transversale des erreurs et reprise après incident à formaliser** |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
 ### Politique de commits Git
@@ -2505,6 +2505,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Veille personnalisée persistante | Veille et profil maîtres détenus par EventLink ; déclencheurs événementiels sur nouvelles opportunités et changements significatifs, complétés par évaluations planifiées ; coalescence/idempotence des déclencheurs ; réévaluation ciblée sur version de critères valide ; recommandations versionnées et différentielles ; suspension, révocation, purge et contrôle d'autorisation avant chaque livraison | **VALIDÉ — section 19.4** |
 | Synchronisation des opportunités et recommandations avec EventLink | Deux flux métier distincts ; événements immuables et versionnés ; outbox transactionnelle ; livraison idempotente ; accusé technique séparé de la confirmation métier ; contrôle d'ordre des versions ; réconciliation avant renvoi incertain ; correction canonique traçable ; authentification et signature des échanges | **VALIDÉ — section 19.5** |
 | Assistance conversationnelle et synthèse documentaire | Intentions QUESTION/SUMMARY/COMPARISON/ELIGIBILITY_CHECK/DOCUMENT_GUIDANCE ; catalogue et preuves consultés en priorité ; récupération hybride et contexte traçable ; recherche externe ciblée et autorisée seulement si les preuves sont insuffisantes ; réponses validées avec CONFIRMÉ/INCERTAIN/CONTRADICTOIRE ; abstention, citations, comparaison homogène, sécurité des contenus et absence d'effet métier implicite | **VALIDÉ — section 19.6** |
+| Actualisation et revalidation périodique des opportunités | Surveillance ciblée des opportunités et de leurs sources ; priorités de fraîcheur adaptatives selon criticité, échéance et volatilité ; vérification autorisée des versions ; séparation changement cosmétique/métier ; absence d'accès ou fetch partiel sans expiration automatique ; pipeline partagé 19.1/19.2 ; réévaluation des recommandations et synchronisation 19.5 | **VALIDÉ — section 19.7** |
 
 ## 15. Journal des décisions
 | Date | Décision / évolution | Conséquence |
@@ -2650,6 +2651,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de la veille personnalisée persistante (décision 19.4). | EventLink reste propriétaire des veilles, profils, critères et autorisations. Les évaluations sont déclenchées par les créations et modifications importantes du catalogue ainsi que par des échéances planifiées et des changements de critères. Les déclencheurs simultanés sont coalescés par identité logique et versions pour éviter les calculs redondants. Le système sélectionne uniquement les veilles potentiellement concernées, réévalue leurs opportunités avec la dernière version autorisée, compare les résultats antérieurs et ne produit un événement que pour une création, modification ou invalidation réelle de recommandation. Les livraisons sont versionnées, idempotentes et revalidées avant envoi ; suspension, expiration, révocation, suppression et désynchronisation arrêtent les traitements concernés. EventLink reste seul responsable de l'affichage et des notifications. |
 | 2026-12-14 | Validation de la synchronisation des opportunités et recommandations avec EventLink (décision 19.5). | La synchronisation est séparée en deux flux : mutations du catalogue d'opportunités et changements de recommandations personnalisées. Chaque mutation locale transmissible et son événement outbox sont enregistrés atomiquement dans PostgreSQL ; l'événement est immuable, versionné, stablement identifié et livré de façon idempotente. L'accusé technique d'EventLink ne vaut pas confirmation métier : seuls le retour métier positif ou la réconciliation distante permettent de déclarer l'opération confirmée. Les réponses perdues sont vérifiées avant renvoi, les versions anciennes ne régressent pas l'état distant, et les divergences non résolues sont mises en quarantaine. Les corrections canoniques conservent leur filiation et EventLink reste responsable de l'affichage et des notifications. Les transports sont authentifiés, signés et protégés contre le rejeu ; les endpoints et contrats détaillés restent à convenir avec EventLink. |
 | 2026-12-14 | Validation de l'assistance conversationnelle et de la synthèse documentaire (décision 19.6). | L'assistance est un workflow indépendant qui consulte d'abord le catalogue, les documents et les preuves déjà accessibles. Il distingue QUESTION, SUMMARY, COMPARISON, ELIGIBILITY_CHECK et DOCUMENT_GUIDANCE ; combine les filtres structurés et Knowledge Retrieval/RAG ; vérifie la suffisance et la cohérence des preuves avant génération ; et n'engage une découverte externe que si une lacune pertinente le justifie et que les sources sont autorisées. Les réponses séparent les affirmations confirmées, incertaines et contradictoires, conservent citations et versions, et s'abstiennent lorsque les preuves sont insuffisantes. Le LLM formule et synthétise sans devenir autorité métier ; les contenus sont traités comme données non fiables. L'assistance ne modifie pas le catalogue, ne crée pas de veille implicitement et ne notifie pas l'utilisateur ; EventLink garde la propriété de la conversation et de sa présentation. |
+| 2026-12-14 | Validation de l'actualisation et de la revalidation périodique des opportunités (décision 19.7). | L'actualisation est un parcours ciblé distinct de la découverte générale. Les opportunités à vérifier sont sélectionnées selon une politique de fraîcheur fondée sur la catégorie, la criticité des champs, l'approche des échéances, la volatilité et les limites des sources. Les sources originales et versions connues sont vérifiées après contrôle de gouvernance. Les réponses 304 ou contenus inchangés ne créent pas de version métier ; les changements cosmétiques restent documentaires ; les changements significatifs sont ingérés et traités par le pipeline 19.1/19.2. Une source inaccessible, un résultat partiel ou une publication absente ne provoque jamais à lui seul une expiration ou annulation. Les preuves, recommandations affectées et livraisons EventLink sont actualisées de façon idempotente et traçable. |
 | 2026-12-14 | Définition des contrôles d'architecture et de conformité du dépôt (décision 18.22). | Un contrôle interne AST/graphe d'imports, exécuté localement et dans pytest/CI, vérifie frontières, cycles, imports interdits, modèles ORM et secrets. Les contrôles rapides de qualité, tests, sécurité, build et Compose deviennent bloquants avant fusion ; les campagnes lentes restent séparées. |
 | 2026-12-14 | Validation de `icalendar` pour le parsing initial des calendriers — décision 17.85. | `icalendar` 7.3.3 est retenu pour parser les fichiers iCalendar `.ics`, avec référence de version publiée le 8 décembre 2026, compatibilité Python 3.14 déclarée et licence BSD-2-Clause à revérifier lors du verrouillage. HTTPX réalise le téléchargement ; le parseur n'accède pas lui-même au réseau. Périmètre initial centré sur `VEVENT` ; `VTODO`, `VJOURNAL` et `VALARM` ne deviennent pas des opportunités. Conserver UID, dates, fuseaux/VTIMEZONE, propriétés utiles et provenance. Distinguer DATE, DATE-TIME UTC, DATE-TIME avec TZID et date/heure flottante ; aucune attribution arbitraire de fuseau. Préserver RRULE, RDATE, EXDATE et RECURRENCE-ID ; ne pas développer sans borne les occurrences. Aucun moteur additionnel de récurrence n'est retenu : `recurring-ical-events` (LGPL-3.0-or-later) est seulement un candidat soumis à revue de licence et d'architecture. Contenus et URL non fiables, tailles/profondeur/temps limités, erreurs explicites, UID interprété dans le contexte de la source. Versions, conversions temporelles, récurrences, licences et tests Python 3.14 à l'étape 3. |
 | 2026-12-14 | Validation du parsing initial de JSON Feed — décision 17.84. | Utiliser le module standard `json` de Python pour décoder JSON Feed et les modèles Pydantic déjà retenus pour valider et normaliser le format, sans dépendance spécialisée. Cibler JSON Feed 1.1 et accepter 1.0 en compatibilité ; reconnaître `application/feed+json` et `application/json` seulement lorsque le document valide effectivement le schéma JSON Feed. Exiger `version`, `title`, `items` et un identifiant `id` non vide pour chaque élément ingéré. Extraire les titres, URL, contenus texte/HTML, auteurs, tags, dates, pièces jointes et métadonnées lorsqu'ils existent ; préserver sans interprétation arbitraire les extensions inconnues. Limiter taille, profondeur, nombre d'éléments et ressources ; rejeter JSON invalide, clés dupliquées et constantes non standard ; contenus non fiables, provenance et réingestion idempotente. Une entrée absente d'un instantané ultérieur ne prouve pas sa suppression. Versions, limites, modèles et tests Python 3.14 à l'étape 3. |
@@ -8625,6 +8627,156 @@ Cette décision ne fixe pas le format exact des DTO, endpoints, taille maximale 
 La sélection des passages, les seuils de preuve et les politiques de fraîcheur doivent être évalués séparément pour les questions factuelles, résumés, comparaisons, contrôles d'éligibilité et documents de candidature. Une bonne performance de génération ne compense pas une récupération de preuves insuffisante.
 
 Aucun nouveau module, endpoint, table, fichier de code, connecteur ou stockage de conversation EventLink n'est créé par cette décision. L'implémentation reste bloquée jusqu'à la validation suffisante des scénarios de l'étape 4.
+
+### 19.7 Actualisation et revalidation périodique des opportunités
+
+**DÉCISION VALIDÉE LE 14 DÉCEMBRE 2026.** L'actualisation est une activité métier ciblée qui maintient la fraîcheur des opportunités déjà connues. Elle est distincte de la découverte communautaire (19.1), mais réutilise les connecteurs, l'ingestion, l'analyse, la validation, le matching et la synchronisation déjà conçus. Elle ne constitue pas un cinquième mode de recherche et ne relance pas systématiquement une découverte complète.
+
+#### Objectif et distinctions
+
+Trois activités sont séparées :
+
+| Activité | Finalité | Résultat |
+|---|---|---|
+| Découverte | Identifier des opportunités qui ne figurent pas encore dans le catalogue | Nouveaux Source Items puis opportunités candidates éventuelles |
+| Actualisation | Vérifier les informations et sources d'une opportunité connue | Nouvelle observation, confirmation d'absence de changement ou état de vérification partielle |
+| Revalidation | Évaluer l'effet des nouvelles observations sur les assertions, les preuves et l'état canonique | Maintien ou évolution justifiée des statuts, versions et recommandations |
+
+L'actualisation ne modifie pas directement une opportunité : elle produit des observations et des Source Items qui passent par le pipeline normal. L'Opportunity Engine reste seul responsable de l'application des décisions canoniques.
+
+#### Déclencheurs
+
+Les demandes d'actualisation peuvent provenir de :
+
+- l'échéance de prochaine vérification calculée pour une opportunité ou une source ;
+- la proximité d'une date limite, d'une ouverture ou d'une fermeture annoncée ;
+- un événement de changement ou une nouvelle publication d'une source déjà connue ;
+- une contradiction, une preuve critique devenue ancienne ou une information précédemment inaccessible ;
+- une nouvelle édition ou un changement de calendrier suspecté ;
+- une demande explicite de vérification ciblée provenant d'EventLink ou d'un autre workflow ;
+- une transition métier ou un changement canonique qui rend nécessaire la vérification d'un champ lié.
+
+Un signal déclenche une vérification ciblée ; il ne constitue pas en lui-même une preuve de changement. Les occurrences planifiées sont persistées et idempotentes. Les déclencheurs simultanés concernant la même opportunité, source et version compatible peuvent être coalescés, avec conservation de leurs références et de leur causalité.
+
+#### Politique de fraîcheur et priorisation
+
+La prochaine vérification est calculée selon une politique adaptative, et non une fréquence universelle identique à toutes les opportunités. Les facteurs comprennent :
+
+- catégorie et nature de l'opportunité ;
+- criticité des champs à surveiller (éligibilité, date limite, financement, ouverture, annulation, URL de candidature) ;
+- proximité temporelle d'une échéance connue ;
+- volatilité observée de la source et fréquence historique des changements ;
+- qualité, autorité et disponibilité de la source ;
+- date de dernière vérification réussie et niveau de complétude de cette vérification ;
+- coût, quotas, fréquence autorisée, charge et priorité globale.
+
+Les échéances proches et les champs critiques peuvent augmenter la priorité et raccourcir l'intervalle dans les limites autorisées. Une source instable ou momentanément inaccessible ne doit pas provoquer de boucle rapide : le système applique une temporisation progressive, respecte les limites de débit et peut différer la vérification.
+
+Les valeurs numériques d'intervalles, fenêtres, budgets, seuils de fraîcheur et règles de vieillissement de priorité seront établies par catégorie pendant la qualification à l'étape 5. Aucune fréquence fixe, dont six heures, n'est présumée approuvée.
+
+La fraîcheur est qualifiée au niveau des informations et des preuves. Une collecte récente d'une page qui ne contient pas le champ critique ne rend pas ce champ frais ou vérifié. La date de dernière tentative, la dernière collecte réussie et la dernière vérification suffisante restent distinctes.
+
+#### Sélection des opportunités et sources à vérifier
+
+1. Le cas d'usage start_opportunity_refresh identifie les opportunités dues ou signalées.
+2. Le sélectionneur détermine les champs et Source Items qui doivent être vérifiés, en priorité ceux à l'origine des assertions critiques.
+3. Le plan de vérification sélectionne d'abord les sources originales ou officielles liées à ces informations, puis des sources indépendantes utiles lorsque nécessaire.
+4. Source Governance valide le statut, le périmètre, les conditions, robots.txt, quotas et fréquence autorisée de chaque source avant toute requête.
+5. Une source interdite, révoquée ou hors limite est écartée ; aucune autre technique ou navigateur ne sert à contourner un refus.
+6. L'Orchestrator répartit le travail par source/opportunité, impose les budgets et coordonne les branches parallèles indépendantes.
+7. Les résultats et échecs par source sont conservés séparément ; l'échec d'une branche ne masque pas les résultats valides des autres.
+
+Une opportunité liée à plusieurs sources ne nécessite pas de recollecter toutes ses sources à chaque passage. Le plan peut vérifier uniquement les sources et champs qui ont une valeur probante pour le changement suspecté.
+
+#### Séquence d'actualisation
+
+1. **Création de l'occurrence.** Le Scheduler ou le cas d'usage crée ou retrouve une occurrence durable avec son motif, son périmètre, ses limites et sa clé d'idempotence.
+2. **Capture de l'état initial.** Le workflow enregistre l'identité et la version de l'opportunité, les assertions concernées, les Source Items, leurs versions et les dates de vérification.
+3. **Planification ciblée.** Le Search Planner sélectionne les sources et les actions de vérification nécessaires ; Source Governance autorise chaque action.
+4. **Recollecte conditionnelle.** Les connecteurs récupèrent la ressource d'origine. Les validateurs HTTP peuvent utiliser ETag/If-None-Match ou Last-Modified/If-Modified-Since lorsque la source les prend correctement en charge ; ces mécanismes sont des optimisations et non des garanties disponibles partout.
+5. **Comparaison technique.** Le système compare les codes de réponse, validators, empreintes du contenu normalisé et versions de publication. Un code 304 ou une empreinte stable permet de conclure à l'absence de changement pour le contenu effectivement vérifié.
+6. **Traitement des différences.** Une modification détectée produit une nouvelle observation et un nouveau Source Item/version selon 19.2. Les changements purement cosmétiques sont enregistrés au niveau documentaire sans incrémenter inutilement la version métier.
+7. **Analyse et validation.** Les nouveaux contenus passent par l'ingestion, l'extraction, l'évaluation des assertions, la hiérarchie des preuves et le matching des décisions 19.1 et 19.2.
+8. **Décision canonique.** L'Opportunity Engine applique une mise à jour seulement lorsque les nouvelles preuves satisfont les invariants et règles de transition. Les valeurs précédentes, preuves et relations restent consultables.
+9. **Réévaluation des dépendances.** Les recommandations et veilles affectées sont recalculées selon 19.3 et 19.4 ; une demande d'assistance qui dépend d'un champ modifié peut être considérée comme obsolète.
+10. **Synchronisation.** Les mutations transmissibles et révisions de recommandations utilisent les flux distincts, l'outbox et les confirmations métier de 19.5.
+11. **Clôture de l'occurrence.** Le workflow enregistre la complétude, les sources effectivement vérifiées, les champs couverts, les changements, les échecs et la prochaine échéance calculée.
+
+Aucune transaction PostgreSQL ne demeure ouverte pendant un accès réseau, un traitement documentaire ou un appel IA.
+
+#### Détection et qualification des changements
+
+| Observation | Traitement |
+|---|---|
+| Réponse 304 ou contenu normalisé identique | Marquer la vérification de la ressource concernée comme réussie sans créer de nouvelle version métier |
+| Mise en forme, balisage ou correction purement cosmétique | Conserver la nouvelle version documentaire si utile ; ne pas propager une mutation canonique sans effet métier |
+| Changement de titre ou description sans effet sur l'identité ou les conditions | Créer une nouvelle observation ; décider du changement canonique selon sa portée réelle |
+| Date limite, date d'ouverture ou période modifiée | Réextraire la valeur, comparer la preuve et revalider les conséquences |
+| Éligibilité, nationalité ou résidence modifiée | Revalidation critique ; recalcul des recommandations affectées |
+| Financement, montant, frais ou rémunération modifiés | Revalidation critique et traçage de chaque valeur/version |
+| Lien officiel ou procédure de candidature modifiés | Vérifier le nouveau lien, sa provenance et les étapes associées ; ne pas conserver un lien obsolète comme courant |
+| Nouvelle édition, cohorte ou session | Créer une opportunité distincte lorsque les invariants d'identité l'exigent ; ne pas fusionner par similarité seule |
+| Annulation explicitement annoncée par une source suffisamment fiable | Appliquer le workflow de validation et la transition d'annulation appropriée |
+| Source inaccessible, timeout, 403 ou 5xx | Enregistrer l'échec ou l'accès refusé ; ne pas modifier le statut métier sur cette seule base |
+| Collecte partielle ou document illisible | Conserver les champs réellement vérifiés ; marquer le reste comme non vérifié ou incertain |
+| Publication absente d'un flux ou d'un instantané ultérieur | Ne pas déduire automatiquement l'expiration, l'annulation ou la suppression |
+| Sources contradictoires | Conserver les preuves, déclencher si nécessaire la résolution autonome 19.8 et maintenir le blocage prudent |
+
+Une mise à jour du last_attempt_at n'équivaut pas à un last_successful_fetch_at ; ce dernier n'équivaut pas non plus à un last_sufficient_verification_at. Ces repères décrivent trois événements opérationnels distincts.
+
+#### États et séparation du cycle de vie
+
+L'actualisation ne crée pas un cycle métier concurrent. Elle utilise les états techniques de tâche de l'Orchestrator et les états métier/validation déjà définis. Le résultat de vérification conserve au minimum une qualification lisible :
+
+- UNCHANGED : les ressources et champs ciblés ont été vérifiés et aucune différence pertinente n'a été trouvée ;
+- CHANGED : une différence documentaire ou métier a été détectée et transmise au pipeline de traitement ;
+- PARTIAL : seules certaines sources ou informations ont été vérifiées ;
+- INACCESSIBLE : la source n'a pas pu être consultée ou son accès était refusé ;
+- FAILED : l'occurrence n'a pas pu terminer le travail requis après application des politiques d'erreur ;
+- CANCELLED : le travail a été annulé selon les règles de l'Orchestrator.
+
+Ces résultats ne changent pas directement les états de validation VERIFIED, PARTIALLY_VERIFIED, CONFLICTING, REVIEW_REQUIRED, ni les états du cycle de vie canonique. Une vérification partielle ne remet pas artificiellement à neuf les champs non contrôlés.
+
+#### Erreurs, reprises et limites
+
+- Les erreurs suivent la classification commune de 17.62 et la décision transversale 19.9.
+- Les retries restent bornés et limités aux erreurs temporaires autorisées ; 429 suit les limites et Retry-After.
+- Une source inaccessible n'est pas interrogée en boucle ; la prochaine vérification suit une temporisation et une autorisation valides.
+- Les quotas, budgets, robots.txt, conditions d'utilisation et limites par origine restent appliqués à chaque requête.
+- L'annulation arrête les nouvelles branches ; les résultats déjà valides sont conservés et les effets externes incertains sont réconciliés.
+- Une actualisation interrompue reprend à partir de l'état durable et ne republie pas les mêmes changements.
+- Une actualisation communautaire ne doit pas utiliser les critères privés d'un utilisateur pour modifier le catalogue commun.
+
+#### Critères d'acceptation
+
+Le scénario est accepté lorsque les tests démontrent que :
+
+1. une actualisation cible une opportunité, une source ou des champs précis et ne relance pas la découverte communautaire complète ;
+2. la sélection respecte la priorité de fraîcheur, les échéances, la criticité et les budgets ;
+3. les autorisations et règles de source sont vérifiées avant chaque collecte ;
+4. un signal de modification ne vaut pas preuve de changement ;
+5. un contenu inchangé ne crée pas de nouvelle version métier ;
+6. une modification cosmétique ne génère pas une mutation canonique injustifiée ;
+7. les changements critiques passent par les étapes d'extraction, preuve, validation et matching ;
+8. une nouvelle édition est préservée comme entité distincte quand les invariants l'exigent ;
+9. un timeout, refus d'accès, 403 ou 5xx n'entraîne pas automatiquement l'expiration ou l'annulation ;
+10. l'absence d'une publication dans un flux ne prouve pas sa suppression ;
+11. une collecte partielle ne marque comme vérifiés que les champs effectivement couverts ;
+12. les dates et fuseaux gardent leur précision, provenance et ambiguïtés ;
+13. l'actualisation est idempotente, coalesçable et reprenable après interruption ;
+14. les recommandations affectées sont recalculées sans créer de doublons ;
+15. les mutations et livraisons passent par le protocole 19.5 ;
+16. les résultats de tentative, collecte réussie, vérification suffisante et état métier restent distincts ;
+17. les données personnelles d'un profil ne contaminent pas l'actualisation communautaire ;
+18. la prochaine échéance est recalculée selon la politique adaptative et les limites de source.
+
+#### Limites et décisions reportées
+
+Cette décision ne fixe pas les intervalles numériques, fenêtres de vérification, poids de criticité, seuils de changement, quotas globaux, budgets chiffrés, limites de concurrence ou seuils de bascule entre sources. Ils seront définis et mesurés lors de l'étape 5, après constitution de jeux d'essai représentatifs par catégorie.
+
+Les sources ne prennent pas toutes en charge les validators HTTP et les mises à jour structurées. Les règles de fraîcheur ne doivent donc pas dépendre exclusivement d'ETag, Last-Modified ou d'un code de réponse. La politique de fraîcheur doit rester explicable, observable et adaptable sans changer les invariants métier.
+
+Aucun nouveau mode de recherche, connecteur, fichier, table, tâche planifiée réelle ou code applicatif n'est créé par cette décision.
 
 ## Règle de maintenance du document
 
