@@ -121,7 +121,7 @@ class OpportunityMatchDecisionModel(Base):
         nullable=False,
     )
     similarity_score: Mapped[Decimal | None] = mapped_column(
-        Numeric(12, 10),
+        Numeric(20, 18),
         nullable=True,
     )
 

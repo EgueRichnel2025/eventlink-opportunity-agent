@@ -136,6 +136,11 @@ def test_candidate_score_is_metadata_with_bounded_numeric_representation() -> No
         make_candidate(retrieval_score=Decimal("NaN"))
     with pytest.raises(InvalidValueObject, match="between zero and one"):
         make_candidate(retrieval_score=Decimal("1.01"))
+    with pytest.raises(InvalidValueObject, match="18 decimal places"):
+        make_candidate(retrieval_score=Decimal("0.1234567890123456789"))
+    assert make_candidate(retrieval_score=Decimal("0.12345678901234567800")).retrieval_score == (
+        Decimal("0.12345678901234567800")
+    )
     with pytest.raises(InvalidValueObject, match="scored text-retrieval"):
         make_candidate(
             retrieval_methods=frozenset({CandidateRetrievalMethod.CANONICAL_URL}),

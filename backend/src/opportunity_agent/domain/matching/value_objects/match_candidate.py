@@ -61,6 +61,13 @@ class MatchCandidate:
                 raise InvalidValueObject("Candidate retrieval score must be a finite Decimal.")
             if not Decimal(0) <= self.retrieval_score <= Decimal(1):
                 raise InvalidValueObject("Candidate retrieval score must be between zero and one.")
+            score_exponent = self.retrieval_score.normalize().as_tuple().exponent
+            if not isinstance(score_exponent, int):
+                raise InvalidValueObject("Candidate retrieval score must be a finite Decimal.")
+            if score_exponent < -18:
+                raise InvalidValueObject(
+                    "Candidate retrieval score supports at most 18 decimal places."
+                )
             if not methods & {
                 CandidateRetrievalMethod.FULL_TEXT_SEARCH,
                 CandidateRetrievalMethod.TRIGRAM_SIMILARITY,

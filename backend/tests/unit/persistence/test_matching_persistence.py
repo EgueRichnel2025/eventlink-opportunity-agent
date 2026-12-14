@@ -89,7 +89,7 @@ def make_decision(
         decided_by="persistence-test",
         authority=DecisionAuthority.HUMAN_REVIEW,
         at=at,
-        similarity_score=0.83,
+        similarity_score=0.9876543210123457,
         cannot_link_constraints=(),
     )
 
@@ -152,7 +152,7 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
 
     ddl = {table.name: str(CreateTable(table).compile(dialect=dialect)) for table in tables}
     assert "JSONB" in ddl["opportunity_match_decisions"]
-    assert "NUMERIC(12, 10)" in ddl["opportunity_match_decisions"]
+    assert "NUMERIC(20, 18)" in ddl["opportunity_match_decisions"]
     assert "NUMERIC(20, 18)" in ddl["match_candidates"]
     assert "FOREIGN KEY(source_decision_id)" in ddl["cannot_link_constraint_revisions"]
     assert (
@@ -233,7 +233,7 @@ def test_decision_mapping_round_trip_revalidates_domain_object() -> None:
 
     assert restored == decision
     assert model.basis[0]["criterion"] == decision.basis[0].criterion.value
-    assert model.similarity_score == Decimal("0.83")
+    assert model.similarity_score == Decimal("0.9876543210123457")
 
 
 def test_decision_repository_adds_append_only_row_and_flushes() -> None:

@@ -74,7 +74,7 @@ def upgrade() -> None:
         sa.Column("decided_by", sa.Text(), nullable=False),
         sa.Column("authority", sa.String(length=32), nullable=False),
         sa.Column("decided_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("similarity_score", sa.Numeric(precision=12, scale=10), nullable=True),
+        sa.Column("similarity_score", sa.Numeric(precision=20, scale=18), nullable=True),
         sa.CheckConstraint(
             "opportunity_a_id <> opportunity_b_id",
             name="ck_match_decisions_distinct_pair",
