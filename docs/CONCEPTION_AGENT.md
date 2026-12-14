@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.15 définies ; scheduler, API et observabilité documentés ; configuration, tests, infrastructure et clôture architecturale à finaliser** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.16 définies ; scheduler, API et observabilité documentés ; configuration, tests, infrastructure et clôture architecturale à finaliser** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2500,6 +2500,8 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 
 | Organisation détaillée de scheduling/ | APScheduler limité au déclenchement temporel ; un Scheduler actif protégé par lease, planifications/occurrences persistées dans PostgreSQL, rattrapage par politique et dispatch idempotent vers l'Orchestrator | **DÉFINI — section 18.15** |
 
+| Organisation détaillée de api/ | FastAPI en adaptateur entrant versionné /api/v1 ; routes minces, schémas de transport dédiés, auth/permissions/idempotence, tâches asynchrones 202, webhooks HMAC et erreurs RFC 9457 | **DÉFINI — section 18.16** |
+
 ## 15. Journal des décisions
 
 | Date | Décision / évolution | Conséquence |
@@ -2519,6 +2521,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Définition de l'organisation de persistence/ (décision 18.13). | persistence/ devient l'unique frontière des modèles ORM, sessions, requêtes SQL, transactions et migrations. Les repositories implémentent les ports ; outbox/inbox, quotas, budgets, circuits, leases et audit sont durables dans PostgreSQL. Les accès sync/async sont séparés et les migrations sont exécutées hors démarrage des processus applicatifs. |
 | 2026-12-14 | Définition de l'organisation de messaging/ (décision 18.14). | messaging/ implémente TaskDispatcher et exécute des acteurs Dramatiq via RabbitMQ. Les tâches restent persistées dans PostgreSQL, les messages sont minimaux, les publications reposent sur l'outbox, les redélivrances sont supposées possibles et l'idempotence, les confirmations, la propagation W3C et l'arrêt gracieux sont obligatoires. |
 | 2026-12-14 | Définition de l'organisation de scheduling/ (décision 18.15). | scheduling/ utilise APScheduler uniquement comme mécanisme de déclenchement ; le Scheduler est unique au départ et protégé par lease. PostgreSQL conserve occurrences et états ; chaque déclenchement est idempotent et remis à l'Orchestrator. Le rattrapage, les fuseaux et les politiques de chevauchement sont explicites. |
+| 2026-12-14 | Définition de l'organisation de api/ (décision 18.16). | api/ devient l'adaptateur HTTP FastAPI : routes minces, dépendances d'authentification et permissions, contrats Pydantic de transport, traitement des webhooks signés, réponses asynchrones et erreurs Problem Details. Les schémas HTTP restent distincts du domaine, de la persistance et des contrats applicatifs. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5855,7 +5858,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.15 définies le 2026-12-14 ; détails des adaptateurs, processus et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.16 définies le 2026-12-14 ; détails des adaptateurs, processus et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -6939,6 +6942,59 @@ Tester démarrage/arrêt, lease et perte de leader, doublons de déclenchement, 
 
 #### Conséquences et limites
 APScheduler et le processus Scheduler unique restent le choix initial. Les décisions 17.7 et 17.52 s'appliquent. Job store, versions, fréquences, précision, périodes de rattrapage et horaires métier sont configurés à partir des scénarios de l'étape 4 ; aucune logique métier n'est confiée au planificateur.
+
+### 18.16 Organisation détaillée de api/
+
+**Décision de conception :** api/ est l'adaptateur HTTP entrant FastAPI. Ses routes authentifient, autorisent, valident les contrats et appellent les cas d'utilisation ; elles n'implémentent pas les règles métier ni les workflows longs.
+
+#### Arborescence approuvée
+<pre>
+api/
+├── main.py
+├── app_factory.py
+├── lifespan.py
+├── dependencies/
+│   ├── authentication.py
+│   ├── authorization.py
+│   ├── request_context.py
+│   └── rate_limit.py
+├── v1/
+│   ├── router.py
+│   ├── discovery_routes.py
+│   ├── opportunity_routes.py
+│   ├── recommendation_routes.py
+│   ├── knowledge_routes.py
+│   ├── task_routes.py
+│   ├── webhook_routes.py
+│   └── health_routes.py
+├── schemas/
+│   ├── requests/
+│   ├── responses/
+│   └── events/
+├── exception_handlers.py
+└── middleware/
+    ├── request_id.py
+    ├── security_headers.py
+    └── body_limits.py
+</pre>
+
+#### Responsabilités et règles
+- app_factory.py construit l'application et injecte le graphe de dépendances ; aucun client ou pool n'est créé lors d'un import de module.
+- lifespan.py démarre et ferme les ressources du processus API : moteur SQLAlchemy async, clients HTTPX, instrumentation et readiness.
+- Les routes /v1 restent minces : authentification service-à-service, autorisation, validation Pydantic, idempotence à l'entrée, appel applicatif, traduction du résultat en réponse HTTP.
+- Les traitements longs retournent normalement 202 Accepted avec un identifiant de tâche et un état consultable ; les requêtes HTTP ne maintiennent pas une connexion ouverte pendant une collecte ou un appel IA.
+- task_routes.py expose l'état d'exécution et le résultat autorisé d'une tâche sans révéler les détails internes ou données d'autres services.
+- webhook_routes.py vérifie signatures HMAC, horodatage, anti-rejeu, schéma et idempotence avant de transmettre l'événement à l'application.
+- schemas/ contient uniquement les modèles de transport HTTP/événement ; ils sont distincts des entités domaine, modèles ORM et contrats internes.
+- exception_handlers.py mappe les erreurs applicatives vers Problem Details RFC 9457 (application/problem+json) avec codes stables et request_id ; aucun stack trace, secret ou diagnostic interne n'est renvoyé.
+- Les protections comprennent taille et complexité bornées des corps, authentification, permissions, limitation de débit coordonnée, restrictions réseau et défense SSRF lorsque des URL fournies par le client sont utilisées.
+- L'API n'accède jamais directement aux connecteurs, SQLAlchemy, RabbitMQ ou SDK IA ; elle dépend des cas d'utilisation et ports via le bootstrap.
+
+#### Critères d'acceptation
+Tests OpenAPI et contrats, auth/permissions, validation et limites, idempotence, réponses 202 et consultation des tâches, webhooks signés/rejoués, erreurs Problem Details, 429/Retry-After, disponibilité dégradée et absence d'appels bloquants dans les routes async.
+
+#### Conséquences et limites
+FastAPI et le versionnement REST /api/v1 sont retenus. Les décisions 17.3, 17.27, 17.50 à 17.53 et 17.62 prévalent. Les endpoints exacts et leurs schémas suivent les contrats EventLink de l'étape 4 ; l'API ne prend pas la propriété des écrans ni des profils utilisateurs.
 
 ## Règle de maintenance du document
 
