@@ -160,8 +160,7 @@ async def test_catalog_unit_of_work_properties_remain_unavailable_after_exit() -
 async def test_source_item_observation_repository_appends_exact_version_and_provenance() -> None:
     source = make_source_item()
     observation = SourceItemObservation.create(
-        source_item_id=source.source_item_id,
-        source_item_version=1,
+        source_item=source,
         provenance=source.provenance,
     )
     session = SimpleNamespace(add=Mock(), flush=AsyncMock())

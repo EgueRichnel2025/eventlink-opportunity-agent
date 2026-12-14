@@ -262,8 +262,7 @@ def test_source_item_observation_records_exact_content_version_and_provenance() 
     item = make_source_item()
 
     observation = SourceItemObservation.create(
-        source_item_id=item.source_item_id,
-        source_item_version=item.version,
+        source_item=item,
         provenance=item.provenance,
     )
 
@@ -278,8 +277,25 @@ def test_source_item_observation_rejects_invalid_version(invalid_version) -> Non
     item = make_source_item()
 
     with pytest.raises(InvalidValueObject):
-        SourceItemObservation.create(
+        SourceItemObservation(
+            observation_id=new_entity_id(),
             source_item_id=item.source_item_id,
             source_item_version=invalid_version,
             provenance=item.provenance,
+        )
+
+
+def test_source_item_observation_rejects_provenance_from_another_source() -> None:
+    item = make_source_item()
+    other_source_provenance = SourceProvenance(
+        source_id=new_entity_id(),
+        connector_id="different-source-connector",
+        original_url="https://other.example/opportunity",
+        retrieved_at=NOW,
+    )
+
+    with pytest.raises(InvariantViolation, match="same source"):
+        SourceItemObservation.create(
+            source_item=item,
+            provenance=other_source_provenance,
         )

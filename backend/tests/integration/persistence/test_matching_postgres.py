@@ -14,8 +14,13 @@ from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
+from opportunity_agent.application.contracts.commands import PersistNormalizedSourceItemCommand
 from opportunity_agent.application.contracts.commands.record_opportunity_match_decision import (
     RecordOpportunityMatchDecisionCommand,
+)
+from opportunity_agent.application.contracts.results import SourceItemPersistenceDisposition
+from opportunity_agent.application.use_cases.source_item_ingestion import (
+    PersistNormalizedSourceItem,
 )
 from opportunity_agent.application.use_cases.source_item_matching import (
     RecordOpportunityMatchDecision,
@@ -545,8 +550,7 @@ async def test_postgres_catalogue_repositories_preserve_source_and_opportunity_v
             await transaction.source_items.add_initial(second_source)
             await transaction.source_item_observations.add(
                 SourceItemObservation.create(
-                    source_item_id=first_source.source_item_id,
-                    source_item_version=1,
+                    source_item=first_source,
                     provenance=first_source.provenance,
                 )
             )
@@ -564,8 +568,7 @@ async def test_postgres_catalogue_repositories_preserve_source_and_opportunity_v
         async with unit_of_work as transaction:
             await transaction.source_item_observations.add(
                 SourceItemObservation.create(
-                    source_item_id=first_source.source_item_id,
-                    source_item_version=1,
+                    source_item=first_source,
                     provenance=repeated_provenance,
                 )
             )
@@ -598,8 +601,7 @@ async def test_postgres_catalogue_repositories_preserve_source_and_opportunity_v
             )
             await transaction.source_item_observations.add(
                 SourceItemObservation.create(
-                    source_item_id=first_source.source_item_id,
-                    source_item_version=2,
+                    source_item=first_revision,
                     provenance=first_revision.provenance,
                 )
             )
@@ -682,6 +684,125 @@ async def test_postgres_catalogue_repositories_preserve_source_and_opportunity_v
             NOW + timedelta(minutes=30),
             NOW + timedelta(hours=1),
         ]
+    finally:
+        await _clean_dedicated_test_database(engine)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_postgres_normalized_source_ingestion_is_idempotent_and_versioned() -> None:
+    """Persist one identity once, observe unchanged content, and append a changed version."""
+    database_url = os.environ.get("EVENTLINK_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip(
+            "Set EVENTLINK_TEST_DATABASE_URL to a dedicated PostgreSQL database ending in _test."
+        )
+    url = make_url(database_url)
+    if not url.database or not url.database.lower().endswith("_test"):
+        pytest.fail(
+            "EVENTLINK_TEST_DATABASE_URL must target a dedicated database whose name ends in _test."
+        )
+    if url.drivername == "postgresql":
+        url = url.set(drivername="postgresql+psycopg")
+    if url.drivername != "postgresql+psycopg":
+        pytest.fail("PostgreSQL integration tests require the Psycopg 3 driver.")
+
+    alembic_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    alembic_config.set_main_option("script_location", str(BACKEND_ROOT / "migrations"))
+    serialized_url = url.render_as_string(hide_password=False)
+    alembic_config.set_main_option("sqlalchemy.url", serialized_url.replace("%", "%%"))
+    previous_migration_url = os.environ.get("EVENTLINK_DATABASE_URL")
+    os.environ["EVENTLINK_DATABASE_URL"] = serialized_url
+    try:
+        await asyncio.to_thread(alembic_command.upgrade, alembic_config, "head")
+    finally:
+        if previous_migration_url is None:
+            os.environ.pop("EVENTLINK_DATABASE_URL", None)
+        else:
+            os.environ["EVENTLINK_DATABASE_URL"] = previous_migration_url
+
+    engine = create_postgres_async_engine(url)
+    unit_of_work = SqlAlchemyCatalogUnitOfWork(create_async_session_factory(engine))
+    use_case = PersistNormalizedSourceItem(unit_of_work)
+    source_id = new_entity_id()
+    identity = SourceIdentity(
+        source_id=source_id,
+        external_item_id="application-ingestion-item-1",
+        canonical_url="https://ingestion.integration.example/opportunities/1",
+    )
+
+    def candidate(*, fingerprint: str, at: datetime, title: str) -> SourceItem:
+        provenance = SourceProvenance(
+            source_id=source_id,
+            connector_id="application-ingestion-integration-test",
+            original_url="https://ingestion.integration.example/opportunities/1",
+            retrieved_at=at,
+        )
+        return SourceItem.create(
+            identity=identity,
+            provenance=provenance,
+            content_fingerprint=fingerprint,
+            title=title,
+            normalized_text=f"Normalized contents: {title}",
+        )
+
+    try:
+        created = await use_case.execute(
+            PersistNormalizedSourceItemCommand(
+                candidate(fingerprint="a" * 64, at=NOW, title="Initial title")
+            )
+        )
+        unchanged = await use_case.execute(
+            PersistNormalizedSourceItemCommand(
+                candidate(
+                    fingerprint="a" * 64,
+                    at=NOW + timedelta(minutes=20),
+                    title="Initial title",
+                )
+            )
+        )
+        revised = await use_case.execute(
+            PersistNormalizedSourceItemCommand(
+                candidate(
+                    fingerprint="b" * 64,
+                    at=NOW + timedelta(hours=1),
+                    title="Revised title",
+                )
+            )
+        )
+
+        assert created.disposition is SourceItemPersistenceDisposition.CREATED
+        assert unchanged.disposition is SourceItemPersistenceDisposition.UNCHANGED
+        assert revised.disposition is SourceItemPersistenceDisposition.REVISED
+        assert created.source_item.source_item_id == unchanged.source_item.source_item_id
+        assert created.source_item.source_item_id == revised.source_item.source_item_id
+        assert revised.source_item.version == 2
+
+        async with engine.begin() as connection:
+            counts = await connection.execute(
+                text(
+                    "SELECT "
+                    "(SELECT count(*) FROM source_items WHERE source_id = :source_id), "
+                    "(SELECT count(*) FROM source_item_versions WHERE source_item_id = :item_id), "
+                    "(SELECT count(*) FROM source_item_observations "
+                    "WHERE source_item_id = :item_id)"
+                ),
+                {
+                    "source_id": source_id,
+                    "item_id": created.source_item.source_item_id,
+                },
+            )
+            source_count, version_count, observation_count = counts.one()
+            version_rows = await connection.execute(
+                text(
+                    "SELECT source_item_version FROM source_item_observations "
+                    "WHERE source_item_id = :item_id ORDER BY retrieved_at"
+                ),
+                {"item_id": created.source_item.source_item_id},
+            )
+            observed_versions = [row[0] for row in version_rows.all()]
+        assert (source_count, version_count, observation_count) == (1, 2, 3)
+        assert observed_versions == [1, 1, 2]
     finally:
         await _clean_dedicated_test_database(engine)
         await engine.dispose()
