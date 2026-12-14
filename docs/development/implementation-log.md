@@ -26,7 +26,7 @@ Journal des tranches effectivement construites et vérifiées. Les décisions de
 - Ruff lint et format : réussis.
 - Pyright strict : 0 erreur, 0 avertissement.
 - Pytest : **87 tests réussis**.
-- Couverture du package `opportunity_agent` : **95,76 %** des lignes (mesure au 14 décembre 2026).
+- Couverture du package `opportunity_agent` : **95,75 %** des lignes (mesure au 14 décembre 2026).
 - Le script de contrôle complet a été exécuté depuis la racine du dépôt et s'est terminé avec succès.
 
 ### Non implémenté à cette date

@@ -132,7 +132,7 @@ Le premier script installe le runtime Python 3.14.11 géré par uv et synchronis
 - Gouvernance des sources : séparation disponibilité/autorisation et périmètres explicites par méthode, opération, type de contenu et finalité.
 - `SourceItem` : identité propre à une source, provenance de collecte et versionnement par empreinte de contenu.
 - `CanonicalOpportunity` : statuts métier, matrice de transitions, association aux publications sources et protection de l'activation par confirmation EventLink.
-- Contrôles exécutés : 87 tests réussis, couverture 95,76 %, Ruff et Pyright sans erreur.
+- Contrôles exécutés : 87 tests réussis, couverture 95,75 %, Ruff et Pyright sans erreur.
 
 ### Prochaines tâches
 
