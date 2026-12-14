@@ -114,14 +114,25 @@ Les versions exactes, la compatibilité réelle, les paramètres et les performa
 | 4 | Scénarios et workflows — 15 décisions, 275 critères d'acceptation | **Terminée** |
 | 5 | Implémentation, tests et validation d'exécution | **À commencer** |
 
+### Démarrage de l'environnement de développement
+
+Depuis la racine du dépôt, avec `uv` installé :
+
+```bash
+./scripts/development/install_dev.sh
+./scripts/quality/check_all.sh
+```
+
+Le premier script installe le runtime Python 3.14.11 géré par uv et synchronise les dépendances verrouillées. Le second exécute Ruff, Pyright, pytest et la mesure de couverture. Les détails et commandes individuelles sont disponibles dans [`docs/development/setup.md`](docs/development/setup.md).
+
 ### Prochaines tâches
 
-1. Préparer le runtime Python 3.14.11 dans un environnement isolé et résoudre les dépendances avec uv.
-2. Créer les stacks racine et initialiser le projet Python dans `backend/`.
-3. Mettre en place les contrôles de qualité, les tests d'architecture et les workflows CI.
-4. Construire le domaine métier et ses contrats avant les adaptateurs techniques.
-5. Ajouter progressivement la persistance, l'orchestration, les connecteurs, le catalogue, les recommandations et l'intégration EventLink.
-6. Valider chaque étape par des tests reproductibles, puis effectuer les mesures de sécurité, de performance et de résilience.
+1. Compléter les primitives et invariants du domaine métier avec leurs tests unitaires.
+2. Définir les ports applicatifs et leurs contrats indépendamment des adaptateurs.
+3. Construire la persistance PostgreSQL et les migrations Alembic, puis les valider sur PostgreSQL réel.
+4. Mettre en place l'orchestration, les workers et le Scheduler.
+5. Ajouter les connecteurs, le catalogue, les recommandations, le RAG et l'intégration EventLink.
+6. Finaliser la CI, les validations de sécurité, les mesures de performance et les exercices de résilience.
 
 Le dépôt ne doit pas être présenté comme opérationnel tant que les tests d'exécution et les intégrations concernées n'ont pas été réellement validés.
 

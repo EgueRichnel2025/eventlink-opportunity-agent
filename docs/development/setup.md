@@ -1,0 +1,46 @@
+# Environnement de développement
+
+## Prérequis
+
+- Linux, macOS ou Windows avec un shell compatible Bash pour les scripts fournis.
+- Git.
+- `uv` installé et disponible dans `PATH`.
+- Accès Internet pour télécharger le runtime Python et les dépendances verrouillées.
+
+Le projet sélectionne Python `3.14.11` dans `backend/.python-version`. Le Python système n'a pas besoin d'être modifié : uv gère un interpréteur isolé et crée l'environnement du projet dans `backend/.venv/`.
+
+## Installation
+
+Depuis la racine du dépôt :
+
+```bash
+./scripts/development/install_dev.sh
+```
+
+Le script installe Python 3.14.11 si nécessaire, synchronise `backend/uv.lock` en mode `--locked` et affiche l'interpréteur effectivement utilisé. Les groupes par défaut `dev`, `test` et `security` sont installés. Le groupe `performance` (Locust) n'est pas installé par défaut.
+
+## Contrôles qualité
+
+Depuis la racine du dépôt :
+
+```bash
+./scripts/quality/check_all.sh
+```
+
+Ce script vérifie le verrou uv, Ruff (lint et format), Pyright strict et pytest avec couverture. Il utilise explicitement les plugins pytest déclarés par le projet ; l'auto-découverte est désactivée pour éviter le chargement accidentel de plugins fournis par l'environnement système (par exemple des plugins ROS présents sur certaines machines de développement).
+
+Pour exécuter les contrôles séparément, depuis `backend/` :
+
+```bash
+uv lock --check
+uv run --no-sync ruff check src tests
+uv run --no-sync ruff format --check src tests
+uv run --no-sync pyright
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --no-sync pytest -p pytest_cov -p pytest_asyncio.plugin -q --cov=opportunity_agent --cov-report=term-missing
+```
+
+`--no-sync` évite de modifier implicitement l'environnement pendant une vérification. Après toute modification des dépendances, lancer l'installation synchronisée avec `scripts/development/install_dev.sh`, relire le diff de `pyproject.toml` et `uv.lock`, puis exécuter l'ensemble des contrôles.
+
+## État du backend
+
+Le backend est initialisé, le package et les groupes de dépendances sont verrouillés, et le premier composant du domaine partagé (identifiants UUIDv7) possède des tests. L'API, les workflows métier, les connecteurs, les migrations et les services Compose ne sont pas encore implémentés. PostgreSQL, RabbitMQ et EventLink ne sont pas démarrés ni contactés par les commandes de contrôle ci-dessus.

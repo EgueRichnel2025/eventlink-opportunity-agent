@@ -14,11 +14,8 @@ Projet Python unique d'EventLink Opportunity Agent. Le code est organisé sous `
 Depuis la racine du dépôt :
 
 ```bash
-uv --project backend sync
-uv --project backend run pytest
-uv --project backend run ruff check .
-uv --project backend run ruff format --check .
-uv --project backend run pyright
+./scripts/development/install_dev.sh
+./scripts/quality/check_all.sh
 ```
 
-Les groupes `performance` et les dépendances spécialisées lourdes (extraction documentaire, navigateur et fournisseurs IA) sont installés séparément lorsqu'un composant les nécessite. Les services PostgreSQL et RabbitMQ ne sont pas démarrés par ces commandes ; leur environnement Compose sera défini et validé dans `infrastructure/`.
+Les commandes individuelles sont décrites dans [`docs/development/setup.md`](../docs/development/setup.md). Les groupes `performance` et les dépendances spécialisées lourdes (extraction documentaire, navigateur et fournisseurs IA) sont installés séparément lorsqu'un composant les nécessite. Les services PostgreSQL et RabbitMQ ne sont pas démarrés par les commandes de qualité ; leur environnement Compose sera défini et validé dans `infrastructure/`.
