@@ -1,0 +1,15 @@
+# Keep text files stable across operating systems.
+* text=auto eol=lf
+
+# Binary assets must never be rewritten as text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.mp4 binary
+*.zip binary
+*.gz binary
+*.xz binary

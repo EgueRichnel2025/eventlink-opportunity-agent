@@ -1,0 +1,39 @@
+# Git metadata and editor state
+.git
+.github
+.vscode
+.idea
+
+# Local environments and secrets
+**/.venv
+**/venv
+**/.env
+**/.env.*
+**/.envrc
+
+# Python caches and package artifacts
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/.pyright
+**/.coverage
+**/.coverage.*
+**/htmlcov
+**/.tox
+**/.nox
+**/dist
+**/build
+
+# Local datasets, generated outputs and diagnostics
+**/data
+**/datasets
+**/artifacts
+**/reports
+**/logs
+**/tmp
+**/*.log
+**/*.dump
+**/*.sql.gz
