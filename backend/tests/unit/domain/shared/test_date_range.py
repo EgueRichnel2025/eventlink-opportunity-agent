@@ -48,3 +48,9 @@ def test_reversed_empty_or_mixed_ranges_are_rejected() -> None:
         DateRange()
     with pytest.raises(InvalidValueObject):
         DateRange(date(2026, 1, 1), datetime(2026, 1, 2, tzinfo=UTC))
+
+
+def test_open_end_date_range_contains_valid_date() -> None:
+    interval = DateRange(end=date(2026, 12, 31))
+
+    assert interval.contains(date(2026, 12, 1), include_start=False, include_end=True)
