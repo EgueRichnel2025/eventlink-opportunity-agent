@@ -4,8 +4,8 @@
 
 - **Projet :** EventLink Opportunity Agent
 - **Dépôt :** `EgueRichnel2025/eventlink-opportunity-agent`
-- **Version du document :** 0.2 — architecture générale validée
-- **État :** conception de l'étape 1 validée au niveau des composants ; revue globale de cohérence en cours ; étapes 2 à 4 à réaliser ; aucune implémentation applicative commencée
+- **Version du document :** 0.3 — conception des étapes 1 à 4 validée ; audit initial de l’étape 5 consigné
+- **État :** étapes de conception 1 à 4 terminées et validées ; audit initial de l’étape 5 réalisé le 2026-12-14 ; implémentation applicative non commencée
 - **Langue de référence :** français
 
 ---
@@ -2332,7 +2332,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées le 2026-12-14 ; compatibilité réelle, versions exactes, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **TERMINÉE — décisions 19.1 à 19.15 et audit transversal validés dans le cadre du mandat de clôture du 2026-12-14 ; workflows métier, contrats fonctionnels, cas dégradés, erreurs, reprise et critères d’acceptation consolidés** |
-| 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | **PRÊTE — NON COMMENCÉE ; l’environnement, le code, les migrations, les contrats exécutables, les tests et les campagnes de mesure restent hors de l’étape 4 et ne démarrent que dans le cadre d’un mandat distinct** |
+| 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | **AUDIT INITIAL TERMINÉ LE 2026-12-14 — implémentation non commencée ; prérequis locaux et ordre de réalisation consignés en section 20** |
 
 ### Politique de commits Git
 
@@ -7434,7 +7434,7 @@ Aucun dossier backend/, infrastructure/, scripts/ ou .github/ n'est créé par l
 
 ## 19. Étape 4 — Scénarios et workflows métier complets
 
-**ÉTAT : EN COURS — décision 19.1 validée le 14 décembre 2026.** Cette étape formalise les parcours de bout en bout, les interactions inter-modules, les préconditions, les contrats, les états, les branches d'erreur, les effets durables et les critères d'acceptation. Elle complète les principes métier des sections 5 et 16, les choix technologiques de l'étape 2 et l'organisation des modules de l'étape 3. Elle ne crée aucun code et ne remplace pas les tests d'exécution de l'étape 5.
+**ÉTAT : CLÔTURÉE — décisions 19.1 à 19.15 validées le 14 décembre 2026.** Les parcours de bout en bout, interactions inter-modules, préconditions, contrats fonctionnels, états, branches d’erreur, effets durables et critères d’acceptation sont documentés. Les 275 critères d’acceptation des décisions 19.1 à 19.14 ont été recomptés lors de l’audit initial de l’étape 5. Cette clôture documentaire ne remplace pas les tests d’exécution et n’implique aucune implémentation.
 
 ### 19.1 Cycle complet de découverte communautaire
 
@@ -9820,6 +9820,64 @@ L'étape 4 est considérée comme terminée lorsque :
 **Conclusion :** l'étape 4 est terminée sur le plan de la conception et de la documentation. Cette clôture ne signifie pas que le code, les interfaces externes, les migrations, les sauvegardes, les tests ou les performances ont été implémentés ou validés. L'étape 5 n'a pas commencé et doit être traitée comme une phase distincte.
 
 Aucun code, dossier applicatif, migration, endpoint opérationnel, secret, média, sauvegarde ou service externe n'est créé ou activé par cette décision.
+
+## 20. Audit initial de l’étape 5 — 14 décembre 2026
+
+**ÉTAT : AUDIT DU DÉPÔT TERMINÉ ; AUCUNE IMPLÉMENTATION APPLICATIVE N’A ÉTÉ EFFECTUÉE.** Cet audit est un instantané de l’environnement et du dépôt au 14 décembre 2026. Les éléments système pourront évoluer et devront être revérifiés avant les opérations qui en dépendent.
+
+### 20.1 État réel du dépôt
+
+- Dépôt local : `eventlink-opportunity-agent`, branche `main`, HEAD `18c81ff` (`docs: close end-to-end workflow design phase`).
+- Arbre de travail propre au début de l’audit ; aucun fichier modifié, indexé ou non suivi.
+- Branche locale en avance de 39 commits sur `origin/main` ; `origin/main` pointe encore sur le commit initial `80799a3`. Les 39 commits sont donc locaux et n’ont pas été poussés pendant l’audit.
+- Fichiers présents à la racine : `README.md`, `.gitignore`, `LICENSE` et `docs/CONCEPTION_AGENT.md`. Le README est encore un résumé de deux lignes.
+- Aucun dossier `backend/`, `infrastructure/`, `scripts/` ou `.github/`, aucun module Python, migration, fichier Compose, workflow CI ou test exécutable n’est présent. Cette absence est cohérente avec les décisions 18.1 à 18.23 : l’étape 3 a défini l’arborescence sans la créer.
+- Le document de conception contient 9 922 lignes avant l’ajout du présent audit. Le registre et le journal décrivent les choix de conception, pas des validations d’exécution.
+
+### 20.2 Cohérence des étapes de conception
+
+- Étape 1 : architecture générale et revue de cohérence clôturées.
+- Étape 2 : 84 décisions technologiques, de 17.2 à 17.85, recensées.
+- Étape 3 : 23 décisions d’organisation du dépôt, de 18.1 à 18.23, recensées.
+- Étape 4 : 15 décisions, de 19.1 à 19.15, recensées ; les 275 éléments des listes de critères d’acceptation 19.1 à 19.14 ont été recomptés par extraction du document.
+- La fréquence fixe de six heures demeure explicitement **NON VALIDÉE**. Aucun calendrier global de six heures ne doit être introduit comme hypothèse acquise ; les politiques de planification devront respecter les décisions par source et les mesures ultérieures.
+- Les endpoints, payloads, en-têtes et capacités réellement supportés par EventLink ne sont pas confirmés par ce dépôt. L’adaptateur et les tests peuvent être développés avec des contrats internes et des doubles de test ; l’intégration réelle et la mise en production restent conditionnées à un accord de contrat entre les deux systèmes.
+- Les plateformes de sources externes ne sont pas toutes activées par le seul choix d’un connecteur : chaque source reste soumise à la gouvernance, aux permissions, aux quotas et à une validation de couverture.
+
+### 20.3 Instantané de l’environnement local
+
+| Élément | Constat au 2026-12-14 | Conséquence |
+|---|---|---|
+| Python système | `3.14.4` | Ne correspond pas encore à la version corrective de référence `3.14.11` de la décision 17.63. Ne pas modifier le Python global ; préparer l’interpréteur isolé du projet avec uv. |
+| uv | `0.13.9` | Disponible ; version et comportement à vérifier dans le flux reproductible du projet. |
+| Interpréteur Python `3.14.11` géré par uv | Non installé dans l’instantané contrôlé | À installer dans le répertoire uv du compte, après vérification du téléchargement et avant de créer le verrou du projet. |
+| Docker CLI | `29.10.0` | Installé. |
+| Docker Compose | `v5.8.0` | Installé ; la disponibilité de la commande ne prouve pas l’accès au daemon. |
+| Socket Docker | `/var/run/docker.sock`, propriétaire `root`, groupe `docker`, mode `0660` | L’utilisateur courant n’appartient pas au groupe `docker` ; les appels au daemon ont échoué avec `permission denied`. Aucun groupe, socket ou privilège n’a été modifié pendant l’audit. Les validations Compose nécessiteront un accès explicitement autorisé. |
+| Espace disque du volume du projet | Environ 339 Gio disponibles | Capacité suffisante pour commencer le socle ; à surveiller pour les images, modèles et volumes de données ultérieurs. |
+
+### 20.4 Ordre de réalisation recommandé
+
+1. **Préparer le dépôt et l’environnement :** corriger la documentation d’accueil et les métadonnées de phase ; créer les stacks racine approuvées ; préparer `.dockerignore`, `.editorconfig`, `.gitattributes` et `.gitignore` ; installer Python 3.14.11 dans l’environnement uv isolé ; initialiser `backend/pyproject.toml`, le package `src/`, les outils et `uv.lock` après résolution/compatibilité.
+2. **Mettre en place les contrôles précoces :** Ruff, Pyright, pytest, tests d’architecture, Gitleaks, Bandit et commandes de qualité ; ajouter progressivement GitHub Actions. Installer la structure de développement Docker/Compose, mais ne pas lancer les services avant résolution de l’accès au daemon.
+3. **Construire le domaine et les contrats internes :** types communs, identifiants, erreurs, états métier, invariants, événements, contrats de ports et tests unitaires purs, sans dépendance aux adaptateurs.
+4. **Construire la persistance :** mappings SQLAlchemy, sessions sync/async, migrations Alembic, contraintes, index, repositories, transactions, idempotence et outbox/inbox ; tests sur PostgreSQL réel dès que l’environnement est accessible.
+5. **Construire la couche applicative et l’exécution :** use cases, workflows, Orchestrator, adaptateurs d’entrée FastAPI, workers Dramatiq/RabbitMQ et Scheduler APScheduler ; conserver PostgreSQL comme source de vérité.
+6. **Construire les sources et l’ingestion :** Source Governance, registre des sources, budgets et limites par origine, client HTTP, Brave, RSS/Atom, sitemaps, JSON Feed, iCalendar et extraction documentaire ; activer les sources au cas par cas après qualification.
+7. **Construire analyse et catalogue :** AI Analyzer derrière ports, extraction avec preuves, matching, gestion des contradictions, validation canonique, versions, catalogue et actualisation.
+8. **Construire les fonctionnalités personnalisées :** recherche ponctuelle, recommandations explicables, veille persistante, recalculs idempotents, Knowledge Retrieval/RAG et assistance conversationnelle.
+9. **Finaliser l’intégration EventLink :** API/webhooks sécurisés, outbox, confirmation métier, réconciliation, transferts médias conditionnels et tests de contrat. Les endpoints distants ne seront pas inventés.
+10. **Durcir avant production :** observabilité complète, sauvegardes/restaurations réellement exercées, reprises après incident, tests de concurrence et charge, benchmarks de couverture/qualité, audits de sécurité et critères de déploiement. L’instrumentation de base devra toutefois être présente dès les premières tranches applicatives, pas ajoutée uniquement à la fin.
+
+### 20.5 Conditions à lever avant les validations concernées
+
+- Obtenir un accès autorisé au daemon Docker pour exécuter Compose et les tests d’intégration ; toute modification de groupes ou de privilèges fera l’objet d’une action explicitement approuvée.
+- Installer et sélectionner Python 3.14.11 dans l’environnement isolé uv, puis confirmer la résolution et les roues binaires des dépendances réellement nécessaires avant de figer `uv.lock`.
+- Confirmer les contrats d’intégration EventLink avant les tests réels de bout en bout ; utiliser des doubles de test sans prétendre valider le système distant.
+- Vérifier les clés, quotas, tarifs, conditions et capacités des fournisseurs avant l’activation des connecteurs payants ou externes ; aucun secret ne sera ajouté au dépôt.
+- Mesurer les paramètres opérationnels au lieu de les inventer : concurrence, délais, retries, budgets, seuils de fraîcheur, matching, charge, RPO/RTO et rétention.
+
+**Conclusion de l’audit :** le dépôt est propre et la conception permet de commencer le socle technique. Les premiers travaux peuvent être effectués sans attendre les contrats EventLink réels : documentation d’accueil, structure, outillage local, domaine, ports et persistance avec PostgreSQL de développement. En revanche, les validations Docker/Compose, la compatibilité Python finale et l’intégration distante doivent rester explicitement bloquées jusqu’à la levée de leurs prérequis.
 
 ## Règle de maintenance du document
 
