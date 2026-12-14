@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.5 validées le 2026-12-14 ; séparation des stacks, configuration Python, dépendances entre modules, organisation d'application/ et familles de cas d'utilisation définies ; détail des autres modules, fichiers et contrôles automatiques à poursuivre** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.6 validées le 2026-12-14 ; séparation des stacks, configuration Python, dépendances entre modules, organisation d'application/, familles de cas d'utilisation et organisation détaillée des workflows définies ; détail des autres modules, fichiers et contrôles automatiques à poursuivre** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2482,6 +2482,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Politique de dépendances entre modules | Domaine indépendant ; application dépend du domaine et définit ses ports ; API, messagerie et planification sont des adaptateurs entrants ; connecteurs, IA, intégrations et persistance implémentent les ports ; aucune dépendance des adaptateurs vers les détails des autres adaptateurs ; observabilité transversale injectée sans contaminer le domaine | **VALIDÉ — section 18.3** |
 | Organisation interne de application/ | Séparation en use_cases/, workflows/, ports/, contracts/ et errors/ ; cas d'utilisation regroupés par capacité métier ; workflows composés et reprenables ; ports classés par capacité externe ; contrats séparés en commandes, requêtes et résultats ; erreurs applicatives structurées | **VALIDÉ — section 18.4** |
 | Organisation détaillée de use_cases/ | Six familles métier : discovery/, opportunity_lifecycle/, source_item_matching/, recommendations/, knowledge_assistance/ et eventlink_synchronization/ ; cas d'utilisation nommés par verbe et objet ; commandes/requêtes et résultats typés ; dépendances limitées au domaine, aux contrats, ports et workflows autorisés | **VALIDÉ — section 18.5** |
+| Organisation détaillée de workflows/ | Cinq familles de parcours : discovery/, opportunity_processing/, knowledge_assistance/, recommendation_evaluation/ et eventlink_synchronization/ ; séparation entre orchestration métier, supervision des tâches, exécution asynchrone, déclenchement planifié et transport externe ; workflows testables par substitution de ports | **VALIDÉ — section 18.6** |
 
 ## 15. Journal des décisions
 
@@ -2492,6 +2493,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de la politique de dépendances entre modules (décision 18.3). | Le domaine ne dépend d'aucune technologie externe ; application définit les ports et orchestre les cas d'utilisation. API, messagerie et planification sont des adaptateurs entrants ; connecteurs, IA, intégrations et persistance implémentent les ports applicatifs. Les adaptateurs ne se couplent pas directement entre eux et aucun modèle ORM ni objet HTTP ne traverse les frontières. L'observabilité est transversale et injectée, sans dépendance du domaine. Les cycles d'import et violations seront contrôlés automatiquement avant la clôture de l'étape 3. |
 | 2026-12-14 | Validation de l'organisation interne de application/ (décision 18.4). | application/ est structurée en use_cases/, workflows/, ports/, contracts/ et errors/. Les cas d'utilisation expriment les intentions applicatives ; les workflows coordonnent les parcours composés et reprenables ; les ports définissent les capacités requises ; les contrats transportent les commandes, requêtes et résultats sans exposer les modèles techniques ; les erreurs applicatives portent des catégories et codes stables. Les règles de dépendance 18.3 restent obligatoires. |
 | 2026-12-14 | Validation de l'organisation détaillée de use_cases/ (décision 18.5). | Six familles sont retenues : discovery/, opportunity_lifecycle/, source_item_matching/, recommendations/, knowledge_assistance/ et eventlink_synchronization/. Les opérations sont nommées par verbe et objet ; elles utilisent des entrées typées, des résultats explicites et les seuls ports/workflows autorisés. Les profils et préférences restent sous la propriété d'EventLink. Le rapprochement des publications sources reste distinct du classement personnalisé ; les réponses documentaires reposent sur les preuves disponibles. |
+| 2026-12-14 | Validation de l'organisation détaillée de workflows/ (décision 18.6). | Cinq familles sont retenues : discovery/, opportunity_processing/, knowledge_assistance/, recommendation_evaluation/ et eventlink_synchronization/. Les workflows coordonnent les parcours métier sans embarquer les détails des adaptateurs, du broker ou du planificateur. La supervision des tâches, leur exécution asynchrone, les déclenchements planifiés et les livraisons EventLink restent des responsabilités distinctes. Les états nécessaires à la reprise sont persistés ; les tests couvrent les parcours partiels, reprises, annulations, redémarrages et effets idempotents. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5828,7 +5830,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.5 validées par l'utilisateur le 2026-12-14.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.6 validées par l'utilisateur le 2026-12-14.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -6024,7 +6026,9 @@ application/
 ├── workflows/
 │   ├── discovery/                  # Parcours composé de découverte
 │   ├── opportunity_processing/     # Enrichissement et traitement des résultats
-│   └── recommendation_delivery/   # Préparer et transmettre les recommandations
+│   ├── knowledge_assistance/       # Assistance fondée sur le catalogue et les preuves
+│   ├── recommendation_evaluation/  # Calcul et réévaluation des recommandations
+│   └── eventlink_synchronization/  # Publication, synchronisation et suivi des livraisons
 │
 ├── ports/
 │   ├── repositories/               # Contrats de lecture et d'écriture
@@ -6227,6 +6231,115 @@ Les cas d'utilisation orchestrent les appels ; ils ne réimplémentent ni les al
 - Cette décision affine les noms et responsabilités des dossiers use_cases/ approuvés en 18.4 : source_item_matching/ remplace candidate_matching/ et knowledge_assistance/ est ajouté.
 - Ces noms décrivent le périmètre des opérations ; la liste détaillée des signatures, événements, contrats et transitions reste à formaliser dans les décisions suivantes et à l'étape 4.
 - La décision ne crée aucun fichier de code, dépendance ou service et ne commence pas l'implémentation avant la clôture des étapes de conception obligatoires.
+
+### 18.6 Organisation détaillée de workflows/
+
+**Décision validée le 14 décembre 2026 :** les workflows applicatifs sont regroupés selon cinq familles fonctionnelles. Ils décrivent des parcours composés entre plusieurs capacités métier et ports applicatifs ; ils ne sont ni des cas d'utilisation unitaires, ni des tâches de broker, ni des clients de systèmes externes. Les dossiers et fichiers portent des noms explicites afin que leur rôle soit compréhensible dès la lecture du dépôt.
+
+#### Arborescence approuvée
+
+<pre>
+workflows/
+│
+├── discovery/
+│   ├── run_community_discovery_cycle.py
+│   ├── run_targeted_discovery.py
+│   └── refresh_opportunity_sources.py
+│
+├── opportunity_processing/
+│   ├── process_source_items.py
+│   ├── validate_and_match_opportunities.py
+│   └── apply_opportunity_decision.py
+│
+├── knowledge_assistance/
+│   ├── retrieve_answer_evidence.py
+│   ├── prepare_document_summary.py
+│   └── prepare_opportunity_comparison.py
+│
+├── recommendation_evaluation/
+│   ├── evaluate_community_recommendations.py
+│   ├── evaluate_personalized_recommendations.py
+│   └── reevaluate_changed_opportunity.py
+│
+└── eventlink_synchronization/
+    ├── publish_opportunity.py
+    ├── synchronize_opportunity_changes.py
+    ├── deliver_recommendation_events.py
+    └── reconcile_pending_deliveries.py
+</pre>
+
+Cette arborescence définit les familles et les responsabilités des parcours. Les signatures exactes, les contrats détaillés, les états exhaustifs et les sous-dossiers éventuels seront précisés dans les décisions suivantes et à l'étape 4. Aucun fichier de code ni dossier réel n'est créé par cette décision.
+
+#### Responsabilités des cinq familles
+
+| Famille | Responsabilité | Limites explicites |
+|---|---|---|
+| discovery/ | Coordonner les cycles de découverte communautaire, les recherches ciblées déclenchées par un besoin et l'actualisation des sources connues | Ne valide pas seule une opportunité canonique, ne décide pas du classement personnalisé et ne réalise pas directement les appels HTTP |
+| opportunity_processing/ | Coordonner le traitement des éléments collectés : normalisation, enrichissement demandé, validation, rapprochement avec les opportunités canoniques et application d'une décision métier | Ne remplace ni les règles du domaine, ni les connecteurs de collecte, ni les opérations unitaires de use_cases/ |
+| knowledge_assistance/ | Récupérer les éléments probants utiles à une réponse, préparer un résumé documentaire ou comparer des opportunités à partir des données disponibles | N'est pas un moteur de découverte externe autonome ; ne modifie pas directement le catalogue ; ne présente pas une affirmation sans preuve suffisante |
+| recommendation_evaluation/ | Évaluer les recommandations communautaires et personnalisées, puis réévaluer celles qui sont affectées par un changement d'opportunité | Ne livre pas de notification à EventLink ; ne possède ni les profils ni les préférences des utilisateurs, qui restent sous la responsabilité d'EventLink |
+| eventlink_synchronization/ | Coordonner la publication des opportunités, la synchronisation de leurs changements, la livraison des événements de recommandation et la réconciliation des livraisons en attente | N'implémente pas le transport HTTP, ne possède pas les comptes/profils EventLink et ne confond pas une demande d'envoi avec une livraison confirmée |
+
+Le dossier recommendation_evaluation/ remplace le nom provisoire recommendation_delivery/ de l'ébauche 18.4. L'évaluation et le calcul d'une recommandation sont une responsabilité métier distincte de sa livraison technique à EventLink, désormais explicitement coordonnée par eventlink_synchronization/.
+
+#### Parcours automatiques et conversationnels
+
+**Parcours automatique de découverte et de synchronisation :**
+
+1. discovery/ coordonne le cycle de découverte correspondant au mode demandé ou planifié.
+2. opportunity_processing/ transforme les éléments de source en résultats normalisés, les rapproche des opportunités canoniques et demande l'application des décisions métier requises.
+3. recommendation_evaluation/ calcule ou réévalue les recommandations concernées, selon les règles métier et les critères autorisés.
+4. eventlink_synchronization/ coordonne la publication ou la synchronisation des changements et le suivi des événements de livraison.
+5. Les résultats partiels, échecs temporaires et opérations restant à réconcilier sont restitués explicitement au superviseur de tâches ; ils ne sont pas transformés artificiellement en succès complet.
+
+**Parcours conversationnel d'assistance :**
+
+1. L'orchestrateur consulte d'abord le catalogue et les éléments déjà connus qui sont accessibles pour la demande.
+2. knowledge_assistance/ récupère les preuves pertinentes et prépare la réponse, le résumé ou la comparaison demandée.
+3. Si les données disponibles ne couvrent pas suffisamment la demande, l'orchestrateur peut demander une discovery ciblée, suivie du traitement des éléments obtenus, puis relancer la recherche de preuves.
+4. Une question ne déclenche pas automatiquement une collecte générale ou un cycle communautaire complet. La découverte externe reste ciblée, justifiée par le besoin et soumise aux budgets et autorisations définis.
+
+Ces parcours sont des séquences de coordination ; ils ne déplacent pas les règles métier hors de domain/ ni les intentions unitaires hors de use_cases/.
+
+#### Frontières avec l'orchestration, les workers et les adaptateurs
+
+Les responsabilités opérationnelles sont séparées afin d'éviter qu'un workflow ne devienne un orchestrateur technique monolithique :
+
+- **Workflows applicatifs :** décrivent les étapes métier, les décisions de parcours, les dépendances entre étapes et les résultats partiels. Ils dépendent de domain/, des contrats applicatifs et des ports définis dans application/. Ils ne référencent pas directement HTTPX, SQLAlchemy, LiteLLM, RabbitMQ, Dramatiq ou les SDK fournisseurs.
+- **Agent Orchestrator :** supervise le cycle de vie global des tâches et sous-tâches : priorités, budgets, concurrence, suivi, reprises, annulations et coordination des travaux. Il supervise les workflows sans absorber leurs règles métier. Son emplacement exact et ses interfaces seront détaillés dans une décision ultérieure.
+- **Dramatiq :** exécute les tâches asynchrones distribuées reçues via le broker. Un worker n'est pas le propriétaire du parcours métier complet et ne remplace pas l'Agent Orchestrator.
+- **APScheduler :** déclenche les cycles ou demandes planifiés. Il fournit le mécanisme temporel ; il ne contient pas la logique du workflow et ne supervise pas les sous-tâches.
+- **Ports et adaptateurs :** les workflows demandent les capacités nécessaires à travers les ports. Les implémentations concrètes restent dans les modules techniques correspondants. En particulier, les appels HTTP vers EventLink sont réalisés par un adaptateur de integrations/ derrière le port EventLinkGateway ; le workflow coordonne la demande, l'enregistrement du résultat et la réconciliation, mais ne construit ni n'envoie lui-même les requêtes HTTP.
+- **Persistance :** l'état indispensable à la reprise après arrêt ou redémarrage est durablement enregistré dans PostgreSQL selon les contrats applicatifs. La mémoire d'un worker ou du processus ne constitue jamais l'unique source d'état d'un parcours reprenable.
+
+#### Séparation des états et résultats
+
+Les états suivants sont distincts et ne doivent pas être fusionnés dans un statut générique :
+
+1. **État métier de l'opportunité :** décrit la situation de l'opportunité canonique selon son cycle de vie et les décisions du domaine.
+2. **Résultat du workflow :** indique ce que le parcours a produit, notamment un résultat complet, partiel ou non obtenu, avec les avertissements et éléments de provenance utiles.
+3. **État d'exécution de la tâche :** décrit la supervision technique du travail, par exemple en attente, en cours, en reprise, terminé ou annulé. Il est géré par l'Agent Orchestrator.
+4. **État de livraison EventLink :** décrit le suivi de la transmission externe, notamment une livraison en attente, confirmée ou nécessitant une réconciliation.
+
+Une tâche terminée n'implique pas nécessairement que l'opportunité a changé d'état métier ou que l'événement a été confirmé par EventLink. De même, une livraison en attente ne doit pas effacer le résultat métier qui a motivé sa création. Les transitions restent explicites, déterministes et idempotentes ; les limites de sécurité et de quotas ne sont jamais déléguées à une décision libre du modèle IA.
+
+#### Règles de dépendance et critères d'acceptation
+
+- Les workflows ne dépendent que du domaine, des contrats applicatifs et des ports autorisés. Ils n'importent pas les adaptateurs concrets, les endpoints API, les workers, les tâches Dramatiq, les déclencheurs APScheduler ni les clients techniques.
+- Les workflows ne réimportent pas les classes de use_cases/ pour les appeler en cascade. Une étape réutilisable passe par les contrats et ports applicatifs appropriés ; aucune dépendance circulaire ne doit apparaître.
+- Les connecteurs collectent les sources ; les intégrations communiquent avec les systèmes externes ; la persistance enregistre l'état ; les workflows coordonnent le parcours. Aucune de ces responsabilités ne doit être dupliquée dans workflows/.
+- Chaque workflow doit pouvoir être testé indépendamment en substituant ses ports, sans démarrer l'ensemble des services externes.
+- Les tests couvrent au minimum le succès complet, les branches partielles, les données insuffisantes, les erreurs temporaires et permanentes, les reprises, l'annulation, le redémarrage après interruption, l'idempotence et la réconciliation d'une livraison non confirmée.
+- Les scénarios de reprise démontrent que l'état nécessaire est récupéré depuis PostgreSQL et que le traitement ne dépend pas de la mémoire du worker qui avait commencé le parcours.
+- Les tests de substitution démontrent que remplacer un connecteur, un fournisseur IA, un dépôt ou l'adaptateur EventLink ne nécessite pas de réécrire la coordination métier du workflow.
+- Les tests d'architecture vérifient l'absence d'import de détails techniques dans workflows/ et l'absence de dépendances circulaires entre use_cases/, workflows/, domain/ et les adaptateurs.
+
+#### Conséquences et limites
+
+- Cette décision affine l'organisation de application/ approuvée en 18.4 et complète les familles de cas d'utilisation approuvées en 18.5 ; elle ne modifie pas les dix modules racine ni les choix technologiques de l'étape 2.
+- La famille recommendation_delivery/ de l'ébauche initiale est renommée recommendation_evaluation/ ; les opérations de livraison sont regroupées dans eventlink_synchronization/.
+- Les mécanismes techniques détaillés de supervision, de persistance des transitions, de verrouillage, de reprise et de réconciliation devront être formalisés dans les décisions restantes et les scénarios de l'étape 4.
+- Aucun dossier ni fichier applicatif n'est créé à ce stade. L'implémentation demeure bloquée jusqu'à la validation suffisante des étapes de conception 1 à 4.
 
 ## Règle de maintenance du document
 
