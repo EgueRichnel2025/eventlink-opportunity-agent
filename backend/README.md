@@ -22,4 +22,6 @@ Les commandes individuelles sont décrites dans [`docs/development/setup.md`](..
 
 ## Domaine actuellement disponible
 
-Le package comprend les identifiants partagés et objets-valeurs, la gouvernance des sources, les identités/provenances/versionnements de `SourceItem` et le cycle de vie de `CanonicalOpportunity`. Ces modules sont couverts par les tests unitaires et d'architecture. Les ports applicatifs, API, repositories, migrations, connecteurs et workers restent à implémenter.
+Le domaine comprend les identifiants et objets-valeurs partagés, la gouvernance des sources, les identités/provenances/versionnements de `SourceItem` et le cycle de vie de `CanonicalOpportunity`. Le paquet `assertions` modélise les extractions explicites ou inférées, les évaluations de champs manquants ou contradictoires et des preuves localisables liées à une version de publication. Le paquet `matching` enregistre les décisions de rapprochement avec leurs critères et références d'assertions ; un score de similarité seul ne peut jamais justifier une fusion.
+
+La validation du 14 décembre 2026 passe sur 118 tests, avec 95,66 % de couverture, Ruff et Pyright strict sans erreur. Les ports applicatifs, API, repositories, migrations, connecteurs et workers restent à implémenter.

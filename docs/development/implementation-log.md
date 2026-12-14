@@ -32,3 +32,31 @@ Journal des tranches effectivement construites et vérifiées. Les décisions de
 ### Non implémenté à cette date
 
 L'API FastAPI, les cas d'utilisation et ports applicatifs complets, les repositories PostgreSQL, les modèles ORM, Alembic, l'outbox/inbox, Dramatiq/RabbitMQ, APScheduler, les connecteurs externes, l'analyse IA/RAG, la synchronisation EventLink réelle, Docker Compose et les workflows GitHub Actions restent à construire et à tester. Aucun test réussi du domaine ne vaut validation de ces intégrations externes.
+
+## 14 décembre 2026 — assertions versionnées et rapprochement des opportunités
+
+### Assertions et preuves
+
+- **Preuve localisable :** chaque observation possède un identifiant interne, un identifiant de SourceItem, sa version exacte, un type de localisateur (citation textuelle, sélecteur DOM, pointeur JSON, page de document, fragment d'URL ou champ structuré), la valeur observée et son horodatage de capture.
+- **Assertion extraite :** chaque valeur est liée au même SourceItem et à la même version que ses preuves. Les statuts de l'extraction sont EXPLICIT et INFERRED ; une inférence doit nommer sa règle.
+- **Évaluation de champ :** EXPLICIT, INFERRED, MISSING et CONFLICTING sont séparés des assertions individuelles. Un champ manquant exige une raison ; un champ contradictoire exige au moins deux valeurs distinctes.
+- Les valeurs supportées comprennent des scalaires typés (texte, entier, booléen, décimal, date/datetime) et des tuples de chaînes. Les métadonnées d'analyse (analyzer_version, prompt_version, schema_version) et la confiance déclarée sont conservées pour audit ; elles ne remplacent pas les preuves.
+
+### Décisions de rapprochement
+
+- SAME_OPPORTUNITY exige un identifiant d'événement fiable partagé, une URL canonique partagée, ou l'association d'une même référence d'organisateur et d'une même fenêtre d'occurrence, sans contradiction identitaire décisive.
+- DISTINCT_OPPORTUNITY exige une contradiction explicite : identifiants d'événement fiables différents, identifiants d'occurrence différents ou déclaration explicite de distinction.
+- UNCERTAIN_MATCH maintient l'ambiguïté sans fusion automatique. CANNOT_LINK exige une raison bloquante explicite : preuve fiable insuffisante, identité non résolue ou gouvernance de source bloquée.
+- Chaque décision conserve la paire d'opportunités, son résultat, les références aux assertions justificatives, un motif, l'acteur, l'autorité de décision, l'horodatage et éventuellement un score de similarité. La politique de domaine n'utilise jamais le score pour autoriser SAME_OPPORTUNITY ou DISTINCT_OPPORTUNITY.
+
+### Vérifications locales exécutées
+
+- Ruff lint et format : réussis.
+- Pyright strict : 0 erreur, 0 avertissement.
+- Pytest : **118 tests réussis**.
+- Couverture du package opportunity_agent : **95,66 %**.
+- Le script scripts/quality/check_all.sh s'est terminé avec succès après ces ajouts.
+
+### Limites conservées
+
+Ces objets sont des modèles métier en mémoire ; aucune persistance de ces assertions ou décisions, aucun moteur de rapprochement de bout en bout, aucune revue humaine dans l'interface, aucune autorisation de publication et aucune synchronisation EventLink réelle n'ont encore été implémentés ou validés. Le score de similarité est stockable comme signal de classement, mais n'est pas une preuve d'identité.
