@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.16 définies ; scheduler, API et observabilité documentés ; configuration, tests, infrastructure et clôture architecturale à finaliser** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.17 définies ; scheduler, API et observabilité documentés ; configuration, tests, infrastructure et clôture architecturale à finaliser** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2502,6 +2502,8 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 
 | Organisation détaillée de api/ | FastAPI en adaptateur entrant versionné /api/v1 ; routes minces, schémas de transport dédiés, auth/permissions/idempotence, tâches asynchrones 202, webhooks HMAC et erreurs RFC 9457 | **DÉFINI — section 18.16** |
 
+| Organisation détaillée de observability/ | Instrumentation OpenTelemetry, logs JSON expurgés, métriques Prometheus à faible cardinalité, corrélation et health probes ; collecte/stockage configurés séparément sous infrastructure/observability/ | **DÉFINI — section 18.17** |
+
 ## 15. Journal des décisions
 
 | Date | Décision / évolution | Conséquence |
@@ -2522,6 +2524,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Définition de l'organisation de messaging/ (décision 18.14). | messaging/ implémente TaskDispatcher et exécute des acteurs Dramatiq via RabbitMQ. Les tâches restent persistées dans PostgreSQL, les messages sont minimaux, les publications reposent sur l'outbox, les redélivrances sont supposées possibles et l'idempotence, les confirmations, la propagation W3C et l'arrêt gracieux sont obligatoires. |
 | 2026-12-14 | Définition de l'organisation de scheduling/ (décision 18.15). | scheduling/ utilise APScheduler uniquement comme mécanisme de déclenchement ; le Scheduler est unique au départ et protégé par lease. PostgreSQL conserve occurrences et états ; chaque déclenchement est idempotent et remis à l'Orchestrator. Le rattrapage, les fuseaux et les politiques de chevauchement sont explicites. |
 | 2026-12-14 | Définition de l'organisation de api/ (décision 18.16). | api/ devient l'adaptateur HTTP FastAPI : routes minces, dépendances d'authentification et permissions, contrats Pydantic de transport, traitement des webhooks signés, réponses asynchrones et erreurs Problem Details. Les schémas HTTP restent distincts du domaine, de la persistance et des contrats applicatifs. |
+| 2026-12-14 | Définition de l'organisation de observability/ (décision 18.17). | L'instrumentation applicative est isolée dans observability/ avec logs JSON expurgés, métriques à faible cardinalité, traces OpenTelemetry, propagation et health probes. Les services de collecte et stockage restent dans infrastructure/observability/ ; audit métier et télémétrie technique demeurent distincts. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5858,7 +5861,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.16 définies le 2026-12-14 ; détails des adaptateurs, processus et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.17 définies le 2026-12-14 ; détails des adaptateurs, processus et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -6995,6 +6998,48 @@ Tests OpenAPI et contrats, auth/permissions, validation et limites, idempotence,
 
 #### Conséquences et limites
 FastAPI et le versionnement REST /api/v1 sont retenus. Les décisions 17.3, 17.27, 17.50 à 17.53 et 17.62 prévalent. Les endpoints exacts et leurs schémas suivent les contrats EventLink de l'étape 4 ; l'API ne prend pas la propriété des écrans ni des profils utilisateurs.
+
+### 18.17 Organisation détaillée de observability/
+
+**Décision de conception :** observability/ instrumente les processus applicatifs et fournit des conventions communes de logs, métriques, traces et corrélation. Les backends et collecteurs restent dans infrastructure/observability/. L'observabilité ne décide jamais du comportement métier.
+
+#### Arborescence approuvée
+<pre>
+observability/
+├── logging/
+│   ├── logging_config.py
+│   ├── json_formatter.py
+│   └── redaction.py
+├── metrics/
+│   ├── metric_registry.py
+│   └── application_metrics.py
+├── tracing/
+│   ├── tracing_config.py
+│   ├── propagation.py
+│   ├── task_links.py
+│   └── critical_path.py
+├── correlation/
+│   └── correlation_context.py
+└── health/
+    ├── health_registry.py
+    └── readiness.py
+</pre>
+
+#### Conventions et responsabilités
+- Les logs sont structurés JSON, horodatés UTC et utilisent des champs communs de service, environnement, niveau, request_id, correlation_id et trace_id lorsqu'ils sont disponibles.
+- Les secrets, jetons, contenus complets, prompts, données personnelles non nécessaires et corps HTTP ne sont pas journalisés. La redaction est centralisée et testée.
+- correlation_id suit un parcours métier ; request_id identifie une requête HTTP ; trace_id/span_id identifient le traçage distribué. Ces identifiants ne sont pas interchangeables.
+- OpenTelemetry API/SDK instrumente FastAPI, SQLAlchemy, HTTPX, les workflows et traitements IA. Les workers asynchrones créent des traces indépendantes reliées au producteur par span links ; traceparent et tracestate sont propagés dans RabbitMQ.
+- Les traces critiques sont marquées explicitement par l'attribut booléen app.critical=true. app.outcome vaut success, error, partial, cancelled ou unknown ; seules les réussites finales explicites peuvent être échantillonnées à 10 %, les autres sont conservées à 100 % selon la politique tail sampling retenue.
+- Les métriques Prometheus ont faible cardinalité. Aucun UUID de personne, requête, tâche ou opportunité n'est utilisé comme label ; les métriques portent sur volumes, durées, erreurs, files, budgets et disponibilités agrégées.
+- Les probes distinguent startup, liveness et readiness. Liveness indique que le processus vit ; readiness contrôle uniquement les dépendances nécessaires au rôle du processus afin d'éviter les redémarrages en cascade.
+- Un audit métier minimal, append-only au niveau applicatif et persisté dans PostgreSQL, est distinct des logs techniques.
+
+#### Critères d'acceptation
+Tests de propagation HTTPX/RabbitMQ, liens entre traces producteur/worker, valeurs d'issue, sampling des parcours critiques, cardinalité des métriques, redaction de secrets/PII, probes pendant dégradation et cohérence de corrélation lors des reprises.
+
+#### Conséquences et limites
+OpenTelemetry, OTLP, OpenTelemetry Collector, Jaeger v2/Badger, Prometheus et logs JSON sont conservés selon les choix antérieurs. Les configurations de collecte, exporters, destinations, TTL, tailles de batch et seuils d'alerte résident dans infrastructure/observability/ et sont qualifiés avec les profils de déploiement.
 
 ## Règle de maintenance du document
 
