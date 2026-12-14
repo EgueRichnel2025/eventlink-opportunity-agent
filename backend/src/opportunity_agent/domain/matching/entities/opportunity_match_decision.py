@@ -5,7 +5,10 @@ from datetime import datetime
 from math import isfinite
 
 from opportunity_agent.domain.matching.entities.match_basis import MatchBasis
-from opportunity_agent.domain.matching.policies.match_decision_policy import MatchDecisionPolicy
+from opportunity_agent.domain.matching.policies.match_decision_policy import (
+    MatchDecisionPolicy,
+    PairScopedConstraint,
+)
 from opportunity_agent.domain.matching.value_objects.decision_authority import DecisionAuthority
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
 from opportunity_agent.domain.shared.errors import InvalidValueObject
@@ -84,8 +87,15 @@ class OpportunityMatchDecision:
         authority: DecisionAuthority,
         at: datetime,
         similarity_score: float | None = None,
+        cannot_link_constraints: tuple[PairScopedConstraint, ...],
     ) -> OpportunityMatchDecision:
-        """Create a new decision while applying the evidence policy immediately."""
+        """Create a decision after checking evidence and active pair constraints."""
+        MatchDecisionPolicy.validate_pair_constraints(
+            outcome=outcome,
+            opportunity_a_id=opportunity_a_id,
+            opportunity_b_id=opportunity_b_id,
+            cannot_link_constraints=cannot_link_constraints,
+        )
         return cls(
             decision_id=new_entity_id(),
             opportunity_a_id=opportunity_a_id,

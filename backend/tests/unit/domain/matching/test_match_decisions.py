@@ -40,6 +40,7 @@ def make_decision(
         decided_by="rules:opportunity-match-v1",
         authority=DecisionAuthority.DETERMINISTIC_POLICY,
         at=NOW,
+        cannot_link_constraints=(),
         similarity_score=score,
     )
 
@@ -150,6 +151,7 @@ def test_decision_canonicalizes_pair_order_and_preserves_audit_metadata() -> Non
         decided_by="reviewer-17",
         authority=DecisionAuthority.HUMAN_REVIEW,
         at=NOW,
+        cannot_link_constraints=(),
         similarity_score=0.8,
     )
 
@@ -171,6 +173,7 @@ def test_decision_rejects_invalid_pairs_actor_timestamp_and_scores() -> None:
             decided_by="rules",
             authority=DecisionAuthority.DETERMINISTIC_POLICY,
             at=NOW,
+            cannot_link_constraints=(),
         )
 
     for score in (-0.01, 1.01, nan, True):
@@ -184,6 +187,7 @@ def test_decision_rejects_invalid_pairs_actor_timestamp_and_scores() -> None:
                 decided_by="rules",
                 authority=DecisionAuthority.DETERMINISTIC_POLICY,
                 at=NOW,
+                cannot_link_constraints=(),
                 similarity_score=score,
             )
 
@@ -197,6 +201,7 @@ def test_decision_rejects_invalid_pairs_actor_timestamp_and_scores() -> None:
             decided_by="reviewer",
             authority=DecisionAuthority.HUMAN_REVIEW,
             at=NOW,
+            cannot_link_constraints=(),
         )
     with pytest.raises(InvalidValueObject):
         OpportunityMatchDecision.create(
@@ -208,6 +213,7 @@ def test_decision_rejects_invalid_pairs_actor_timestamp_and_scores() -> None:
             decided_by="reviewer",
             authority=DecisionAuthority.HUMAN_REVIEW,
             at=datetime(2026, 12, 14, 14, 30),
+            cannot_link_constraints=(),
         )
 
 
@@ -237,4 +243,32 @@ def test_match_decision_rejects_empty_or_repeated_basis() -> None:
             decided_by="reviewer",
             authority=DecisionAuthority.HUMAN_REVIEW,
             at=NOW,
+            cannot_link_constraints=(),
+        )
+
+
+def test_same_match_rejects_identity_evidence_from_blocked_governance_scope() -> None:
+    with pytest.raises(InvariantViolation, match="shared trusted event identifier"):
+        make_decision(
+            MatchOutcome.SAME_OPPORTUNITY,
+            MatchCriterion.SAME_CANONICAL_EVENT_URL,
+            MatchCriterion.SOURCE_GOVERNANCE_BLOCKED,
+        )
+
+
+def test_distinct_match_rejects_contradictory_identity_evidence_from_blocked_scope() -> None:
+    with pytest.raises(InvariantViolation, match="contradictory identity"):
+        make_decision(
+            MatchOutcome.DISTINCT_OPPORTUNITY,
+            MatchCriterion.CONFLICTING_TRUSTED_EVENT_IDENTIFIERS,
+            MatchCriterion.SOURCE_GOVERNANCE_BLOCKED,
+        )
+
+
+def test_cannot_link_cannot_mix_unresolved_and_decisive_identity_evidence() -> None:
+    with pytest.raises(InvariantViolation, match="without decisive"):
+        make_decision(
+            MatchOutcome.CANNOT_LINK,
+            MatchCriterion.SOURCE_GOVERNANCE_BLOCKED,
+            MatchCriterion.SAME_TRUSTED_EVENT_IDENTIFIER,
         )
