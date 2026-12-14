@@ -74,3 +74,38 @@ Ces objets sont des modèles métier en mémoire ; aucune persistance de ces ass
 - Tests matching ciblés : **26 réussis**.
 - Suite complète : **130 tests réussis**, couverture **95,49 %**, Ruff et Pyright strict sans erreur.
 - Ces contraintes sont encore des objets immuables en mémoire : leur stockage transactionnel, leur unicité en base, le chargement systématique des paires actives et leur audit persistant seront réalisés avec les ports et repositories PostgreSQL.
+
+## 14 décembre 2026 — première tranche de la couche application
+
+### Contrats et ports
+
+- Commandes : RecordOpportunityMatchDecisionCommand transporte les deux identifiants, le résultat demandé, les bases d'assertions, le motif, l'acteur, l'autorité, l'horodatage et le score facultatif. ReleaseCannotLinkConstraintCommand cible un identifiant de contrainte et porte les preuves, la justification, le relecteur et les deux horodatages.
+- Résultats : les contrats renvoient la décision enregistrée et, selon le cas, la contrainte active créée/réutilisée ou la révision libérée.
+- Repositories : interfaces asynchrones append-only pour les décisions et versionnées pour les contraintes. Le port de contrainte expose la recherche des paires actives, la lecture de la révision courante, l'ajout initial et l'ajout compare-and-swap d'une révision.
+- MatchingUnitOfWork : frontière transactionnelle qui exige l'écriture atomique de la décision et de la contrainte/révision liée. Le contrat impose le rollback si la transaction échoue ou n'est pas commitée.
+
+### Cas d'utilisation codés
+
+- RecordOpportunityMatchDecision charge obligatoirement les contraintes actives de la paire dans la transaction, refuse un état de repository incohérent avec plusieurs contraintes actives, construit la décision métier et enregistre une contrainte durable uniquement lorsque DISTINCT_OPPORTUNITY est prouvé. Une contrainte existante est réutilisée plutôt que dupliquée.
+- ReleaseCannotLinkConstraint charge la dernière révision, exige une contrainte active et unique pour la paire, exige un relecteur humain, produit une réévaluation SAME_OPPORTUNITY avec preuve identitaire décisive, puis enregistre simultanément la décision et la nouvelle révision RELEASED. Le repository doit vérifier que la révision précédente attendue est toujours courante.
+- Les cas d'usage dépendent seulement des contrats, ports et modèles du domaine. Aucune route HTTP, dépendance ORM, requête SQL, connecteur ou service de messagerie n'est importé.
+
+### Garde-fous et validation
+
+- Un test d'architecture vérifie que la couche application ne dépend pas des frameworks Web, ORM, des adaptateurs, ni des composants d'infrastructure.
+- Les tests applicatifs s'appuient sur des dépôts en mémoire et un faux Unit of Work vérifiant les commits, rollbacks, l'historique des révisions et la concurrence optimiste.
+- Suite complète : 152 tests réussis.
+- Couverture du package opportunity_agent : 96,07 %.
+- Ruff lint/format et Pyright strict : réussis, 0 erreur de type.
+
+### Limites
+
+Les interfaces de repository et d'unité de travail sont des Protocols : aucune implémentation PostgreSQL, SQLAlchemy, Alembic, transaction réelle, API FastAPI, injection de dépendances ni outbox n'est livrée par cette tranche. Les cas d'usage de découverte, ingestion, extraction/validation, catalogue, recommandations et synchronisation EventLink restent à construire. Les tests des ports ne constituent pas une validation d'intégration avec une base ou un service externe.
+
+## 14 décembre 2026 — candidats de rapprochement versionnés
+
+- MatchCandidate enregistre une paire SourceItem/version et opportunité/version, les méthodes ayant permis de la retrouver, la version de l'algorithme de récupération, l'horodatage et un score optionnel borné.
+- Les méthodes déclarées distinguent identifiant externe exact, URL canonique, filtre structuré, recherche plein texte et similarité trigramme.
+- La clé d'identité du candidat inclut les versions des deux entités ; un changement de version produit donc un nouveau candidat logique, sans réutiliser silencieusement le résultat précédent.
+- Le candidat n'expose ni outcome ni identifiant de décision. Son score sert au classement des comparaisons à examiner, jamais à certifier une identité ou autoriser une fusion.
+- Tests dédiés : 8 tests collectés pour ce modèle. La suite globale validée reste à 152 tests et 96,07 % de couverture, avec Ruff et Pyright strict sans erreur.

@@ -112,7 +112,7 @@ Les versions exactes, la compatibilité réelle, les paramètres et les performa
 | 2 | Choix technologiques — 84 décisions | **Terminée** |
 | 3 | Arborescence et responsabilités — 23 décisions | **Terminée** |
 | 4 | Scénarios et workflows — 15 décisions, 275 critères d'acceptation | **Terminée** |
-| 5 | Implémentation, tests et validation d'exécution | **EN COURS — fondations du domaine, assertions sourcées et matching validés** |
+| 5 | Implémentation, tests et validation d'exécution | **EN COURS — domaine et premiers cas d'usage applicatifs validés** |
 
 ### Démarrage de l'environnement de développement
 
@@ -134,13 +134,16 @@ Le premier script installe le runtime Python 3.14.11 géré par uv et synchronis
 - `CanonicalOpportunity` : statuts métier, matrice de transitions, association aux publications sources et protection de l'activation par confirmation EventLink.
 - Assertions extraites : valeurs explicites ou inférées, évaluations de champ explicites/inférées/manquantes/contradictoires, preuves localisables et liées à une version précise du `SourceItem` ; les versions de l'analyse et du schéma sont conservées.
 - Matching : décisions `SAME_OPPORTUNITY`, `DISTINCT_OPPORTUNITY`, `UNCERTAIN_MATCH` et `CANNOT_LINK`, avec critères et références d'assertions audités. Un score de similarité seul ne peut pas autoriser une fusion.
+- MatchCandidate : candidats de comparaison versionnés par version de SourceItem et d'opportunité, avec méthode de récupération et score éventuel. Un candidat sert à organiser les comparaisons, sans établir une identité.
 - Contraintes `CANNOT_LINK` : séparation durable d'une paire seulement après une décision `DISTINCT_OPPORTUNITY` étayée ; les contraintes sont versionnées, symétriques, peuvent être levées après une réévaluation décisive et bloquent les décisions `SAME_OPPORTUNITY` tant qu'elles sont actives. La liste des contraintes doit être fournie explicitement à chaque création de décision.
-- Contrôles exécutés le 14 décembre 2026 : 130 tests réussis, couverture 95,49 %, Ruff et Pyright strict sans erreur.
+- Couche application initiale : contrats de commandes/résultats, ports de repositories et d'unité de travail, cas d'usage asynchrones pour enregistrer une décision et pour libérer une contrainte après revue humaine. La décision et la révision de contrainte sont écrites dans une même frontière transactionnelle.
+- Garde-fous architecturaux : tests AST interdisant à l'application de dépendre des frameworks et adaptateurs externes.
+- Contrôles exécutés le 14 décembre 2026 : 152 tests réussis, couverture 96,07 %, Ruff et Pyright strict sans erreur.
 
 ### Prochaines tâches
 
-1. Définir les ports applicatifs, les contrats de commandes/requêtes et les cas d'utilisation indépendamment des adaptateurs.
-2. Construire la persistance PostgreSQL et les migrations Alembic, puis les valider sur PostgreSQL réel.
+1. Étendre les ports et cas d'usage à l'ingestion, à la validation des assertions, au cycle de vie du catalogue et aux workflows de découverte.
+2. Implémenter les repositories PostgreSQL, les modèles ORM et les migrations Alembic, puis les valider sur PostgreSQL réel.
 3. Mettre en place l'orchestration, les workers Dramatiq/RabbitMQ et le Scheduler.
 4. Ajouter les connecteurs, le catalogue, les recommandations, le RAG et l'intégration EventLink.
 5. Finaliser Compose, la CI, les validations de sécurité, les mesures de performance et les exercices de résilience.
