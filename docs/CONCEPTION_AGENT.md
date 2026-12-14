@@ -2331,7 +2331,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; versions exactes, compatibilité, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5, après les scénarios de l’étape 4** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
-| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.7 validées le 2026-12-14 ; découverte communautaire, traitement canonique, recherche ponctuelle, veille persistante, synchronisation EventLink, assistance et actualisation ciblée documentés ; résolution autonome des ambiguïtés, gestion transversale des erreurs et reprise après incident à formaliser** |
+| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.8 validées le 2026-12-14 ; découverte, traitement canonique, recherche personnalisée, veille, synchronisation, assistance, actualisation et résolution autonome des ambiguïtés documentés ; gestion transversale des erreurs et reprise après incident à formaliser** |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
 ### Politique de commits Git
@@ -2506,6 +2506,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Synchronisation des opportunités et recommandations avec EventLink | Deux flux métier distincts ; événements immuables et versionnés ; outbox transactionnelle ; livraison idempotente ; accusé technique séparé de la confirmation métier ; contrôle d'ordre des versions ; réconciliation avant renvoi incertain ; correction canonique traçable ; authentification et signature des échanges | **VALIDÉ — section 19.5** |
 | Assistance conversationnelle et synthèse documentaire | Intentions QUESTION/SUMMARY/COMPARISON/ELIGIBILITY_CHECK/DOCUMENT_GUIDANCE ; catalogue et preuves consultés en priorité ; récupération hybride et contexte traçable ; recherche externe ciblée et autorisée seulement si les preuves sont insuffisantes ; réponses validées avec CONFIRMÉ/INCERTAIN/CONTRADICTOIRE ; abstention, citations, comparaison homogène, sécurité des contenus et absence d'effet métier implicite | **VALIDÉ — section 19.6** |
 | Actualisation et revalidation périodique des opportunités | Surveillance ciblée des opportunités et de leurs sources ; priorités de fraîcheur adaptatives selon criticité, échéance et volatilité ; vérification autorisée des versions ; séparation changement cosmétique/métier ; absence d'accès ou fetch partiel sans expiration automatique ; pipeline partagé 19.1/19.2 ; réévaluation des recommandations et synchronisation 19.5 | **VALIDÉ — section 19.7** |
+| Résolution autonome des ambiguïtés et contradictions | Dossiers de résolution automatiques déclenchés par des champs critiques manquants/contradictoires ou un matching incertain ; recherche ciblée autorisée ; comparaison de preuves par autorité, fraîcheur, indépendance et portée ; réévaluation champ par champ ; maintien prudent en REVIEW_REQUIRED si non résolu ; aucune dépendance à un opérateur humain ni publication par expiration du délai | **VALIDÉ — section 19.8** |
 
 ## 15. Journal des décisions
 | Date | Décision / évolution | Conséquence |
@@ -2652,6 +2653,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de la synchronisation des opportunités et recommandations avec EventLink (décision 19.5). | La synchronisation est séparée en deux flux : mutations du catalogue d'opportunités et changements de recommandations personnalisées. Chaque mutation locale transmissible et son événement outbox sont enregistrés atomiquement dans PostgreSQL ; l'événement est immuable, versionné, stablement identifié et livré de façon idempotente. L'accusé technique d'EventLink ne vaut pas confirmation métier : seuls le retour métier positif ou la réconciliation distante permettent de déclarer l'opération confirmée. Les réponses perdues sont vérifiées avant renvoi, les versions anciennes ne régressent pas l'état distant, et les divergences non résolues sont mises en quarantaine. Les corrections canoniques conservent leur filiation et EventLink reste responsable de l'affichage et des notifications. Les transports sont authentifiés, signés et protégés contre le rejeu ; les endpoints et contrats détaillés restent à convenir avec EventLink. |
 | 2026-12-14 | Validation de l'assistance conversationnelle et de la synthèse documentaire (décision 19.6). | L'assistance est un workflow indépendant qui consulte d'abord le catalogue, les documents et les preuves déjà accessibles. Il distingue QUESTION, SUMMARY, COMPARISON, ELIGIBILITY_CHECK et DOCUMENT_GUIDANCE ; combine les filtres structurés et Knowledge Retrieval/RAG ; vérifie la suffisance et la cohérence des preuves avant génération ; et n'engage une découverte externe que si une lacune pertinente le justifie et que les sources sont autorisées. Les réponses séparent les affirmations confirmées, incertaines et contradictoires, conservent citations et versions, et s'abstiennent lorsque les preuves sont insuffisantes. Le LLM formule et synthétise sans devenir autorité métier ; les contenus sont traités comme données non fiables. L'assistance ne modifie pas le catalogue, ne crée pas de veille implicitement et ne notifie pas l'utilisateur ; EventLink garde la propriété de la conversation et de sa présentation. |
 | 2026-12-14 | Validation de l'actualisation et de la revalidation périodique des opportunités (décision 19.7). | L'actualisation est un parcours ciblé distinct de la découverte générale. Les opportunités à vérifier sont sélectionnées selon une politique de fraîcheur fondée sur la catégorie, la criticité des champs, l'approche des échéances, la volatilité et les limites des sources. Les sources originales et versions connues sont vérifiées après contrôle de gouvernance. Les réponses 304 ou contenus inchangés ne créent pas de version métier ; les changements cosmétiques restent documentaires ; les changements significatifs sont ingérés et traités par le pipeline 19.1/19.2. Une source inaccessible, un résultat partiel ou une publication absente ne provoque jamais à lui seul une expiration ou annulation. Les preuves, recommandations affectées et livraisons EventLink sont actualisées de façon idempotente et traçable. |
+| 2026-12-14 | Validation de la résolution autonome des ambiguïtés et contradictions (décision 19.8). | REVIEW_REQUIRED déclenche un parcours automatique de recherche, comparaison et réévaluation des preuves, jamais une tâche humaine obligatoire. Les champs critiques et questions factuelles sont isolés ; les preuves disponibles sont réutilisées avant toute collecte complémentaire officielle ou indépendante autorisée. Les nouvelles observations suivent le pipeline normal et chaque champ est réévalué selon l'autorité, la fraîcheur, l'indépendance et la portée des preuves. Les preuves concordantes et suffisantes permettent de lever le blocage par une transition métier normale ; une information facultative manquante peut rester explicitement inconnue si les critères minimaux sont satisfaits ; une contradiction critique non résolue reste bloquée et non publiée comme vérifiée. Les rapprochements incertains restent séparés sans fusion automatique. Les relances et budgets sont bornés, les dossiers sont repris uniquement après un changement pertinent, et le propriétaire peut consulter/intervenir à titre facultatif sans devenir une dépendance opérationnelle. |
 | 2026-12-14 | Définition des contrôles d'architecture et de conformité du dépôt (décision 18.22). | Un contrôle interne AST/graphe d'imports, exécuté localement et dans pytest/CI, vérifie frontières, cycles, imports interdits, modèles ORM et secrets. Les contrôles rapides de qualité, tests, sécurité, build et Compose deviennent bloquants avant fusion ; les campagnes lentes restent séparées. |
 | 2026-12-14 | Validation de `icalendar` pour le parsing initial des calendriers — décision 17.85. | `icalendar` 7.3.3 est retenu pour parser les fichiers iCalendar `.ics`, avec référence de version publiée le 8 décembre 2026, compatibilité Python 3.14 déclarée et licence BSD-2-Clause à revérifier lors du verrouillage. HTTPX réalise le téléchargement ; le parseur n'accède pas lui-même au réseau. Périmètre initial centré sur `VEVENT` ; `VTODO`, `VJOURNAL` et `VALARM` ne deviennent pas des opportunités. Conserver UID, dates, fuseaux/VTIMEZONE, propriétés utiles et provenance. Distinguer DATE, DATE-TIME UTC, DATE-TIME avec TZID et date/heure flottante ; aucune attribution arbitraire de fuseau. Préserver RRULE, RDATE, EXDATE et RECURRENCE-ID ; ne pas développer sans borne les occurrences. Aucun moteur additionnel de récurrence n'est retenu : `recurring-ical-events` (LGPL-3.0-or-later) est seulement un candidat soumis à revue de licence et d'architecture. Contenus et URL non fiables, tailles/profondeur/temps limités, erreurs explicites, UID interprété dans le contexte de la source. Versions, conversions temporelles, récurrences, licences et tests Python 3.14 à l'étape 3. |
 | 2026-12-14 | Validation du parsing initial de JSON Feed — décision 17.84. | Utiliser le module standard `json` de Python pour décoder JSON Feed et les modèles Pydantic déjà retenus pour valider et normaliser le format, sans dépendance spécialisée. Cibler JSON Feed 1.1 et accepter 1.0 en compatibilité ; reconnaître `application/feed+json` et `application/json` seulement lorsque le document valide effectivement le schéma JSON Feed. Exiger `version`, `title`, `items` et un identifiant `id` non vide pour chaque élément ingéré. Extraire les titres, URL, contenus texte/HTML, auteurs, tags, dates, pièces jointes et métadonnées lorsqu'ils existent ; préserver sans interprétation arbitraire les extensions inconnues. Limiter taille, profondeur, nombre d'éléments et ressources ; rejeter JSON invalide, clés dupliquées et constantes non standard ; contenus non fiables, provenance et réingestion idempotente. Une entrée absente d'un instantané ultérieur ne prouve pas sa suppression. Versions, limites, modèles et tests Python 3.14 à l'étape 3. |
@@ -2759,7 +2761,7 @@ Les nouvelles recherches sont limitées en nombre et en coût, mises en cache lo
 
 #### 16.4.7 Points encore ouverts
 
-Restent à préciser aux étapes 2 et 4 : les règles par catégorie pour distinguer les champs critiques des champs facultatifs, le nombre et le rythme des relances, les budgets par dossier, les événements de réévaluation et les seuils de publication/rejet. Les principes de conservation et d'archivage sont désormais validés sous REV-06 (section 16.9) ; leurs durées chiffrées et paramètres de purge restent à établir avant la mise en production.
+Le workflow correspondant est formalisé en section 19.8 : il distingue les champs critiques des champs facultatifs, définit les déclencheurs, la recherche de preuves, la réévaluation et le maintien prudent des dossiers non résolus, sans dépendance à une intervention humaine. Le nombre et le rythme chiffrés des relances, budgets par dossier, intervalles de refroidissement et seuils quantitatifs de publication/rejet seront calibrés et testés à l'étape 5. Les principes de conservation et d'archivage sont validés sous REV-06 (section 16.9) ; leurs durées chiffrées et paramètres de purge restent à établir avant la mise en production.
 
 ### 16.5 REV-02 — Cycle de vie des critères et des veilles transmis par EventLink
 
@@ -8777,6 +8779,138 @@ Cette décision ne fixe pas les intervalles numériques, fenêtres de vérificat
 Les sources ne prennent pas toutes en charge les validators HTTP et les mises à jour structurées. Les règles de fraîcheur ne doivent donc pas dépendre exclusivement d'ETag, Last-Modified ou d'un code de réponse. La politique de fraîcheur doit rester explicable, observable et adaptable sans changer les invariants métier.
 
 Aucun nouveau mode de recherche, connecteur, fichier, table, tâche planifiée réelle ou code applicatif n'est créé par cette décision.
+
+### 19.8 Résolution autonome des ambiguïtés et contradictions
+
+**DÉCISION VALIDÉE LE 14 DÉCEMBRE 2026.** Tout dossier qui nécessite une revue déclenche une résolution automatique par preuves, réévaluation et mise en attente prudente conformément à REV-01 (section 16.4). Le fonctionnement normal d'Opportunity Agent ne dépend d'aucun modérateur, vérificateur, prestataire ou opérateur humain. Une intervention facultative du propriétaire du projet ne constitue jamais une condition de publication, de reprise ou de fonctionnement.
+
+#### Objectif et périmètre
+
+Ce workflow prend en charge les opportunités ou assertions qui ne peuvent pas encore être publiées ou rapprochées avec suffisamment de confiance en raison notamment :
+- d'une contradiction crédible sur une date limite, l'éligibilité, le financement, le lieu, l'ouverture, l'annulation ou le lien de candidature ;
+- d'une preuve critique absente, trop ancienne, illisible ou inaccessible ;
+- d'une extraction ambiguë ou incomplète qui empêche une décision sûre ;
+- d'un rapprochement incertain entre des Source Items ou opportunités ;
+- d'une anomalie documentaire ou technique qui affecte une information essentielle.
+
+Le workflow ne constitue pas une file de modération humaine. Il ne crée pas une nouvelle autorité de validation et ne permet pas au LLM de trancher librement une contradiction. Il orchestre le complément de preuve et soumet le dossier au Validation Engine, au Deduplication Engine et à l'Opportunity Engine déjà définis.
+
+#### Déclencheurs et création du dossier de résolution
+
+Une résolution est demandée par une règle explicite, à partir d'un résultat déterministe de validation, de matching ou d'actualisation. Le dossier conserve au minimum :
+- l'identifiant canonique ou les identifiants des opportunités concernées ;
+- les Source Items et versions qui motivent le blocage ;
+- les champs ou rapprochements concernés ;
+- les valeurs contradictoires, absentes ou ambiguës et leurs statuts ;
+- le motif codé du déclenchement et la criticité ;
+- les preuves déjà disponibles, leurs dates, leur provenance et leur portée ;
+- les recherches et tentatives antérieures, limites et budget restant ;
+- la prochaine condition de réévaluation.
+
+Un score de confiance bas du LLM pris isolément ne suffit pas à créer un blocage métier. Le motif doit être rattaché à une anomalie observable, une preuve absente sur un champ critique, une contradiction crédible ou une décision de matching incertaine.
+
+Les déclencheurs simultanés sur le même dossier, les mêmes champs et des versions compatibles sont coalescés. Une nouvelle version d'une preuve, d'un Source Item ou d'une opportunité peut rouvrir le dossier si elle change réellement les informations utiles. Un échec sans nouvelle donnée pertinente ne provoque pas une répétition immédiate.
+
+#### Criticité des champs
+
+Les champs sont distingués selon leur conséquence métier :
+
+| Niveau | Exemples | Règle |
+|---|---|---|
+| Critique pour l'admissibilité ou la décision | Échéance, ouverture/fermeture, annulation, nationalité/résidence admissible, niveau d'études, frais ou financement déterminant, lien de candidature | Une contradiction ou absence bloquante empêche de présenter le champ comme confirmé et peut maintenir l'opportunité en REVIEW_REQUIRED |
+| Important mais non bloquant selon le cas | Description détaillée, calendrier secondaire, contact, modalités complémentaires | Peut rester incertain si les critères minimaux de publication demeurent satisfaits et si l'incertitude est explicitement présentée |
+| Facultatif ou descriptif | Texte de présentation, métadonnées secondaires, éléments éditoriaux | Son absence ne doit pas déclencher à elle seule un blocage de publication |
+
+Cette classification est déterminée par catégorie et par usage. Un champ peut être critique dans un cas d'usage (par exemple une nationalité expressément limitée) et facultatif dans un autre. Les règles sont explicites, versionnées et testées ; le modèle ne les invente pas à l'exécution.
+
+#### Séquence de résolution automatique
+
+1. **Qualification du blocage.** Le Validation Engine ou Deduplication Engine signale le problème, le champ, la preuve et la règle concernés. L'opportunité ou le rapprochement est placé dans l'état prudent approprié sans transition de publication non justifiée.
+2. **Réutilisation des preuves existantes.** Le workflow récupère les Source Items, documents, assertions, observations et décisions de matching déjà disponibles. Une recherche externe ne part pas si les preuves actuelles permettent déjà de résoudre le dossier.
+3. **Formulation des questions factuelles.** Le workflow transforme les champs bloquants en questions concrètes : quelle est la date officielle, quelle nationalité est admise, quelle session est concernée, quel montant est applicable ou si l'annonce est toujours ouverte.
+4. **Planification ciblée.** Le Search Planner sélectionne les sources officielles ou directement responsables, puis des sources indépendantes pertinentes si une corroboration est nécessaire. La requête est limitée aux questions et à l'identité concernées.
+5. **Contrôle de gouvernance.** Source Governance vérifie l'autorisation, les conditions d'utilisation, robots.txt, les limites d'accès, quotas et fréquences avant chaque collecte. Aucune source interdite, authentification non autorisée ou technique de contournement n'est utilisée.
+6. **Collecte et traitement partagés.** Les nouveaux contenus suivent HTTP-first/connecteurs autorisés, Ingestion Engine, AI Analyzer, Validation Engine et Deduplication Engine. Ils deviennent des Source Items avec identité, version et provenance ; ils ne sont pas ajoutés directement comme faits canoniques.
+7. **Comparaison des preuves.** Les anciennes et nouvelles preuves sont comparées par autorité, fraîcheur, indépendance, précision et portée. Une page officielle ancienne n'est pas mécaniquement prioritaire sur sa mise à jour officielle récente ; plusieurs reprises du même communiqué ne comptent pas comme plusieurs preuves indépendantes.
+8. **Réévaluation champ par champ.** Chaque assertion concernée est évaluée séparément. La preuve d'un champ ne résout pas automatiquement les autres ; une valeur inférée demeure distinguée d'une valeur explicitement annoncée.
+9. **Réévaluation de l'opportunité.** Le Validation Engine produit les niveaux de vérification et motifs requis. Le workflow vérifie que les critères minimaux de publication sont remplis et que les contradictions critiques sont résolues.
+10. **Décision de matching séparée.** Lorsque le dossier concerne l'identité, le Matching Engine réévalue le lien possible entre Source Items et opportunités canoniques. Une similarité, un score sémantique ou une réponse LLM ne suffit jamais à fusionner.
+11. **Application du résultat.** L'Opportunity Engine applique uniquement une transition métier autorisée. Si les preuves demeurent insuffisantes, le blocage est maintenu et le motif est conservé.
+12. **Propagation contrôlée.** Une transition publiable ou une correction confirmée peut déclencher la synchronisation prévue par 19.5 et les recalculs concernés. Une opportunité encore bloquée n'est pas transmise comme vérifiée ou publiable.
+13. **Clôture ou attente.** Le dossier est fermé uniquement lorsque les questions bloquantes sont résolues ou qu'une décision finale explicite (rejet justifié ou maintien non résolu) est enregistrée. Une attente n'est réexaminée qu'à la suite d'un événement pertinent ou d'une prochaine échéance planifiée.
+
+#### Règles de décision
+
+| Situation constatée | Décision automatique |
+|---|---|
+| Preuves suffisantes, concordantes et de portée adaptée | Lever le blocage et repasser par le cycle normal de validation puis de publication |
+| Champ non essentiel absent | Conserver UNKNOWN/MISSING et permettre la publication uniquement si les exigences minimales sont satisfaites ; afficher l'inconnu sans supposition |
+| Contradiction critique non résolue | Maintenir REVIEW_REQUIRED/CONFLICTING selon la dimension concernée ; aucune publication comme opportunité vérifiée |
+| Source officielle inaccessible | Ne pas déduire la vérité ou la fausseté ; chercher une autre source autorisée si utile, sinon maintenir l'incertitude |
+| Contenu manifestement invalide ou hors périmètre | Rejeter avec règle explicite, preuve et motif traçables |
+| Rapprochement fortement établi sans contradiction bloquante | Proposer la décision de rattachement au Matching Engine selon ses règles ; l'application reste déterministe |
+| Rapprochement incertain ou preuve d'identité contradictoire | Maintenir DISTINCT/UNCERTAIN selon le contrat ; conserver les opportunités séparées et rechercher de nouvelles preuves pertinentes |
+| Signal de similarité seul | Ne produit aucune fusion et ne lève aucun blocage |
+| Dossier épuisant son budget sans preuve nouvelle | Arrêter les relances automatiques immédiates ; conserver le dossier non résolu et attendre un nouvel événement ou une échéance prévue |
+| Preuve nouvelle qui résout un champ | Réévaluer ce champ et les invariants qui en dépendent, sans modifier les champs indépendants |
+
+La publication n'est pas bloquée par une simple absence de corroboration si une source unique est suffisamment officielle, pertinente, fraîche et complète pour les champs essentiels. La quantité de sources ne remplace pas l'évaluation de leur autorité et de leur portée.
+
+Aucun délai dépassé ne provoque une publication automatique. L'absence de réponse n'est ni une preuve d'annulation, ni une preuve de validation.
+
+#### États et reprise du dossier
+
+REVIEW_REQUIRED est un état de besoin de résolution automatique, pas une affectation à un humain. Il reste distinct :
+- de l'état de validation (UNVERIFIED, PARTIALLY_VERIFIED, VERIFIED, CONFLICTING, REVIEW_REQUIRED, INVALID) ;
+- du statut de l'opportunité canonique ;
+- de la décision de matching ;
+- de l'état d'exécution du workflow ;
+- de l'état de livraison EventLink.
+
+L'Orchestrator conserve l'état des tâches, tentatives, dépendances, budgets et délais. Le dossier de résolution conserve les questions ouvertes et la provenance des preuves ; il n'invente pas un nouvel état métier concurrent.
+
+Le workflow peut être suspendu en attente d'un événement, d'une nouvelle version de source ou d'une prochaine échéance. Il n'interroge pas indéfiniment les mêmes sources et ne réessaie pas à l'identique après un refus permanent. Les incidents techniques suivent la politique transverse de 19.9.
+
+#### Traçabilité, ressources et absence de dépendance humaine
+
+Chaque résolution conserve les champs bloquants, versions, observations, sources consultées, requêtes, règles, comparaisons, limites et décision automatique. Les journaux contiennent des références opaques et des métadonnées minimales, jamais des secrets ou des contenus personnels non nécessaires.
+
+Les relances sont bornées par dossier, source, temps, coût et quotas globaux. Les résultats sont mis en cache lorsque cela est sûr ; une nouvelle résolution n'est lancée que si un fait, une source, une version ou une condition d'accès a changé.
+
+Le propriétaire du projet peut consulter un dossier et intervenir manuellement à titre facultatif. Aucun opérateur ne reçoit une tâche obligatoire et aucune publication ne dépend d'une validation humaine.
+
+#### Critères d'acceptation
+
+Le scénario est accepté lorsque les tests démontrent que :
+
+1. un champ critique manquant ou contradictoire crée un besoin de résolution traçable ;
+2. une faible confiance LLM sans anomalie observable ne suffit pas à bloquer une opportunité ;
+3. les preuves existantes sont consultées avant toute nouvelle collecte ;
+4. chaque recherche complémentaire est ciblée et autorisée par Source Governance ;
+5. les contenus nouveaux suivent le pipeline normal de 19.1 et 19.2 ;
+6. chaque valeur est évaluée par champ et conserve son propre statut et ses preuves ;
+7. la source officielle, la fraîcheur, la portée et l'indépendance sont prises en compte ;
+8. des copies d'une même annonce ne sont pas comptées comme corroborations indépendantes ;
+9. une source inaccessible ne vaut ni confirmation ni invalidation ;
+10. une absence d'information facultative peut rester inconnue sans invention ;
+11. une contradiction critique non résolue interdit la publication comme opportunité vérifiée ;
+12. l'épuisement du budget ne transforme pas l'incertitude en succès ni en échec métier ;
+13. aucun délai ou retry épuisé ne provoque une publication automatique ;
+14. les rapprochements incertains restent séparés et aucune similarité seule ne fusionne ;
+15. une preuve nouvelle ne modifie que les assertions et invariants concernés ;
+16. les dossiers non résolus attendent un événement pertinent ou une prochaine échéance au lieu de boucler ;
+17. les décisions, preuves et raisons sont conservées sans exposition inutile de données ;
+18. le fonctionnement ne dépend d'aucun opérateur ou service de modération humain ;
+19. une résolution qui permet la publication repasse par le cycle métier normal et la synchronisation 19.5 ;
+20. les états de validation, statut canonique, matching, tâche et livraison demeurent distincts.
+
+#### Limites et décisions reportées
+
+Cette décision formalise le parcours automatique et les règles qualitatives de résolution. Le nombre maximal de relances, les intervalles de refroidissement, les budgets chiffrés par catégorie, les seuils numériques de matching et de validation, ainsi que les délais d'attente seront calibrés sur les jeux d'essai et les mesures de l'étape 5.
+
+Le propriétaire peut consulter ou corriger une configuration lorsqu'il le décide, mais aucun écran de modération, service humain, contrat d'assignation ou SLA de vérification humaine n'est ajouté au périmètre.
+
+Aucun code, file de modération réelle, interface opérateur, service externe ou table supplémentaire n'est créé par cette décision.
 
 ## Règle de maintenance du document
 
