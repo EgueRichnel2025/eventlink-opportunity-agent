@@ -1,91 +1,186 @@
-"""Tests for scoped source authorization records."""
+"""Tests for immutable, explicitly scoped source authorization records."""
 
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from opportunity_agent.domain.shared.identifiers import new_entity_id
+from opportunity_agent.domain.shared.errors import InvalidValueObject
 from opportunity_agent.domain.source_governance.entities.source_authorization import (
     SourceAuthorization,
 )
-from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
-    SourceGovernanceStatus,
+from opportunity_agent.domain.source_governance.value_objects.approved_scope import (
+    ApprovedScope,
+    ApprovedUse,
 )
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    GovernanceStatus,
+    SourceAccessMethod,
+    SourceOperation,
+)
+
+NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+
+
+def make_scope() -> ApprovedScope:
+    return ApprovedScope(
+        uses=frozenset(
+            {
+                ApprovedUse(
+                    access_method=SourceAccessMethod.OFFICIAL_API,
+                    operation=SourceOperation.DISCOVER,
+                    content_type="application/json",
+                    purpose="opportunity_discovery",
+                )
+            }
+        )
+    )
 
 
 def make_authorization(**overrides: object) -> SourceAuthorization:
-    now = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
-    values: dict[str, object] = {
-        "authorization_id": new_entity_id(),
-        "source_id": new_entity_id(),
-        "access_method": "official_api",
-        "content_type": "opportunity_listing",
-        "purpose": "discovery",
-        "operation": "search",
-        "governance_status": SourceGovernanceStatus.APPROVED,
-        "policy_reference": "https://source.example/terms",
-        "policy_reviewed_at": now,
-        "policy_version": "2026-12",
-        "review_due_at": now + timedelta(days=90),
-    }
-    values.update(overrides)
-    return SourceAuthorization(**values)  # type: ignore[arg-type]
-
-
-def test_authorization_matches_only_its_exact_scope() -> None:
-    authorization = make_authorization()
-
-    assert authorization.matches_scope(
-        source_id=authorization.source_id,
-        access_method="official_api",
-        content_type="opportunity_listing",
-        purpose="discovery",
-        operation="search",
+    return SourceAuthorization.register("Official opportunity API").approve(
+        scope=overrides.get("scope", make_scope()),  # type: ignore[arg-type]
+        policy_reference=str(overrides.get("policy_reference", "https://source.example/terms")),
+        policy_version=str(overrides.get("policy_version", "2026-12")),
+        reviewed_at=overrides.get("reviewed_at", NOW),  # type: ignore[arg-type]
+        review_due_at=overrides.get("review_due_at", NOW + timedelta(days=90)),  # type: ignore[arg-type]
     )
-    assert not authorization.matches_scope(
-        source_id=authorization.source_id,
-        access_method="official_api",
-        content_type="opportunity_listing",
-        purpose="discovery",
-        operation="fetch_details",
-    )
+
+
+def test_approved_use_rejects_untyped_method_and_operation_strings() -> None:
+    with pytest.raises(InvalidValueObject):
+        ApprovedUse(
+            access_method="PUBLIC_FEED",  # type: ignore[arg-type]
+            operation=SourceOperation.DISCOVER,
+            content_type="application/rss+xml",
+            purpose="opportunity_discovery",
+        )
+    with pytest.raises(InvalidValueObject):
+        ApprovedUse(
+            access_method=SourceAccessMethod.PUBLIC_FEED,
+            operation="DISCOVER",  # type: ignore[arg-type]
+            content_type="application/rss+xml",
+            purpose="opportunity_discovery",
+        )
 
 
 def test_authorization_is_immutable() -> None:
     authorization = make_authorization()
 
     with pytest.raises(FrozenInstanceError):
-        authorization.governance_status = SourceGovernanceStatus.SUSPENDED  # type: ignore[misc]
+        authorization.governance_status = GovernanceStatus.SUSPENDED  # type: ignore[misc]
 
 
-def test_empty_scope_dimensions_are_rejected() -> None:
-    with pytest.raises(ValueError, match="access_method must not be empty"):
-        make_authorization(access_method=" ")
+def test_authorization_normalizes_policy_references() -> None:
+    authorization = make_authorization(
+        policy_reference=" https://source.example/terms ",
+        policy_version=" 2026-12 ",
+    )
+
+    assert authorization.policy_reference == "https://source.example/terms"
+    assert authorization.policy_version == "2026-12"
 
 
-def test_scope_dimensions_with_surrounding_whitespace_are_rejected() -> None:
-    with pytest.raises(ValueError, match="purpose must not contain surrounding whitespace"):
-        make_authorization(purpose=" discovery ")
-
-
-def test_policy_review_timestamp_must_be_timezone_aware() -> None:
-    with pytest.raises(ValueError, match="policy_reviewed_at must be timezone-aware"):
-        make_authorization(policy_reviewed_at=datetime(2026, 12, 14, 12, 0))
+def test_authorization_requires_timezone_aware_review_times() -> None:
+    with pytest.raises(InvalidValueObject):
+        make_authorization(reviewed_at=datetime(2026, 12, 14, 12, 0))
 
 
 def test_review_deadline_must_not_precede_policy_review() -> None:
-    now = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
-    with pytest.raises(ValueError, match="review_due_at must not precede"):
-        make_authorization(review_due_at=now - timedelta(seconds=1))
+    with pytest.raises(InvalidValueObject):
+        make_authorization(review_due_at=NOW - timedelta(seconds=1))
 
 
-def test_review_deadline_is_explicit_and_timezone_aware() -> None:
+def test_registration_starts_in_review_required_state() -> None:
+    authorization = SourceAuthorization.register("Official opportunity API")
+
+    assert authorization.governance_status is GovernanceStatus.REVIEW_REQUIRED
+    assert authorization.approved_scope is None
+
+
+def test_approval_can_be_replaced_only_with_an_explicit_scope() -> None:
     authorization = make_authorization()
-    now = authorization.policy_reviewed_at
+    suspended = authorization.suspend()
 
-    assert not authorization.is_review_due(now)
-    assert authorization.is_review_due(authorization.review_due_at)  # type: ignore[arg-type]
+    assert suspended.governance_status is GovernanceStatus.SUSPENDED
+    assert suspended.approved_scope == authorization.approved_scope
+    assert authorization.governance_status is GovernanceStatus.APPROVED
 
-    with pytest.raises(ValueError, match="at must be timezone-aware"):
-        authorization.is_review_due(datetime(2027, 3, 14, 12, 0))
+
+def test_authorization_rejects_blank_source_and_policy_metadata() -> None:
+    with pytest.raises(InvalidValueObject):
+        SourceAuthorization.register("  ")
+    with pytest.raises(InvalidValueObject):
+        make_authorization(policy_reference="  ")
+    with pytest.raises(InvalidValueObject):
+        make_authorization(policy_version="  ")
+
+
+def test_approved_scope_rejects_empty_and_wildcard_permissions() -> None:
+    with pytest.raises(InvalidValueObject):
+        ApprovedScope(uses=frozenset())
+    with pytest.raises(InvalidValueObject):
+        ApprovedUse(
+            access_method=SourceAccessMethod.OFFICIAL_API,
+            operation=SourceOperation.DISCOVER,
+            content_type="*/*",
+            purpose="opportunity_discovery",
+        )
+    with pytest.raises(InvalidValueObject):
+        ApprovedUse(
+            access_method=SourceAccessMethod.OFFICIAL_API,
+            operation=SourceOperation.DISCOVER,
+            content_type="application/json",
+            purpose="*",
+        )
+
+
+def test_approved_scope_requires_complete_exact_permission_tuples() -> None:
+    with pytest.raises(InvalidValueObject):
+        ApprovedUse(
+            access_method=SourceAccessMethod.OFFICIAL_API,
+            operation=SourceOperation.DISCOVER,
+            content_type=" ",
+            purpose="opportunity_discovery",
+        )
+    with pytest.raises(InvalidValueObject):
+        ApprovedUse(
+            access_method=SourceAccessMethod.OFFICIAL_API,
+            operation=SourceOperation.DISCOVER,
+            content_type="application/json",
+            purpose=" ",
+        )
+
+
+def test_approved_scope_does_not_create_cross_product_permissions() -> None:
+    scope = ApprovedScope(
+        uses=frozenset(
+            {
+                ApprovedUse(
+                    access_method=SourceAccessMethod.OFFICIAL_API,
+                    operation=SourceOperation.DISCOVER,
+                    content_type="application/json",
+                    purpose="opportunity_discovery",
+                ),
+                ApprovedUse(
+                    access_method=SourceAccessMethod.PUBLIC_FEED,
+                    operation=SourceOperation.DISCOVER,
+                    content_type="application/rss+xml",
+                    purpose="opportunity_discovery",
+                ),
+            }
+        )
+    )
+
+    assert scope.allows(
+        method=SourceAccessMethod.OFFICIAL_API,
+        operation=SourceOperation.DISCOVER,
+        content_type="application/json",
+        purpose="opportunity_discovery",
+    )
+    assert not scope.allows(
+        method=SourceAccessMethod.OFFICIAL_API,
+        operation=SourceOperation.DISCOVER,
+        content_type="application/rss+xml",
+        purpose="opportunity_discovery",
+    )

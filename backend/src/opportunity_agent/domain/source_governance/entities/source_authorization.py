@@ -1,83 +1,101 @@
-"""A reviewed authorization for one precise source-use scope."""
+"""Immutable source authorization record with explicit governance changes."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
-from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.domain.shared.errors import InvalidValueObject, InvariantViolation
+from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
+from opportunity_agent.domain.source_governance.value_objects.approved_scope import ApprovedScope
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
-    SourceGovernanceStatus,
+    GovernanceStatus,
 )
 
 
-def _require_non_empty(value: str, field_name: str) -> None:
-    if not value or not value.strip():
-        raise ValueError(f"{field_name} must not be empty")
-    if value != value.strip():
-        raise ValueError(f"{field_name} must not contain surrounding whitespace")
-
-
-def _require_aware(value: datetime, field_name: str) -> None:
+def _require_aware(value: datetime, field: str) -> None:
     if value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError(f"{field_name} must be timezone-aware")
+        raise InvalidValueObject(f"{field} must be timezone-aware.")
 
 
 @dataclass(frozen=True, slots=True)
 class SourceAuthorization:
-    """Documented decision for one source/method/content/purpose/operation tuple.
+    """Governance record for one logical source and its reviewed policy."""
 
-    Multiple records may exist for one source so that a restriction or
-    suspension can apply to one use scope without implicitly revoking others.
-    """
-
-    authorization_id: EntityId
     source_id: EntityId
-    access_method: str
-    content_type: str
-    purpose: str
-    operation: str
-    governance_status: SourceGovernanceStatus
-    policy_reference: str
-    policy_reviewed_at: datetime
+    source_name: str
+    governance_status: GovernanceStatus
+    approved_scope: ApprovedScope | None = None
+    policy_reference: str | None = None
     policy_version: str | None = None
+    reviewed_at: datetime | None = None
     review_due_at: datetime | None = None
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "access_method",
-            "content_type",
-            "purpose",
-            "operation",
-            "policy_reference",
-        ):
-            _require_non_empty(getattr(self, field_name), field_name)
-        if self.policy_version is not None:
-            _require_non_empty(self.policy_version, "policy_version")
-
-        _require_aware(self.policy_reviewed_at, "policy_reviewed_at")
+        name = self.source_name.strip()
+        if not name:
+            raise InvalidValueObject("Source name must not be blank.")
+        object.__setattr__(self, "source_name", name)
+        if self.reviewed_at is not None:
+            _require_aware(self.reviewed_at, "reviewed_at")
         if self.review_due_at is not None:
             _require_aware(self.review_due_at, "review_due_at")
-            if self.review_due_at < self.policy_reviewed_at:
-                raise ValueError("review_due_at must not precede policy_reviewed_at")
+        if self.reviewed_at and self.review_due_at and self.review_due_at < self.reviewed_at:
+            raise InvalidValueObject("Review due date must not precede the review date.")
+        if self.governance_status is GovernanceStatus.APPROVED:
+            required = (
+                self.approved_scope,
+                self.policy_reference,
+                self.policy_version,
+                self.reviewed_at,
+            )
+            if any(value is None for value in required):
+                raise InvariantViolation(
+                    "APPROVAL_REQUIRES_EVIDENCE",
+                    "An approved source requires a bounded scope and reviewed policy reference.",
+                )
+            if not self.policy_reference or not self.policy_reference.strip():
+                raise InvalidValueObject("Policy reference must not be blank.")
+            if not self.policy_version or not self.policy_version.strip():
+                raise InvalidValueObject("Policy version must not be blank.")
+            object.__setattr__(self, "policy_reference", self.policy_reference.strip())
+            object.__setattr__(self, "policy_version", self.policy_version.strip())
 
-    def matches_scope(
-        self,
-        *,
-        source_id: EntityId,
-        access_method: str,
-        content_type: str,
-        purpose: str,
-        operation: str,
-    ) -> bool:
-        """Return whether this authorization describes the exact requested scope."""
-        return (
-            self.source_id == source_id
-            and self.access_method == access_method
-            and self.content_type == content_type
-            and self.purpose == purpose
-            and self.operation == operation
+    @classmethod
+    def register(cls, source_name: str) -> SourceAuthorization:
+        """Register a source without granting permission to access it."""
+        return cls(
+            source_id=new_entity_id(),
+            source_name=source_name,
+            governance_status=GovernanceStatus.REVIEW_REQUIRED,
         )
 
-    def is_review_due(self, at: datetime) -> bool:
-        """Return whether the authorization has reached its review deadline."""
-        _require_aware(at, "at")
-        return self.review_due_at is not None and at >= self.review_due_at
+    def approve(
+        self,
+        *,
+        scope: ApprovedScope,
+        policy_reference: str,
+        policy_version: str,
+        reviewed_at: datetime,
+        review_due_at: datetime | None = None,
+    ) -> SourceAuthorization:
+        """Record a new documented approval; never infer one from availability."""
+        return replace(
+            self,
+            governance_status=GovernanceStatus.APPROVED,
+            approved_scope=scope,
+            policy_reference=policy_reference,
+            policy_version=policy_version,
+            reviewed_at=reviewed_at,
+            review_due_at=review_due_at,
+        )
+
+    def require_review(self) -> SourceAuthorization:
+        """Suspend new uses pending review while preserving the prior scope."""
+        return replace(self, governance_status=GovernanceStatus.REVIEW_REQUIRED)
+
+    def suspend(self) -> SourceAuthorization:
+        """Suspend use as a precaution or following a temporary revocation."""
+        return replace(self, governance_status=GovernanceStatus.SUSPENDED)
+
+    def reject(self) -> SourceAuthorization:
+        """Reject a source or method that is incompatible with project policy."""
+        return replace(self, governance_status=GovernanceStatus.REJECTED)

@@ -1,1 +1,1 @@
-"""Source governance domain: approved use scopes and operational access."""
+"""Source authorization and usage-governance domain."""

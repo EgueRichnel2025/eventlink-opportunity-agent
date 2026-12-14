@@ -4,15 +4,19 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from opportunity_agent.domain.shared.errors import InvariantViolation, InvalidValueObject
+from opportunity_agent.domain.shared.errors import InvalidValueObject, InvariantViolation
 from opportunity_agent.domain.source_governance.entities.source_authorization import (
     SourceAuthorization,
 )
 from opportunity_agent.domain.source_governance.policies.source_usage_policy import (
     SourceUsagePolicy,
+    UsageDecision,
     UsageDenialReason,
 )
-from opportunity_agent.domain.source_governance.value_objects.approved_scope import ApprovedScope
+from opportunity_agent.domain.source_governance.value_objects.approved_scope import (
+    ApprovedScope,
+    ApprovedUse,
+)
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
     OperationalStatus,
@@ -25,10 +29,22 @@ NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 
 def approved_scope() -> ApprovedScope:
     return ApprovedScope(
-        access_methods=frozenset({SourceAccessMethod.PUBLIC_FEED}),
-        operations=frozenset({SourceOperation.DISCOVER, SourceOperation.FETCH_DETAILS}),
-        content_types=frozenset({"application/rss+xml", "text/html"}),
-        purposes=frozenset({"opportunity_discovery"}),
+        uses=frozenset(
+            {
+                ApprovedUse(
+                    access_method=SourceAccessMethod.PUBLIC_FEED,
+                    operation=SourceOperation.DISCOVER,
+                    content_type="application/rss+xml",
+                    purpose="opportunity_discovery",
+                ),
+                ApprovedUse(
+                    access_method=SourceAccessMethod.PUBLIC_FEED,
+                    operation=SourceOperation.FETCH_DETAILS,
+                    content_type="text/html",
+                    purpose="opportunity_discovery",
+                ),
+            }
+        )
     )
 
 
@@ -112,6 +128,18 @@ def test_method_content_type_and_purpose_are_each_scoped() -> None:
     )
 
 
+def test_policy_does_not_combine_dimensions_from_separate_approved_uses() -> None:
+    source = approved_source()
+
+    decision = evaluate(
+        source,
+        operation=SourceOperation.FETCH_DETAILS,
+        content_type="application/rss+xml",
+    )
+
+    assert decision.denial_reason is UsageDenialReason.OPERATION_OUTSIDE_SCOPE
+
+
 def test_review_suspension_and_rejection_revoke_usage() -> None:
     source = approved_source()
 
@@ -139,3 +167,24 @@ def test_review_dates_must_be_timezone_aware_and_ordered() -> None:
             reviewed_at=NOW,
             review_due_at=NOW - timedelta(seconds=1),
         )
+
+
+def test_policy_rejects_naive_evaluation_time() -> None:
+    with pytest.raises(ValueError, match="timezone-aware"):
+        evaluate(approved_source(), at=datetime(2026, 12, 14, 12, 0))
+
+
+def test_policy_fails_closed_for_corrupt_approved_scope() -> None:
+    source = approved_source()
+    object.__setattr__(source, "approved_scope", None)
+
+    decision = evaluate(source)
+
+    assert decision.denial_reason is UsageDenialReason.APPROVED_SCOPE_MISSING
+
+
+def test_usage_decision_enforces_allowed_and_denied_shape() -> None:
+    with pytest.raises(ValueError):
+        UsageDecision(True, UsageDenialReason.GOVERNANCE_NOT_APPROVED)
+    with pytest.raises(ValueError):
+        UsageDecision(False)
