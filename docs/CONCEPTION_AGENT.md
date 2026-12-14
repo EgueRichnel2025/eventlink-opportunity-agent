@@ -2331,7 +2331,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; versions exactes, compatibilité, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5, après les scénarios de l’étape 4** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
-| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.4 validées le 2026-12-14 ; découverte communautaire, traitement canonique, recherche ponctuelle et veille persistante documentés ; synchronisation, assistance, actualisation et résilience à formaliser** |
+| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.5 validées le 2026-12-14 ; découverte communautaire, traitement canonique, recherche ponctuelle, veille persistante et synchronisation EventLink documentés ; assistance, actualisation et résilience à formaliser** |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
 ### Politique de commits Git
@@ -2503,6 +2503,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Traitement des publications et constitution des opportunités canoniques | Déduplication technique des Source Items avant analyse ; versions de publication distinctes ; extraction par champ et preuves conservées ; rapprochement prudent avec contraintes CANNOT_LINK ; consolidation par champ sans écrasement d'une preuve supérieure ; validation et cycle de vie séparés ; correction des fusions traçable | **VALIDÉ — section 19.2** |
 | Recherche personnalisée ponctuelle et recommandations | Commande EventLink authentifiée, idempotente et versionnée ; référence de profil opaque et critères minimaux ; consultation du catalogue prioritaire ; découverte externe seulement si la couverture est insuffisante ; contraintes impératives avant préférences ; critères SATISFIED/NOT_SATISFIED/UNKNOWN ; recommandation explicable ; contrôle final de version et d'autorisation avant livraison | **VALIDÉ — section 19.3** |
 | Veille personnalisée persistante | Veille et profil maîtres détenus par EventLink ; déclencheurs événementiels sur nouvelles opportunités et changements significatifs, complétés par évaluations planifiées ; coalescence/idempotence des déclencheurs ; réévaluation ciblée sur version de critères valide ; recommandations versionnées et différentielles ; suspension, révocation, purge et contrôle d'autorisation avant chaque livraison | **VALIDÉ — section 19.4** |
+| Synchronisation des opportunités et recommandations avec EventLink | Deux flux métier distincts ; événements immuables et versionnés ; outbox transactionnelle ; livraison idempotente ; accusé technique séparé de la confirmation métier ; contrôle d'ordre des versions ; réconciliation avant renvoi incertain ; correction canonique traçable ; authentification et signature des échanges | **VALIDÉ — section 19.5** |
 
 ## 15. Journal des décisions
 | Date | Décision / évolution | Conséquence |
@@ -2646,6 +2647,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation du traitement des publications et de la constitution des opportunités canoniques (décision 19.2). | Le traitement distingue la déduplication technique des Source Items, la détection de publications modifiées, le rapprochement métier et la consolidation des opportunités. Chaque assertion de champ conserve sa preuve, sa provenance, sa nature (explicite, inférée, manquante ou contradictoire) et les références de version. Le Matching Engine produit des décisions explicables ; une similarité seule ou un score IA ne provoque aucune fusion. Les éditions distinctes et contraintes CANNOT_LINK sont respectées. Les états de preuve/validation restent distincts du cycle de vie canonique ; les corrections sont versionnées, idempotentes et traçables. |
 | 2026-12-14 | Validation de la recherche personnalisée ponctuelle et des recommandations (décision 19.3). | EventLink transmet une demande authentifiée, idempotente, assortie d'une référence de profil opaque, de critères minimaux et de leur version. Le catalogue canonique est consulté en priorité ; une recherche externe ciblée n'est lancée que si la couverture est insuffisante et dans les limites autorisées. Le Recommendation Engine applique les contraintes impératives avant les préférences et conserve SATISFIED, NOT_SATISFIED et UNKNOWN sans convertir l'inconnu en satisfaction. Les résultats sont explicables, contextualisés et versionnés ; la version et l'autorisation sont vérifiées à nouveau avant livraison. EventLink conserve la propriété des profils, de l'affichage et des notifications ; une révocation bloque les traitements personnalisés différés et déclenche les règles REV-06. |
 | 2026-12-14 | Validation de la veille personnalisée persistante (décision 19.4). | EventLink reste propriétaire des veilles, profils, critères et autorisations. Les évaluations sont déclenchées par les créations et modifications importantes du catalogue ainsi que par des échéances planifiées et des changements de critères. Les déclencheurs simultanés sont coalescés par identité logique et versions pour éviter les calculs redondants. Le système sélectionne uniquement les veilles potentiellement concernées, réévalue leurs opportunités avec la dernière version autorisée, compare les résultats antérieurs et ne produit un événement que pour une création, modification ou invalidation réelle de recommandation. Les livraisons sont versionnées, idempotentes et revalidées avant envoi ; suspension, expiration, révocation, suppression et désynchronisation arrêtent les traitements concernés. EventLink reste seul responsable de l'affichage et des notifications. |
+| 2026-12-14 | Validation de la synchronisation des opportunités et recommandations avec EventLink (décision 19.5). | La synchronisation est séparée en deux flux : mutations du catalogue d'opportunités et changements de recommandations personnalisées. Chaque mutation locale transmissible et son événement outbox sont enregistrés atomiquement dans PostgreSQL ; l'événement est immuable, versionné, stablement identifié et livré de façon idempotente. L'accusé technique d'EventLink ne vaut pas confirmation métier : seuls le retour métier positif ou la réconciliation distante permettent de déclarer l'opération confirmée. Les réponses perdues sont vérifiées avant renvoi, les versions anciennes ne régressent pas l'état distant, et les divergences non résolues sont mises en quarantaine. Les corrections canoniques conservent leur filiation et EventLink reste responsable de l'affichage et des notifications. Les transports sont authentifiés, signés et protégés contre le rejeu ; les endpoints et contrats détaillés restent à convenir avec EventLink. |
 | 2026-12-14 | Définition des contrôles d'architecture et de conformité du dépôt (décision 18.22). | Un contrôle interne AST/graphe d'imports, exécuté localement et dans pytest/CI, vérifie frontières, cycles, imports interdits, modèles ORM et secrets. Les contrôles rapides de qualité, tests, sécurité, build et Compose deviennent bloquants avant fusion ; les campagnes lentes restent séparées. |
 | 2026-12-14 | Validation de `icalendar` pour le parsing initial des calendriers — décision 17.85. | `icalendar` 7.3.3 est retenu pour parser les fichiers iCalendar `.ics`, avec référence de version publiée le 8 décembre 2026, compatibilité Python 3.14 déclarée et licence BSD-2-Clause à revérifier lors du verrouillage. HTTPX réalise le téléchargement ; le parseur n'accède pas lui-même au réseau. Périmètre initial centré sur `VEVENT` ; `VTODO`, `VJOURNAL` et `VALARM` ne deviennent pas des opportunités. Conserver UID, dates, fuseaux/VTIMEZONE, propriétés utiles et provenance. Distinguer DATE, DATE-TIME UTC, DATE-TIME avec TZID et date/heure flottante ; aucune attribution arbitraire de fuseau. Préserver RRULE, RDATE, EXDATE et RECURRENCE-ID ; ne pas développer sans borne les occurrences. Aucun moteur additionnel de récurrence n'est retenu : `recurring-ical-events` (LGPL-3.0-or-later) est seulement un candidat soumis à revue de licence et d'architecture. Contenus et URL non fiables, tailles/profondeur/temps limités, erreurs explicites, UID interprété dans le contexte de la source. Versions, conversions temporelles, récurrences, licences et tests Python 3.14 à l'étape 3. |
 | 2026-12-14 | Validation du parsing initial de JSON Feed — décision 17.84. | Utiliser le module standard `json` de Python pour décoder JSON Feed et les modèles Pydantic déjà retenus pour valider et normaliser le format, sans dépendance spécialisée. Cibler JSON Feed 1.1 et accepter 1.0 en compatibilité ; reconnaître `application/feed+json` et `application/json` seulement lorsque le document valide effectivement le schéma JSON Feed. Exiger `version`, `title`, `items` et un identifiant `id` non vide pour chaque élément ingéré. Extraire les titres, URL, contenus texte/HTML, auteurs, tags, dates, pièces jointes et métadonnées lorsqu'ils existent ; préserver sans interprétation arbitraire les extensions inconnues. Limiter taille, profondeur, nombre d'éléments et ressources ; rejeter JSON invalide, clés dupliquées et constantes non standard ; contenus non fiables, provenance et réingestion idempotente. Une entrée absente d'un instantané ultérieur ne prouve pas sa suppression. Versions, limites, modèles et tests Python 3.14 à l'étape 3. |
@@ -8126,6 +8128,235 @@ Cette décision n'impose aucune fréquence de veille, seuil de changement signif
 Les noms exacts des événements, DTO, champs de persistance, index, contraintes SQL, endpoints, signatures, délais de reprise et modalités de réconciliation restent à formaliser. La conception interdit néanmoins les livraisons non idempotentes, le fan-out sans limite et la reprise sans vérification de version et d'autorisation.
 
 Aucun code, table, migration, tâche planifiée ou fichier de configuration n'est créé par cette décision.
+
+### 19.5 Synchronisation des opportunités et recommandations avec EventLink
+
+**DÉCISION VALIDÉE LE 14 DÉCEMBRE 2026.** La synchronisation est un processus durable entre Opportunity Agent et EventLink. Elle transmet les changements métier utiles sans confondre leur persistance locale, leur réception technique distante, leur intégration métier et leur présentation à l'utilisateur. Elle applique REV-03 (section 16.6) et le contrat de recommandation REV-07 (section 16.10) ; les corrections de rapprochement et de fusion respectent REV-08 (section 16.11).
+
+#### Objectif et séparation des flux
+
+Deux flux métier sont distingués et possèdent chacun leurs identités, versions, charges utiles, règles d'admissibilité et résultats :
+
+| Flux | Éléments transmis | Effet attendu chez EventLink |
+|---|---|---|
+| Synchronisation du catalogue | Création, mise à jour, expiration, annulation, archivage ou correction d'une opportunité canonique | Créer ou actualiser la représentation métier de l'opportunité dans le catalogue EventLink |
+| Synchronisation des recommandations | Création, actualisation, invalidation ou retrait logique d'une recommandation liée à un contexte personnalisé autorisé | Actualiser la représentation de recommandation, sans créer une seconde opportunité ni dupliquer le profil |
+
+Une opportunité canonique appartient au catalogue communautaire et ne contient pas les critères ou préférences d'un utilisateur. Une recommandation exprime une relation contextualisée entre une opportunité et une demande/profil autorisé ; elle ne devient pas une propriété de l'opportunité canonique.
+
+La création ou mise à jour d'une opportunité ne déclenche donc pas par elle-même une notification utilisateur. De même, une recommandation recalculée n'est pas automatiquement considérée comme affichée ou notifiée. EventLink reste responsable des comptes, profils, présentations, interactions et notifications.
+
+Les états de synchronisation sont distincts du cycle de vie canonique, de la validation des preuves, de l'état de la veille, de l'état de la recommandation et de l'état de la tâche.
+
+#### Principes structurants
+
+1. **Persistance préalable :** toute intention de synchronisation est persistée avant l'appel réseau.
+2. **Atomicité outbox :** la mutation métier locale et la création de son événement outbox sont enregistrées dans une même transaction PostgreSQL.
+3. **Identité stable :** chaque événement possède une identité immuable permettant la déduplication et la corrélation.
+4. **Versionnement monotone :** l'ordre des versions d'un même objet est vérifiable ; une version ancienne ne remplace jamais une plus récente.
+5. **Idempotence de bout en bout :** les redélivrances et répétitions n'appliquent pas plusieurs fois le même effet métier.
+6. **Confirmation explicite :** un accusé de réception technique ne prouve pas l'intégration métier.
+7. **Réconciliation :** après un timeout ou une réponse ambiguë, l'état distant est vérifié avant tout nouvel envoi logique.
+8. **Isolation des flux :** un échec de synchronisation des recommandations ne doit pas bloquer les mutations du catalogue, et inversement, sauf dépendance métier explicitement requise.
+9. **Sécurité :** les appels et webhooks sont authentifiés, signés ou vérifiés selon leur sens, protégés contre le rejeu et minimisés en données.
+10. **Aucun endpoint supposé :** les chemins, méthodes HTTP, champs exacts et versions de contrats sont convenus avec EventLink avant implémentation.
+
+#### Identité et enveloppe d'un événement
+
+Chaque événement transporte au minimum les informations logiques suivantes, à adapter au contrat d'intégration versionné :
+
+| Élément | Rôle |
+|---|---|
+| event_id | Identifiant unique et stable de l'événement |
+| event_type | Nature de l'opération : création, mise à jour, invalidation, correction, etc. |
+| schema_version | Version du contrat d'événement |
+| aggregate_type | Type d'objet concerné : opportunité ou recommandation |
+| aggregate_id | Identité canonique ou identité stable de recommandation |
+| aggregate_version | Version métier de l'objet concerné |
+| idempotency_key | Clé permettant de reconnaître la répétition d'une même opération |
+| occurred_at | Date de création logique de l'événement |
+| correlation_id | Référence du cycle, de la commande ou de la veille d'origine |
+| causation_id | Référence de l'événement ou de la commande à l'origine du changement, lorsqu'elle existe |
+| payload | Données minimales nécessaires à l'opération distante |
+
+Les noms ci-dessus décrivent le contrat logique ; ils ne préjugent pas des noms finaux des champs JSON, en-têtes ou colonnes. L'identité et le type de l'objet restent non ambigus, même si les deux flux utilisent un transport ou une enveloppe commune.
+
+Un événement déjà persisté est immuable. Si l'objet métier évolue avant la transmission, le système ne réécrit pas le contenu de l'événement existant : il crée une nouvelle révision/événement et applique une politique explicite de traitement des événements devenus obsolètes. L'historique des tentatives et la causalité sont conservés.
+
+#### Flux A — synchronisation du catalogue d'opportunités
+
+| Opération | Condition d'émission | Effet attendu |
+|---|---|---|
+| Création | Opportunité validée et transmissible selon le cycle de vie canonique | Créer ou retrouver l'identité métier distante |
+| Mise à jour | Changement canonique significatif et validé | Actualiser la même identité métier avec une version supérieure |
+| Expiration | Fin de validité confirmée selon les règles métier | Faire refléter l'état d'expiration |
+| Annulation | Annulation établie et documentée | Faire refléter l'état d'annulation |
+| Archivage | Transition métier justifiée | Mettre à jour l'état de présentation/catalogue prévu par le contrat |
+| Correction | Correction de données, d'identité ou de rapprochement | Appliquer une opération corrective traçable et reliée aux références affectées |
+
+Séquence :
+
+1. Le domaine applique et valide une mutation de l'opportunité canonique.
+2. Le cas d'usage détermine si cette mutation doit être propagée à EventLink et construit l'intention de synchronisation.
+3. Une transaction PostgreSQL persiste la nouvelle version canonique et l'événement outbox correspondant. Si la transaction échoue, ni la mutation ni l'intention ne sont considérées comme validées.
+4. Un publisher récupère les événements outbox admissibles et les transmet au workflow eventlink_synchronization/.
+5. Le workflow demande l'envoi à travers le port EventLinkGateway. Il ne construit pas lui-même la requête HTTP ; l'adaptateur de integrations/eventlink/ réalise le transport.
+6. L'événement est envoyé avec son identité et sa clé idempotente. EventLink vérifie le contrat et l'ordre de version, puis traite l'opération.
+7. L'agent enregistre séparément l'accusé technique et la confirmation métier.
+8. Une confirmation métier positive met à jour la référence EventLink et la version confirmée. Un rejet, timeout ou conflit conduit au traitement d'erreur ou à la réconciliation prévue.
+9. Les nouvelles versions sont propagées sans réécrire les événements historiques précédents.
+
+La relation entre canonical_opportunity_id et la référence métier EventLink est persistée. Elle est unique pour l'objet canonique selon les règles du contrat ; une réponse ambiguë ne crée pas une seconde association.
+
+#### Flux B — synchronisation des recommandations
+
+Le flux des recommandations est indépendant du flux catalogue, même si la même opportunité peut être référencée par les deux.
+
+| Opération | Condition d'émission | Effet attendu |
+|---|---|---|
+| RECOMMENDATION_CREATED | Première compatibilité admissible pour un contexte autorisé, sans recommandation initiale existante | Créer la représentation de recommandation |
+| RECOMMENDATION_UPDATED | Changement réel des raisons, du classement, du statut ou des informations pertinentes | Actualiser la même identité de recommandation avec une version supérieure |
+| RECOMMENDATION_INVALIDATED | Une contrainte impérative devient non satisfaite, ou une preuve/transition rend le résultat antérieur non valable | Marquer le résultat comme invalide ou retiré selon le contrat |
+| RECOMMENDATION_WITHDRAWN | La recommandation doit cesser d'être présentée, par exemple à la suite d'une révocation, expiration ou suppression de contexte | Retirer le résultat personnalisé de la présentation active selon les règles EventLink |
+
+Les noms sont des valeurs logiques proposées ; leur codification exacte doit être convenue dans le contrat EventLink.
+
+Chaque événement de recommandation référence une identité stable de recommandation, sa révision, l'opportunité canonique correspondante, la référence opaque du profil ou de la veille, la version de critères utilisée et les raisons nécessaires à l'explication. Les données transmises restent minimales : aucun nom, e-mail, coordonnées ou détail personnel sans nécessité contractuelle et autorisation explicite.
+
+Une mise à jour ne devient pas une nouvelle recommandation initiale. Une invalidation ne supprime pas l'opportunité du catalogue communautaire. Une recommandation issue d'une ancienne version de critères ne peut pas être présentée comme actuelle.
+
+Avant l'envoi, l'agent revalide l'autorisation, l'état de la veille ou de la demande, la version de critères et l'état de livraison. Si cette vérification est impossible, la livraison personnalisée est suspendue. Cette règle couvre également les reprises après timeout ou indisponibilité EventLink.
+
+EventLink décide de la présentation, du regroupement, de l'ordre visuel et des notifications. L'accusé ou la confirmation de synchronisation d'une recommandation ne prouve pas qu'elle a été affichée ou notifiée.
+
+#### Outbox transactionnelle et publication
+
+- L'outbox appartient au stockage transactionnel local et contient les événements à transmettre, leur identité, leur version, leur état de traitement et les métadonnées de reprise minimales.
+- La création d'un événement outbox est atomique avec la mutation métier qui le motive.
+- Le publisher lit les événements persistés et les remet au workflow de synchronisation ; il ne contient pas les règles métier de sélection ou de validation.
+- La publication vers le broker peut être répétée ; le consommateur doit donc être idempotent.
+- La transmission HTTP vers EventLink reste dans l'adaptateur prévu par integrations/eventlink/, derrière le port EventLinkGateway.
+- Les appels réseau, attentes du broker, signatures distantes et traitements IA ne sont jamais exécutés dans la transaction PostgreSQL qui a modifié l'objet métier.
+- Un événement en erreur reste récupérable après redémarrage ; la mémoire d'un publisher ou d'un worker n'est jamais l'unique source de vérité.
+- Un événement devenu obsolète avant envoi peut être coalescé ou supplanté seulement si l'opération contractuelle le permet et si la chaîne causale reste traçable. Une opération corrective ou une transition terminale ne doit pas être abandonnée silencieusement.
+- Les événements de flux différents ont des clés de partitionnement et des files de traitement isolables afin qu'une panne sur un flux ne provoque pas un blocage généralisé de l'autre.
+
+#### Accusé technique et confirmation métier
+
+Les états de transmission définis par REV-03 sont conservés :
+
+| État | Signification |
+|---|---|
+| PENDING | L'événement est persisté et attend une tentative de transmission ou une reprise |
+| DELIVERED | EventLink a accusé réception au niveau du transport/API |
+| CONFIRMED | EventLink a confirmé que l'opération métier a été appliquée et a fourni la référence ou version métier attendue |
+| FAILED | La transmission ou l'intégration a échoué après les tentatives autorisées, ou requiert une résolution distincte |
+| QUARANTINED | L'état distant demeure ambigu ou contradictoire et ne peut pas être réconcilié automatiquement |
+
+Un statut interne de tentative ou de temporisation peut être conservé, mais il ne remplace pas les états contractuels ci-dessus et ne les rend pas ambigus.
+
+1. Un HTTP 2xx ou un accusé du broker signifie seulement que le message a été accepté au niveau technique.
+2. DELIVERED n'est pas CONFIRMED.
+3. Seul un retour métier positif corrélé à l'événement, ou une réconciliation distante établissant explicitement que l'opération a été appliquée, permet CONFIRMED.
+4. Un rejet métier explicite n'est pas transformé en succès ; il conserve son motif et sa version.
+5. Une confirmation différée est associée à l'identité stable de l'événement et peut arriver après la fin de la tentative HTTP initiale.
+6. Les états de livraison du flux catalogue et du flux recommandation sont indépendants.
+
+#### Versionnement, ordre et idempotence
+
+- event_id, idempotency_key, aggregate_id et aggregate_version répondent à des besoins différents et ne sont pas confondus.
+- EventLink reconnaît une répétition de la même clé d'idempotence et retourne l'état de l'opération existante sans appliquer deux fois son effet.
+- Une clé d'idempotence réutilisée avec un contenu différent est rejetée.
+- Une version d'agrégat inférieure ou déjà dépassée ne peut pas écraser une version supérieure.
+- Deux événements d'un même agrégat sont ordonnés ou réconciliés selon leur version, pas seulement selon leur heure d'arrivée.
+- L'agent conserve la version locale produite, la dernière version envoyée, la dernière version accusée techniquement et la dernière version confirmée métier.
+- Une opération de version N+1 ne peut pas être considérée confirmée si son prérequis métier N est rejeté ou demeure ambigu, sauf si le contrat distant autorise explicitement une application indépendante.
+- Les événements d'agrégats distincts peuvent être traités en parallèle selon les budgets de concurrence.
+- La répétition d'un webhook ou d'un accusé est dédupliquée par identité et corrélation ; elle ne déclenche pas un changement d'état rétrograde.
+
+#### Reprises, erreurs et réconciliation
+
+| Situation | Comportement exigé |
+|---|---|
+| Broker indisponible | Conserver l'événement dans l'outbox ; reprendre après rétablissement |
+| Échec du publisher après lecture | Relire l'événement durable et publier idempotemment |
+| EventLink indisponible ou 5xx temporaire | Programmer une reprise bornée avec temporisation progressive et jitter |
+| HTTP 429 | Respecter Retry-After et les limites de débit convenues |
+| Erreur permanente de contrat ou validation métier | Arrêter les répétitions automatiques ; conserver le motif et l'événement |
+| Timeout sans réponse | Ne conclure ni au succès ni à l'échec ; réconcilier l'état distant par event_id/clé idempotente |
+| Réponse perdue après effet distant | Retrouver la confirmation ou l'opération appliquée ; ne pas créer un nouvel effet métier |
+| Confirmation différée | Maintenir un état non confirmé et traiter le callback ou la vérification corrélée |
+| Événement livré deux fois | Retourner ou retrouver l'état de la même opération |
+| Version distante supérieure | Ne pas renvoyer une version ancienne comme mutation courante ; réconcilier les versions |
+| Identifiant distant manquant ou contradictoire | Ne pas créer une association arbitraire ; mettre en quarantaine si nécessaire |
+| Réponse non conforme au schéma | Rejeter et isoler ; ne pas interpréter silencieusement les champs inconnus |
+| Rejet explicite d'une opportunité | Conserver le rejet métier et la raison ; une correction requiert une nouvelle mutation traçable |
+| Rejet d'une recommandation personnalisée | Conserver le motif ; vérifier version, autorisation et compatibilité du contrat avant toute nouvelle émission |
+| État impossible à établir | Mettre en quarantaine et déclencher une réconciliation bornée |
+| Révocation pendant l'attente d'une recommandation | Bloquer l'envoi ou la reprise personnalisée ; invalider l'intention devenue non autorisée selon le contrat |
+| Correction canonique | Transmettre une opération corrective versionnée liée aux identités et références affectées |
+
+La réconciliation HTTPS est réservée aux événements non confirmés, réponses perdues, écarts de version, confirmations manquantes ou divergences. Elle est bornée, corrélée et idempotente ; elle ne remplace pas le mécanisme de livraison normal.
+
+#### Corrections canoniques et filiation
+
+Une fusion erronée, une séparation ou une correction d'identité peut affecter des références déjà transmises. L'agent doit :
+
+- conserver les identités canoniques antérieures et nouvelles ainsi que leurs versions ;
+- identifier les Source Items et preuves qui expliquent la correction ;
+- enregistrer le motif et la relation de causalité ;
+- produire une opération corrective explicite, pas une création indépendante ni une suppression aveugle ;
+- transmettre les références EventLink précédemment associées lorsque le contrat l'exige ;
+- attendre la confirmation métier des effets attendus ;
+- garder l'historique de l'opération précédente, de sa correction et des réponses distantes.
+
+Une correction de recommandation peut être nécessaire après une fusion, séparation ou modification de l'opportunité. Elle est calculée et livrée séparément du correctif catalogue, avec sa propre version et ses propres contrôles d'autorisation. Les règles détaillées de correction et compensation de REV-08 prévalent.
+
+#### Sécurité et minimisation des données
+
+- Les appels REST sortants utilisent HTTPS/TLS et l'authentification de service convenue ; les jetons opaques sont chargés depuis la configuration sécurisée et jamais inscrits dans les logs.
+- Les webhooks sortants sont signés HMAC-SHA256 avec horodatage, identifiant stable et version de schéma ; la vérification côté destinataire contrôle la signature, la fraîcheur et le rejeu.
+- Les secrets sont distincts par environnement et peuvent être renouvelés sans réécrire l'historique des événements.
+- Les réponses et événements entrants sont validés selon le contrat de schéma et la version attendue.
+- Les identifiants personnels et critères détaillés ne sont transmis que si le contrat, la finalité et l'autorisation le permettent ; les références opaques sont privilégiées.
+- Les logs et traces contiennent des identifiants de corrélation et statuts minimaux, sans secrets ni payloads personnels complets.
+- Un refus d'autorisation ou une révocation n'est pas une erreur temporaire à répéter automatiquement.
+- Les données personnalisées et livraisons sont soumises à REV-06 ; la purge locale ne doit pas détruire les preuves minimales légalement/contractuellement nécessaires à l'audit, selon la politique de rétention validée.
+
+#### Critères d'acceptation
+
+Le scénario est accepté lorsque les tests démontrent que :
+
+1. une mutation métier et son événement outbox sont atomiques ;
+2. une transaction annulée ne laisse ni mutation publiée ni événement de synchronisation actif ;
+3. un redémarrage du publisher ne perd aucun événement durable ;
+4. les flux catalogue et recommandations peuvent échouer et reprendre indépendamment ;
+5. chaque événement possède une identité stable, un type, une version et une clé d'idempotence ;
+6. une redélivrance répétée ne crée pas de doublon métier côté EventLink ;
+7. la réutilisation d'une clé avec un payload différent est rejetée ;
+8. une version ancienne ne remplace jamais une version supérieure ;
+9. un HTTP 2xx ne suffit jamais à marquer l'opération CONFIRMED ;
+10. une confirmation différée est corrélée et appliquée une seule fois ;
+11. un timeout après effet distant déclenche une réconciliation avant tout renvoi ;
+12. un rejet permanent n'engendre pas de boucle de reprises ;
+13. un événement non réconciliable est placé en quarantaine sans être déclaré confirmé ;
+14. les corrections canoniques préservent la filiation et les références affectées ;
+15. la synchronisation d'une recommandation respecte la version de critères et l'autorisation avant livraison ;
+16. une révocation bloque toute livraison personnalisée en attente ou en reprise ;
+17. une mutation catalogue ne déclenche pas implicitement une notification utilisateur ;
+18. la réception d'un événement ne prouve pas son affichage ni sa notification ;
+19. les appels et webhooks sont authentifiés, signés/vérifiés, protégés contre le rejeu et validés par schéma ;
+20. les données personnelles et secrets ne sont pas exposés dans les payloads ou logs non autorisés ;
+21. les états de mutation, validation métier, tâche, livraison technique et confirmation métier restent indépendants ;
+22. chaque flux peut être testé avec un EventLink simulé sans dépendance à la production.
+
+#### Limites et décisions reportées
+
+Cette décision ne fixe pas les endpoints, méthodes HTTP, noms définitifs des champs, formats de callbacks, version exacte de schéma, délais de timeout, nombre de tentatives, fenêtres de réconciliation, budgets de débit, partitions de broker ou durées de rétention. Ces paramètres sont définis à partir du contrat d'intégration réellement accepté par EventLink et des validations de l'étape 5.
+
+Les signatures et en-têtes proposés s'alignent sur les décisions d'intégration déjà approuvées ; leurs valeurs de configuration, formats canoniques et procédures de rotation sont à verrouiller avec les contrats techniques. Aucune API EventLink non confirmée n'est supposée.
+
+Aucun endpoint, fichier de code, migration, table réelle, webhook opérationnel ou configuration de déploiement n'est créé par cette décision.
 
 ## Règle de maintenance du document
 
