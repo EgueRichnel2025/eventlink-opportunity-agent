@@ -1,0 +1,24 @@
+# Backend Python
+
+Projet Python unique d'EventLink Opportunity Agent. Le code est organisé sous `src/opportunity_agent/` avec des frontières explicites entre API, application, domaine, connecteurs, IA, intégrations, persistance, messagerie, planification, configuration, observabilité et bootstrap.
+
+## Environnement
+
+- Python de référence : `3.14.11`, géré par uv et sélectionné par `.python-version`.
+- Plage déclarée : `>=3.14,<3.15`.
+- `pyproject.toml` est la source unique des dépendances et outils ; `uv.lock` verrouille leur résolution.
+- `.venv/` est local et ne doit jamais être versionné.
+
+## Commandes
+
+Depuis la racine du dépôt :
+
+```bash
+uv --project backend sync
+uv --project backend run pytest
+uv --project backend run ruff check .
+uv --project backend run ruff format --check .
+uv --project backend run pyright
+```
+
+Les groupes `performance` et les dépendances spécialisées lourdes (extraction documentaire, navigateur et fournisseurs IA) sont installés séparément lorsqu'un composant les nécessite. Les services PostgreSQL et RabbitMQ ne sont pas démarrés par ces commandes ; leur environnement Compose sera défini et validé dans `infrastructure/`.
