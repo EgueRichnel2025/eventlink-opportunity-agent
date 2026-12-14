@@ -2331,7 +2331,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; versions exactes, compatibilité, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5, après les scénarios de l’étape 4** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
-| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.10 validées le 2026-12-14 ; workflows métier, actualisation, résolution autonome, gestion des erreurs et plan logique de reprise après incident documentés ; revue transversale de cohérence et clôture de l'étape à effectuer** |
+| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.11 validées le 2026-12-14 ; workflows, actualisation, preuves, échéances et reprise documentés ; transactions/concurrence, contrats de sécurité/API et transfert média restent à formaliser avant l'audit final** |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
 ### Politique de commits Git
@@ -2509,6 +2509,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Résolution autonome des ambiguïtés et contradictions | Dossiers de résolution automatiques déclenchés par des champs critiques manquants/contradictoires ou un matching incertain ; recherche ciblée autorisée ; comparaison de preuves par autorité, fraîcheur, indépendance et portée ; réévaluation champ par champ ; maintien prudent en REVIEW_REQUIRED si non résolu ; aucune dépendance à un opérateur humain ni publication par expiration du délai | **VALIDÉ — section 19.8** |
 | Gestion transversale des erreurs et politiques de reprise | Catégories d'erreurs normalisées et codes stables ; distinction contrat/métier/temporaire/permanente/inattendue ; politique par opération et idempotence ; retries HTTP courts sans amplification avec Dramatiq ; 429 séparé et Retry-After respecté ; circuit breakers indépendants ; résultats partiels/absence de résultat/annulation/indisponibilité séparés ; dead-letter/quarantaine et diagnostics sécurisés | **VALIDÉ — section 19.9** |
 | Reprise après incident et continuité des opérations | PostgreSQL reste la source de vérité ; sauvegardes chiffrées hors hôte et restauration isolée/intégrité vérifiée ; RabbitMQ reconstruit à partir des définitions sauvegardées puis réconcilié avec PostgreSQL ; reprise des tâches, outbox et confirmations EventLink sans effets doublons ; rattrapage planifié coalescé/priorisé ; bascule contrôlée et vérifications avant réouverture des écritures ; RPO/RTO et fréquences chiffrés mesurés à l'étape 5 | **VALIDÉ — section 19.10** |
+| Sémantique des dates, échéances et fuseaux horaires | Distinction DATE/date seule et instant TIMESTAMPTZ ; provenance de l'expression temporelle ; fuseau IANA seulement lorsqu'il est explicitement justifié ; précision et inclusivité de l'échéance conservées ; heure ou fuseau manquant jamais inventé ; transitions d'expiration fondées sur une règle officielle et testable | **VALIDÉ — section 19.11** |
 
 ## 15. Journal des décisions
 | Date | Décision / évolution | Conséquence |
@@ -2658,6 +2659,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de la résolution autonome des ambiguïtés et contradictions (décision 19.8). | REVIEW_REQUIRED déclenche un parcours automatique de recherche, comparaison et réévaluation des preuves, jamais une tâche humaine obligatoire. Les champs critiques et questions factuelles sont isolés ; les preuves disponibles sont réutilisées avant toute collecte complémentaire officielle ou indépendante autorisée. Les nouvelles observations suivent le pipeline normal et chaque champ est réévalué selon l'autorité, la fraîcheur, l'indépendance et la portée des preuves. Les preuves concordantes et suffisantes permettent de lever le blocage par une transition métier normale ; une information facultative manquante peut rester explicitement inconnue si les critères minimaux sont satisfaits ; une contradiction critique non résolue reste bloquée et non publiée comme vérifiée. Les rapprochements incertains restent séparés sans fusion automatique. Les relances et budgets sont bornés, les dossiers sont repris uniquement après un changement pertinent, et le propriétaire peut consulter/intervenir à titre facultatif sans devenir une dépendance opérationnelle. |
 | 2026-12-14 | Validation de la gestion transversale des erreurs et politiques de reprise (décision 19.9). | Les composants classent les erreurs en validation/contrat, métier, temporaire, permanente/configuration et inattendue/indéterminée. Les erreurs sont traduites en codes stables et comportements par opération ; seules les erreurs temporaires explicitement réessayables déclenchent des reprises bornées. Les retries HTTP courts ne se multiplient pas avec les retries Dramatiq ; budgets et tentatives sont partagés ou réconciliés. Les 429 et quotas suivent la limitation de débit et Retry-After, sans alimenter aveuglément le circuit breaker. Les effets distants incertains sont réconciliés avant rejeu. Les workflows distinguent succès complet, résultat partiel, absence de résultat exhaustive, annulation, indisponibilité et état inconnu ; les erreurs permanentes/poison sont mises en quarantaine ou dead-letter avec diagnostic et redrive contrôlé après correction. Les erreurs publiques utilisent Problem Details, les traces app.outcome respectent leur énumération et les logs masquent secrets et données personnelles. |
 | 2026-12-14 | Validation de la reprise après incident et de la continuité des opérations (décision 19.10). | PostgreSQL reste la source de vérité des tâches, transitions, outbox, événements et états métier ; RabbitMQ transporte les travaux et peut être reconstruit à partir de ses définitions sauvegardées, puis réalimenté uniquement après réconciliation avec PostgreSQL. La reprise après perte d'hôte suit une séquence contrôlée : containment et arrêt des producteurs planifiés, récupération des sauvegardes et clés, restauration isolée de PostgreSQL, vérification d'intégrité et compatibilité des migrations, reconstruction du broker, redémarrage des adaptateurs/workers, réconciliation des tâches et effets distants, puis réactivation graduelle du Scheduler et des écritures. Les messages redélivrés ne relancent pas les tâches terminées ; les résultats et livraisons incertains sont vérifiés selon 19.5. Les échéances manquées sont coalescées et priorisées, pas rejouées toutes aveuglément. Les objectifs RPO/RTO, cadence, rétention et paramètres restent à mesurer et tester à l'étape 5. |
+| 2026-12-14 | Validation de la sémantique des dates, échéances et fuseaux horaires (décision 19.11). | Les dates calendaires sans heure restent des DATE ; les instants précis sont stockés en UTC/TIMESTAMPTZ avec provenance du fuseau IANA lorsque celui-ci est établi. Les dates limites conservent leur texte d'origine, leur précision et la règle d'inclusivité/heure de clôture seulement si la source ou un contrat officiel la fournit. Aucun fuseau, heure de clôture, décalage ou instant UTC n'est inventé à partir de la langue, du domaine, de la géographie supposée ou du serveur. Les dates seules sont comparées dans leur contexte calendaire ; leur conversion en instant et toute expiration automatique attendent une règle officielle suffisamment claire. Les heures locales ambiguës ou inexistantes lors des changements d'heure restent à vérifier. Les échéances, alertes, actualisations et occurrences Scheduler utilisent les mêmes règles et conservent leur version tzdata lors de la reproduction. |
 | 2026-12-14 | Définition des contrôles d'architecture et de conformité du dépôt (décision 18.22). | Un contrôle interne AST/graphe d'imports, exécuté localement et dans pytest/CI, vérifie frontières, cycles, imports interdits, modèles ORM et secrets. Les contrôles rapides de qualité, tests, sécurité, build et Compose deviennent bloquants avant fusion ; les campagnes lentes restent séparées. |
 | 2026-12-14 | Validation de `icalendar` pour le parsing initial des calendriers — décision 17.85. | `icalendar` 7.3.3 est retenu pour parser les fichiers iCalendar `.ics`, avec référence de version publiée le 8 décembre 2026, compatibilité Python 3.14 déclarée et licence BSD-2-Clause à revérifier lors du verrouillage. HTTPX réalise le téléchargement ; le parseur n'accède pas lui-même au réseau. Périmètre initial centré sur `VEVENT` ; `VTODO`, `VJOURNAL` et `VALARM` ne deviennent pas des opportunités. Conserver UID, dates, fuseaux/VTIMEZONE, propriétés utiles et provenance. Distinguer DATE, DATE-TIME UTC, DATE-TIME avec TZID et date/heure flottante ; aucune attribution arbitraire de fuseau. Préserver RRULE, RDATE, EXDATE et RECURRENCE-ID ; ne pas développer sans borne les occurrences. Aucun moteur additionnel de récurrence n'est retenu : `recurring-ical-events` (LGPL-3.0-or-later) est seulement un candidat soumis à revue de licence et d'architecture. Contenus et URL non fiables, tailles/profondeur/temps limités, erreurs explicites, UID interprété dans le contexte de la source. Versions, conversions temporelles, récurrences, licences et tests Python 3.14 à l'étape 3. |
 | 2026-12-14 | Validation du parsing initial de JSON Feed — décision 17.84. | Utiliser le module standard `json` de Python pour décoder JSON Feed et les modèles Pydantic déjà retenus pour valider et normaliser le format, sans dépendance spécialisée. Cibler JSON Feed 1.1 et accepter 1.0 en compatibilité ; reconnaître `application/feed+json` et `application/json` seulement lorsque le document valide effectivement le schéma JSON Feed. Exiger `version`, `title`, `items` et un identifiant `id` non vide pour chaque élément ingéré. Extraire les titres, URL, contenus texte/HTML, auteurs, tags, dates, pièces jointes et métadonnées lorsqu'ils existent ; préserver sans interprétation arbitraire les extensions inconnues. Limiter taille, profondeur, nombre d'éléments et ressources ; rejeter JSON invalide, clés dupliquées et constantes non standard ; contenus non fiables, provenance et réingestion idempotente. Une entrée absente d'un instantané ultérieur ne prouve pas sa suppression. Versions, limites, modèles et tests Python 3.14 à l'étape 3. |
@@ -4764,14 +4766,14 @@ La séquence logique de bascule, gel/limitation des écritures, restauration iso
 - Les tâches déclenchées à un instant absolu sont planifiées en UTC ; les tâches récurrentes définies selon une heure locale utilisent le fuseau IANA associé et une politique explicite pour les changements d’heure.
 - Les calculs de délais, d’expiration et de temps restant utilisent les instants UTC ; les dates calendaires de validité ou échéances sans heure sont comparées dans leur contexte de date et de fuseau, sans conversion implicite en instant.
 - Les événements, webhooks et journaux techniques utilisent des horodatages cohérents et normalisés, tout en préservant le contexte temporel métier nécessaire à la provenance et à l’affichage.
-- Les règles de date limite (inclusivité du jour final, heure de clôture, fuseau de l’organisme, jours fériés éventuels) sont des règles métier à formaliser ; le simple stockage en UTC ne suffit pas à les déterminer.
+Les règles fonctionnelles de date limite (précision DATE ou instant, inclusivité, heure de clôture, fuseau de référence et ambiguïtés) sont formalisées en section 19.11 ; les exceptions par catégorie, jours non ouvrés et valeurs exactes provenant de chaque organisme restent fondées sur leurs sources et contrats explicites.
 
 #### 4. Validation et tests
 
 - Les schémas Pydantic valident les formats ISO 8601 et distinguent les dates seules, les datetimes avec décalage explicite et les valeurs locales nécessitant un fuseau. Les cas non conformes ou ambigus sont rejetés ou signalés selon le contrat.
 - Les tests couvrent les conversions UTC/locales, les décalages, les changements d’heure saisonniers, les heures ambiguës/inexistantes, les dates sans heure, les échéances aux frontières du jour, les sources sans fuseau et les tâches APScheduler récurrentes.
 - La version de la base IANA/tzdata disponible dans les images et environnements doit être maîtrisée et mise à jour de manière contrôlée afin de refléter les changements légaux de fuseaux.
-- Les conventions de champs, fuseau par défaut, politique des dates sans heure, seuils de confiance, résolution des ambiguïtés, version tzdata et contrats d’API seront définis dans les scénarios de l’étape 4 puis valider à l’étape 5.
+- La politique fonctionnelle des dates sans heure, des fuseaux et de la résolution des ambiguïtés est formalisée en section 19.11. Les champs exacts des DTO, la version tzdata épinglée, les matrices de tests et tout seuil numérique sont vérifiés à l’étape 5 ; aucun fuseau ou seuil de confiance n'est inféré sans preuve.
 
 **Périmètre initial :** instants absolus stockés en UTC dans PostgreSQL (`TIMESTAMPTZ`) ; dates seules conservées comme dates (`DATE`) ; identifiants IANA pour les fuseaux ; `zoneinfo` pour les conversions ; conservation de la provenance et signalement des zones inconnues/ambiguës ; APScheduler configuré avec des datetimes conscients du fuseau. Les règles précises d’interprétation et de clôture des échéances restent à formaliser et tester.
 
@@ -9241,6 +9243,107 @@ Le plan est accepté lorsque les essais démontrent que :
 Les valeurs RPO/RTO, fréquences de sauvegarde, rétention, destinations, chiffrement, procédures de rotation, commandes exactes, types de files, délais de lease, critères d'alerte et fréquences d'exercices sont finalisés et testés à l'étape 5. Les choix dépendront des capacités réelles de stockage et des versions PostgreSQL/RabbitMQ épinglées.
 
 La décision n'ajoute ni cluster HA, ni réplication synchrone, ni orchestrateur de déploiement, ni service supplémentaire de sauvegarde. Elle n'active aucune procédure de restauration réelle et ne crée pas de code ou configuration.
+
+### 19.11 Sémantique des dates, échéances et fuseaux horaires
+
+**DÉCISION VALIDÉE LE 14 DÉCEMBRE 2026.** Les dates et heures sont interprétées selon leur précision réelle et leur contexte de source. Un jour calendaire, un instant absolu, une heure locale et une échéance dont l'heure est inconnue sont des informations différentes. Le système ne les convertit pas silencieusement les unes dans les autres. Cette décision complète la représentation technique de 17.52 et s'applique à la collecte, validation, recommandations, actualisation, assistance et planification.
+
+#### Types temporels et provenance
+
+| Nature de la valeur | Représentation conceptuelle | Règle |
+|---|---|---|
+| Date seule (ex. 30 juin) | DATE calendaire | Conserver sans heure et sans conversion UTC |
+| Instant avec Z/offset explicite | Instant normalisé UTC/TIMESTAMPTZ | Conserver aussi la chaîne d'origine et l'offset ou zone d'origine si utiles |
+| Date/heure avec TZID IANA explicite | Instant UTC + zone IANA de référence | Conserver le fuseau et la règle de conversion utilisés |
+| Date/heure locale sans fuseau explicite | Valeur locale non résolue | Ne pas transformer en instant avant de disposer d'une règle de contexte fiable |
+| Heure flottante ou date incomplète | Valeur partielle avec précision déclarée | Préserver l'incertitude ; ne pas inventer date, offset ou zone |
+| Période avec début/fin | Bornes typées séparément | Ne pas supposer que la borne finale est inclusive ou exclusive si la source ne le précise pas |
+
+Pour chaque information temporelle utile, la provenance doit permettre de retrouver :
+- la valeur textuelle ou structurée d'origine ;
+- le Source Item, document, URL, version et repère qui la porte ;
+- la précision connue (DATE, date/heure locale, offset, UTC, TZID, flottante ou partielle) ;
+- le fuseau IANA lorsqu'il est effectivement déterminé et sa justification ;
+- la valeur normalisée éventuelle et la règle de conversion appliquée ;
+- le statut explicite, inféré, manquant, ambigu ou contradictoire ;
+- la version de données de fuseau (tzdata) utile à la reproduction lorsque la conversion dépend de règles civiles.
+
+La date de publication, la date de collecte, la date de dernière vérification, la date d'ouverture, la date limite et les dates de l'événement sont des champs temporels distincts. Ils ne doivent pas être substitués l'un à l'autre.
+
+#### Règles d'interprétation des échéances
+
+1. Une échéance publiée comme date seule est conservée comme date calendaire. Elle ne devient pas minuit UTC, fin de journée UTC ou 23:59 dans le fuseau du serveur.
+2. Une heure de clôture est utilisée seulement si elle est explicitement publiée ou dérivée d'une règle officielle identifiée et conservée comme preuve.
+3. L'inclusivité du dernier jour est déduite du libellé ou du règlement officiel lorsqu'il est suffisamment clair. Sinon, elle reste INCERTAINE ; le système ne choisit pas arbitrairement la fin du jour ou son début.
+4. Le fuseau d'une échéance est celui établi par la source officielle ou par un contrat explicite de l'organisme. Il ne peut pas être déduit uniquement de la langue, du domaine Web, d'une nationalité supposée, du lieu de l'utilisateur ou du serveur.
+5. Si l'organisme et son fuseau sont connus mais que l'heure n'est pas publiée, le système conserve le couple date/fuseau avec heure inconnue ; il ne fabrique pas un instant précis.
+6. Si le fuseau ou l'inclusivité est inconnu et que le jour final est en cours, l'opportunité ne doit pas être automatiquement marquée expirée sur la seule base d'une conversion arbitraire. L'agent peut signaler « date limite aujourd'hui — heure de clôture non confirmée » et déclencher une vérification ciblée.
+7. Une fois la date calendaire dépassée dans le contexte de référence établi, la règle de cycle de vie peut appliquer l'expiration, sous réserve des preuves de prolongation, de correction ou de nouvelle édition. L'expiration demeure une transition métier tracée, pas un effet direct du planificateur.
+8. Les jours fériés, décalages de calendrier, heures de bureau et prolongations ne sont appliqués que s'ils sont explicitement définis par le programme ou un règlement applicable.
+
+Une date limite ambiguë sur un champ critique peut déclencher la résolution autonome 19.8. Une question d'assistance ou un classement personnalisé conserve l'incertitude et n'affirme pas que la candidature est encore ouverte ou déjà fermée sans preuve suffisante.
+
+#### Fuseaux et changements d'heure
+
+- Les instants absolus sont stockés en UTC dans TIMESTAMPTZ ; les dates sans heure restent en DATE.
+- Les zones civiles utilisent des identifiants IANA et non un décalage fixe lorsqu'une règle saisonnière est pertinente.
+- La zone du destinataire ne remplace pas le fuseau de l'organisme pour décider si une échéance est passée ; elle peut être utilisée uniquement pour l'affichage local d'un instant connu.
+- Les heures locales ambiguës lors d'un recul d'horloge et inexistantes lors d'une avance d'horloge ne sont pas résolues par un choix arbitraire de fold ou de décalage. La source, le standard ou une règle métier doit fournir la résolution ; sinon l'heure demeure ambiguë.
+- Les conversions UTC/locales utilisent zoneinfo et une base tzdata versionnée. Une mise à jour tzdata peut modifier une conversion future selon un changement légal ; la valeur source reste conservée.
+- Les événements iCalendar préservent DATE, DATE-TIME UTC, TZID, VTIMEZONE, heures flottantes, durée et règles de récurrence sans développer sans borne les occurrences ni inventer un fuseau.
+- Les tâches planifiées selon un instant absolu sont enregistrées en UTC ; les tâches définies selon l'heure civile d'une région utilisent un fuseau IANA et une règle explicite de gestion des changements d'heure.
+
+#### Effets sur les workflows métier
+
+| Workflow | Application temporelle |
+|---|---|
+| Découverte / validation (19.1–19.2) | Conserver les valeurs source et la précision ; une date mal formée ou ambiguë reste à vérifier au lieu d'être normalisée par supposition |
+| Recherche et recommandation (19.3–19.4) | Les contraintes de date utilisent les règles et fuseaux établis ; UNKNOWN ne devient pas satisfait/échoué par une conversion implicite |
+| Synchronisation EventLink (19.5) | Transmettre la précision et le contexte disponibles ; ne pas réduire une date seule en timestamp arbitraire |
+| Assistance (19.6) | Distinguer clairement date limite, heure de clôture, fuseau et statut de confirmation ; citer l'information source |
+| Actualisation (19.7) | Comparer les versions temporelles en conservant la valeur d'origine et la règle appliquée |
+| Résolution autonome (19.8) | Traiter comme question factuelle bloquante une contradiction sur date, heure, zone ou inclusivité |
+| Planification et reprise (19.10) | Recalculer les échéances et occurrences avec la version tzdata et le contexte de planification retenus |
+
+Les valeurs temporelles transmises à EventLink doivent permettre à celui-ci d'afficher la précision connue et l'incertitude. La présentation locale ne doit pas altérer la valeur métier canonique.
+
+#### Validation et transitions temporelles
+
+- Les schémas distinguent les dates seules des datetimes avec offset, UTC ou TZID ; les datetimes naïfs ne sont jamais interprétés comme UTC par défaut.
+- Les comparaisons d'instants se font en UTC ; les comparaisons de dates seules se font comme dates dans leur contexte déclaré.
+- Les dates de début et de fin sont validées ensemble, en tenant compte de leur précision et de la convention d'intervalle publiée.
+- Une date passée ne suffit pas à conclure que l'annonce entière est invalide ; il faut appliquer le cycle de vie et rechercher les corrections/prolongations pertinentes.
+- La prochaine transition d'expiration est calculée et persistée à partir d'une règle justifiée ; un Scheduler déclenche la vérification ou le workflow, mais ne crée pas lui-même le fait métier.
+- Les valeurs ambiguës ou contradictoires restent visibles au niveau champ et peuvent empêcher une transition vers PUBLISHABLE/ACTIVE lorsque le champ est critique.
+
+#### Critères d'acceptation
+
+Le scénario est accepté lorsque les tests démontrent que :
+
+1. une date seule reste une DATE et n'est pas convertie arbitrairement en UTC ;
+2. un instant avec offset est normalisé en UTC tout en conservant sa provenance ;
+3. un TZID IANA est conservé séparément de l'instant UTC ;
+4. une date/heure locale sans fuseau n'est pas interprétée automatiquement ;
+5. une échéance sans heure n'est pas convertie en fin de journée UTC ou serveur ;
+6. l'inclusivité du dernier jour n'est utilisée que si elle est établie par la source ou une règle explicite ;
+7. une date limite aujourd'hui avec heure inconnue n'entraîne pas une expiration automatique au début du jour ;
+8. une prolongation publiée produit une nouvelle preuve et une revalidation ;
+9. une date passée n'entraîne pas à elle seule le rejet de toute l'opportunité ;
+10. les heures ambiguës ou inexistantes lors des changements d'heure restent à vérifier ;
+11. la zone utilisateur ne remplace pas le fuseau de référence de l'organisme ;
+12. les heures flottantes iCalendar ne reçoivent pas de fuseau inventé ;
+13. les dates de collecte, publication, ouverture, échéance et événement restent distinctes ;
+14. les recommandations et comparaisons affichent une incertitude temporelle sans la masquer ;
+15. l'assistance cite la source et sépare date, heure, fuseau et inclusivité ;
+16. l'actualisation détecte une modification d'échéance sans écraser l'ancienne preuve ;
+17. le Scheduler exécute la règle calculée mais ne décide pas de l'expiration métier ;
+18. les conversions sont reproductibles avec une version tzdata enregistrée.
+
+#### Limites et décisions reportées
+
+Cette décision ne fixe pas les règles particulières de chaque organisme, le fuseau d'un programme qui ne l'a pas publié, les jours fériés ou conventions réglementaires non documentées, ni la version précise de tzdata épinglée. Les champs DTO, la version tzdata et les tests d'intégration sont verrouillés à l'étape 5 avec des cas représentatifs et des sources officielles.
+
+Aucun fuseau par défaut universel, heure de clôture conventionnelle ou interprétation automatique supplémentaire n'est ajouté.
 
 ## Règle de maintenance du document
 
