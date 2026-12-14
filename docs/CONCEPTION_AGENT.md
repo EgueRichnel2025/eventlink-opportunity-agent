@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.18 définies ; configuration/bootstrap et organisation des tests documentés ; infrastructure, CI et contrôles de clôture à finaliser** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.19 définies ; configuration/bootstrap et organisation des tests documentés ; infrastructure, CI et contrôles de clôture à finaliser** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2506,6 +2506,8 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 
 | Configuration et composition du backend | configuration/ centralise Pydantic Settings et secrets montés ; bootstrap/ compose les ports/adaptateurs par rôle API, worker et Scheduler ; injection explicite, ressources gérées par lifespan, aucun singleton global ou secret versionné | **DÉFINI — section 18.18** |
 
+| Organisation des tests | backend/tests/ sépare unit, integration, contract, architecture, security, e2e et performance ; pytest/pytest-cov/pytest-asyncio ; 85 % couverture globale initiale et 95 % branches des invariants domaine critiques ; dépendances externes simulées par défaut | **DÉFINI — section 18.19** |
+
 ## 15. Journal des décisions
 
 | Date | Décision / évolution | Conséquence |
@@ -2528,6 +2530,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Définition de l'organisation de api/ (décision 18.16). | api/ devient l'adaptateur HTTP FastAPI : routes minces, dépendances d'authentification et permissions, contrats Pydantic de transport, traitement des webhooks signés, réponses asynchrones et erreurs Problem Details. Les schémas HTTP restent distincts du domaine, de la persistance et des contrats applicatifs. |
 | 2026-12-14 | Définition de l'organisation de observability/ (décision 18.17). | L'instrumentation applicative est isolée dans observability/ avec logs JSON expurgés, métriques à faible cardinalité, traces OpenTelemetry, propagation et health probes. Les services de collecte et stockage restent dans infrastructure/observability/ ; audit métier et télémétrie technique demeurent distincts. |
 | 2026-12-14 | Définition de la configuration et de la composition des dépendances (décision 18.18). | Pydantic Settings centralise configuration et secrets injectés ; bootstrap/ compose les dépendances concrètes séparément pour API, workers et Scheduler. L'injection est explicite, les ressources sont créées/fermées par cycle de vie, les migrations restent séparées et aucun secret n'est versionné ou journalisé. |
+| 2026-12-14 | Définition de l'organisation des tests du backend (décision 18.19). | Les tests sont séparés en niveaux unitaires, intégration, contrats, architecture, sécurité, e2e et performance. Les suites rapides substituent les ports ; les services réels sont réservés aux tests d'intégration isolés et les fournisseurs payants sont simulés par défaut. Les seuils initiaux sont 85 % de couverture globale et 95 % de branches pour les invariants domaine critiques. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5864,7 +5867,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.18 définies le 2026-12-14 ; configuration, tests et vérifications transversales documentés progressivement.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.19 définies le 2026-12-14 ; configuration, tests et vérifications transversales documentés progressivement.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -7093,6 +7096,71 @@ Tests de validation des paramètres manquants/invalides, séparation des secrets
 
 #### Conséquences et limites
 Cette décision complète l'arborescence 18.1 et la configuration uv de 18.2. Les secrets restent distincts de la configuration ordinaire ; aucun gestionnaire de secrets externe n'est ajouté au socle initial. Les noms et préfixes de variables seront documentés dans un exemple sans valeurs sensibles.
+
+### 18.19 Organisation des tests du backend
+
+**Décision de conception :** backend/tests/ est organisé par niveau de vérification et par frontière architecturale. Les tests rapides ne démarrent pas d'infrastructure ; les tests d'intégration utilisent les dépendances réelles dans un environnement isolé ; les tests de contrats vérifient les échanges EventLink et les adaptateurs.
+
+#### Arborescence approuvée
+<pre>
+backend/tests/
+├── unit/
+│   ├── domain/
+│   ├── application/
+│   └── modules/
+├── integration/
+│   ├── persistence/
+│   ├── messaging/
+│   ├── connectors/
+│   ├── integrations/
+│   └── observability/
+├── contract/
+│   ├── eventlink_api/
+│   ├── eventlink_webhooks/
+│   └── source_formats/
+├── architecture/
+│   ├── dependency_rules/
+│   ├── import_cycles/
+│   └── package_boundaries/
+├── security/
+│   ├── url_ssrf/
+│   ├── webhook_replay/
+│   └── data_redaction/
+├── e2e/
+│   ├── discovery/
+│   ├── opportunity_lifecycle/
+│   └── eventlink_synchronization/
+├── performance/
+│   ├── api/
+│   ├── search/
+│   └── workers/
+├── conftest.py
+└── factories/
+</pre>
+
+#### Politique de test
+- unit/ couvre les invariants du domaine, politiques, cas d'utilisation et workflows avec ports simulés ; aucune base, broker, réseau ou fournisseur réel.
+- integration/ teste les adapters et les interactions SQLAlchemy/PostgreSQL, Dramatiq/RabbitMQ, HTTPX, intégration EventLink simulée et pipeline de télémétrie.
+- contract/ valide schémas, compatibilité, authentification, signature, idempotence et règles de version. Les contrats EventLink doivent être confirmés avec l'équipe propriétaire.
+- architecture/ vérifie les règles d'import, l'absence de cycles et les frontières entre packages.
+- security/ couvre SSRF, redirections, DNS rebinding, robots, messages/webhooks rejoués, secrets et redaction de données.
+- e2e/ vérifie les parcours métier complets avec dépendances locales conteneurisées et fournisseurs externes simulés ; tout appel payant exige une activation explicite et un budget de test.
+- performance/ héberge les campagnes Locust et benchmarks FTS/pgvector, API, workers, latences, débit, saturation, coûts et ressources ; les campagnes lourdes ne bloquent pas chaque commit.
+- Les fixtures et factories fournissent des données synthétiques anonymes, reproductibles et versionnées ; pas de données de personnes réelles ni de dump de production.
+- Chaque bug corrigé reçoit un test de non-régression adapté ; les tests utilisent horloge, fournisseur et générateur déterministes quand c'est pertinent.
+
+#### Seuils et règles de qualité
+- pytest est le runner ; pytest-cov mesure la couverture ; pytest-asyncio est activé pour les composants asynchrones.
+- Seuil initial de couverture globale : 85 % des lignes sur le package applicatif, avec rapport distinct par module ; le domaine et les politiques critiques visent 95 % des branches couvertes pour les invariants et transitions.
+- La couverture ne remplace pas la qualité des assertions : les chemins d'échec, reprises, annulations, idempotence et limites doivent être testés explicitement.
+- Les tests d'intégration et e2e ne sont pas mélangés avec les suites rapides de feedback ; les commandes et marqueurs pytest séparent unit, integration, contract, security, e2e et performance.
+- Les résultats, versions, empreintes de jeux d'évaluation et environnements de benchmark sont enregistrés pour comparaison.
+
+#### Critères d'acceptation
+Tests unitaires exécutables sans services, tests d'intégration via Compose, contrats de schémas, architecture acyclique, suites sécurité automatisées, test de restauration et scénarios e2e de succès, résultat partiel, reprise, annulation et échec. Les campagnes performance établissent un baseline avant toute optimisation.
+
+#### Conséquences et limites
+Cette organisation précise backend/tests/ sans créer de tests de code avant la clôture de la conception. Les seuils sont des garde-fous initiaux à réévaluer sur les résultats du premier socle, sans abaisser les exigences de tests des invariants.
 
 ## Règle de maintenance du document
 
