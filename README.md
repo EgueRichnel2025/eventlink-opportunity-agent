@@ -134,7 +134,8 @@ Le premier script installe le runtime Python 3.14.11 géré par uv et synchronis
 - `CanonicalOpportunity` : statuts métier, matrice de transitions, association aux publications sources et protection de l'activation par confirmation EventLink.
 - Assertions extraites : valeurs explicites ou inférées, évaluations de champ explicites/inférées/manquantes/contradictoires, preuves localisables et liées à une version précise du `SourceItem` ; les versions de l'analyse et du schéma sont conservées.
 - Matching : décisions `SAME_OPPORTUNITY`, `DISTINCT_OPPORTUNITY`, `UNCERTAIN_MATCH` et `CANNOT_LINK`, avec critères et références d'assertions audités. Un score de similarité seul ne peut pas autoriser une fusion.
-- Contrôles exécutés le 14 décembre 2026 : 118 tests réussis, couverture 95,66 %, Ruff et Pyright strict sans erreur.
+- Contraintes `CANNOT_LINK` : séparation durable d'une paire seulement après une décision `DISTINCT_OPPORTUNITY` étayée ; les contraintes sont versionnées, symétriques, peuvent être levées après une réévaluation décisive et bloquent les décisions `SAME_OPPORTUNITY` tant qu'elles sont actives. La liste des contraintes doit être fournie explicitement à chaque création de décision.
+- Contrôles exécutés le 14 décembre 2026 : 130 tests réussis, couverture 95,49 %, Ruff et Pyright strict sans erreur.
 
 ### Prochaines tâches
 

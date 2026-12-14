@@ -60,3 +60,17 @@ L'API FastAPI, les cas d'utilisation et ports applicatifs complets, les reposito
 ### Limites conservées
 
 Ces objets sont des modèles métier en mémoire ; aucune persistance de ces assertions ou décisions, aucun moteur de rapprochement de bout en bout, aucune revue humaine dans l'interface, aucune autorisation de publication et aucune synchronisation EventLink réelle n'ont encore été implémentés ou validés. Le score de similarité est stockable comme signal de classement, mais n'est pas une preuve d'identité.
+
+## 14 décembre 2026 — contraintes durables CANNOT_LINK
+
+- Une contrainte ne peut être créée qu'à partir d'une décision `DISTINCT_OPPORTUNITY` qui repose sur une preuve identitaire contradictoire. Un résultat `CANNOT_LINK` causé par un manque de preuve, une identité non résolue ou un blocage de gouvernance reste temporaire et ne devient jamais une interdiction permanente.
+- Chaque contrainte conserve un identifiant stable, un identifiant de révision, une paire canonique non ordonnée, un numéro de version, le statut `ACTIVE`/`RELEASED`, la décision source, la justification, la date d'enregistrement et la révision précédente.
+- `applies_to` est symétrique : l'ordre des deux identifiants n'altère pas le blocage. Une contrainte active empêche la création d'une décision `SAME_OPPORTUNITY` pour cette paire. Les autres paires ne sont pas touchées.
+- Une levée exige une nouvelle décision `SAME_OPPORTUNITY` appuyée par une preuve identitaire décisive sur la paire exacte. La levée crée une nouvelle révision `RELEASED`, conserve l'ancienne révision active comme historique immuable et exige une date postérieure ou égale à la réévaluation.
+- La création d'une décision exige désormais le passage explicite de la collection de contraintes actives, y compris lorsqu'elle est vide. L'application devra charger cette collection depuis la persistance avant d'appeler le domaine ; l'omission accidentelle du contrôle n'est ainsi pas silencieuse.
+
+### Vérifications complémentaires
+
+- Tests matching ciblés : **26 réussis**.
+- Suite complète : **130 tests réussis**, couverture **95,49 %**, Ruff et Pyright strict sans erreur.
+- Ces contraintes sont encore des objets immuables en mémoire : leur stockage transactionnel, leur unicité en base, le chargement systématique des paires actives et leur audit persistant seront réalisés avec les ports et repositories PostgreSQL.
