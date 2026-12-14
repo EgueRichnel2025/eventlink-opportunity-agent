@@ -23,6 +23,7 @@ from opportunity_agent.domain.matching.entities.opportunity_match_decision impor
     OpportunityMatchDecision,
 )
 from opportunity_agent.domain.matching.value_objects.decision_authority import DecisionAuthority
+from opportunity_agent.domain.matching.value_objects.match_candidate import MatchCandidate
 from opportunity_agent.domain.matching.value_objects.match_criterion import MatchCriterion
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
 from opportunity_agent.domain.shared.errors import InvariantViolation
@@ -69,6 +70,26 @@ class MemoryMatchDecisionRepository:
 
     async def add(self, decision: OpportunityMatchDecision) -> None:
         self.decisions.append(decision)
+
+
+class MemoryMatchCandidateRepository:
+    """Append-only fake repository for candidate retrieval observations."""
+
+    def __init__(self) -> None:
+        self.candidates: list[MatchCandidate] = []
+
+    async def add(self, candidate: MatchCandidate) -> None:
+        self.candidates.append(candidate)
+
+    async def list_for_source_item(
+        self, source_item_id: EntityId, source_item_version: int
+    ) -> tuple[MatchCandidate, ...]:
+        return tuple(
+            item
+            for item in self.candidates
+            if item.source_item_id == source_item_id
+            and item.source_item_version == source_item_version
+        )
 
 
 class MemoryCannotLinkConstraintRepository:
@@ -126,6 +147,7 @@ class MemoryMatchingUnitOfWork:
 
     def __init__(self) -> None:
         self.match_decisions = MemoryMatchDecisionRepository()
+        self.match_candidates = MemoryMatchCandidateRepository()
         self.cannot_link_constraints = MemoryCannotLinkConstraintRepository()
         self.commit_count = 0
         self.rollback_count = 0
@@ -133,12 +155,14 @@ class MemoryMatchingUnitOfWork:
         self._decision_snapshot: int = 0
         self._constraint_snapshot: dict[EntityId, CannotLinkConstraint] = {}
         self._revision_snapshot: int = 0
+        self._candidate_snapshot: int = 0
 
     async def __aenter__(self) -> Self:
         self._committed = False
         self._decision_snapshot = len(self.match_decisions.decisions)
         self._constraint_snapshot = self.cannot_link_constraints.current.copy()
         self._revision_snapshot = len(self.cannot_link_constraints.revisions)
+        self._candidate_snapshot = len(self.match_candidates.candidates)
         return self
 
     async def __aexit__(self, exc_type, exc_value, traceback) -> None:
@@ -147,6 +171,7 @@ class MemoryMatchingUnitOfWork:
             del self.match_decisions.decisions[self._decision_snapshot :]
             self.cannot_link_constraints.current = self._constraint_snapshot
             del self.cannot_link_constraints.revisions[self._revision_snapshot :]
+            del self.match_candidates.candidates[self._candidate_snapshot :]
 
     async def commit(self) -> None:
         self.commit_count += 1

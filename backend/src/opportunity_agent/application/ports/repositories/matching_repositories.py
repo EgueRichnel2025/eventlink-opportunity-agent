@@ -6,6 +6,7 @@ from opportunity_agent.domain.matching.entities.cannot_link_constraint import Ca
 from opportunity_agent.domain.matching.entities.opportunity_match_decision import (
     OpportunityMatchDecision,
 )
+from opportunity_agent.domain.matching.value_objects.match_candidate import MatchCandidate
 from opportunity_agent.domain.shared.identifiers import EntityId
 
 
@@ -41,3 +42,19 @@ class CannotLinkConstraintRepository(Protocol):
         expected_previous_revision_id: EntityId,
     ) -> None:
         """Append a revision only if the expected previous revision is still current."""
+
+
+class MatchCandidateRepository(Protocol):
+    """Append-only storage for source/version-scoped retrieval observations."""
+
+    async def add(self, candidate: MatchCandidate) -> None:
+        """Record one retrieval observation without turning it into an identity decision."""
+        ...
+
+    async def list_for_source_item(
+        self,
+        source_item_id: EntityId,
+        source_item_version: int,
+    ) -> tuple[MatchCandidate, ...]:
+        """Return candidate observations tied to one exact source item version."""
+        ...

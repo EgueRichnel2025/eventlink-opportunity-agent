@@ -1,0 +1,618 @@
+"""Unit tests for PostgreSQL mappings, repository adapters and transaction lifecycle."""
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.schema import CreateIndex, CreateTable
+
+from opportunity_agent.domain.matching.entities.cannot_link_constraint import (
+    CannotLinkConstraint,
+    ConstraintStatus,
+)
+from opportunity_agent.domain.matching.entities.match_basis import MatchBasis
+from opportunity_agent.domain.matching.entities.opportunity_match_decision import (
+    OpportunityMatchDecision,
+)
+from opportunity_agent.domain.matching.value_objects.candidate_retrieval_method import (
+    CandidateRetrievalMethod,
+)
+from opportunity_agent.domain.matching.value_objects.decision_authority import DecisionAuthority
+from opportunity_agent.domain.matching.value_objects.match_candidate import MatchCandidate
+from opportunity_agent.domain.matching.value_objects.match_criterion import MatchCriterion
+from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
+from opportunity_agent.domain.opportunities.value_objects.opportunity_version import (
+    OpportunityVersion,
+)
+from opportunity_agent.domain.shared.identifiers import new_entity_id
+from opportunity_agent.persistence.database import (
+    DatabasePoolSettings,
+    create_postgres_async_engine,
+)
+from opportunity_agent.persistence.errors import (
+    ActiveConstraintConflict,
+    PersistenceConcurrencyConflict,
+    PersistenceMappingError,
+)
+from opportunity_agent.persistence.models import (
+    Base,
+    CannotLinkConstraintModel,
+    CannotLinkConstraintRevisionModel,
+    MatchCandidateModel,
+    OpportunityMatchDecisionModel,
+)
+from opportunity_agent.persistence.repositories.matching import (
+    SqlAlchemyCannotLinkConstraintRepository,
+    SqlAlchemyMatchCandidateRepository,
+    SqlAlchemyOpportunityMatchDecisionRepository,
+    _basis_from_json,
+    _basis_to_json,
+    _candidate_from_model,
+    _candidate_to_model,
+    _constraint_from_rows,
+    _decision_to_model,
+    decision_from_model,
+)
+from opportunity_agent.persistence.transactions import SqlAlchemyMatchingUnitOfWork
+
+NOW = datetime(2026, 12, 14, 17, 30, tzinfo=UTC)
+
+
+def make_basis(
+    criterion: MatchCriterion = MatchCriterion.CONFLICTING_TRUSTED_EVENT_IDENTIFIERS,
+) -> MatchBasis:
+    return MatchBasis(
+        criterion=criterion,
+        assertion_ids=(new_entity_id(),),
+        explanation=f"Audited assertion basis: {criterion.value}",
+    )
+
+
+def make_decision(
+    outcome: MatchOutcome = MatchOutcome.DISTINCT_OPPORTUNITY,
+    *,
+    first=None,
+    second=None,
+    criterion: MatchCriterion = MatchCriterion.CONFLICTING_TRUSTED_EVENT_IDENTIFIERS,
+    at: datetime = NOW,
+) -> OpportunityMatchDecision:
+    return OpportunityMatchDecision.create(
+        opportunity_a_id=first or new_entity_id(),
+        opportunity_b_id=second or new_entity_id(),
+        outcome=outcome,
+        basis=(make_basis(criterion),),
+        rationale="A decision supported by stored source assertions.",
+        decided_by="persistence-test",
+        authority=DecisionAuthority.HUMAN_REVIEW,
+        at=at,
+        similarity_score=0.83,
+        cannot_link_constraints=(),
+    )
+
+
+def make_constraint_pair():
+    decision = make_decision()
+    constraint = CannotLinkConstraint.from_decision(
+        decision,
+        rationale="The source identifiers identify distinct occurrences.",
+    )
+    aggregate = CannotLinkConstraintModel(
+        constraint_id=constraint.constraint_id,
+        opportunity_a_id=constraint.opportunity_a_id,
+        opportunity_b_id=constraint.opportunity_b_id,
+        current_version=constraint.version,
+        current_status=constraint.status.value,
+    )
+    revision = CannotLinkConstraintRevisionModel(
+        revision_id=constraint.revision_id,
+        constraint_id=constraint.constraint_id,
+        version=constraint.version,
+        status=constraint.status.value,
+        source_decision_id=constraint.source_decision_id,
+        rationale=constraint.rationale,
+        recorded_at=constraint.recorded_at,
+        previous_revision_id=None,
+    )
+    return constraint, aggregate, revision
+
+
+def make_candidate() -> MatchCandidate:
+    return MatchCandidate(
+        source_item_id=new_entity_id(),
+        source_item_version=4,
+        opportunity_id=new_entity_id(),
+        opportunity_version=OpportunityVersion(7),
+        retrieval_methods=frozenset(
+            {
+                CandidateRetrievalMethod.FULL_TEXT_SEARCH,
+                CandidateRetrievalMethod.TRIGRAM_SIMILARITY,
+            }
+        ),
+        retrieval_version="candidate-retrieval-v2",
+        retrieved_at=NOW,
+        retrieval_score=Decimal("0.987654321012345678"),
+    )
+
+
+def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() -> None:
+    dialect = postgresql.dialect()
+    tables = tuple(Base.metadata.tables.values())
+    names = {table.name for table in tables}
+
+    assert names == {
+        "match_candidates",
+        "opportunity_match_decisions",
+        "cannot_link_constraints",
+        "cannot_link_constraint_revisions",
+    }
+
+    ddl = {table.name: str(CreateTable(table).compile(dialect=dialect)) for table in tables}
+    assert "JSONB" in ddl["opportunity_match_decisions"]
+    assert "NUMERIC(12, 10)" in ddl["opportunity_match_decisions"]
+    assert "NUMERIC(20, 18)" in ddl["match_candidates"]
+    assert "FOREIGN KEY(source_decision_id)" in ddl["cannot_link_constraint_revisions"]
+    assert (
+        "FOREIGN KEY(constraint_id, previous_revision_id)"
+        in ddl["cannot_link_constraint_revisions"]
+    )
+    current_pointer = next(
+        constraint
+        for constraint in Base.metadata.tables["cannot_link_constraints"].constraints
+        if constraint.name == "fk_cannot_link_constraints_current_revision"
+    )
+    assert current_pointer.deferrable is True
+    assert current_pointer.initially == "DEFERRED"
+    assert [column.name for column in current_pointer.columns] == [
+        "constraint_id",
+        "current_version",
+        "current_status",
+    ]
+    assert [element.column.name for element in current_pointer.elements] == [
+        "constraint_id",
+        "version",
+        "status",
+    ]
+
+    index_ddl = [
+        str(CreateIndex(index).compile(dialect=dialect))
+        for table in tables
+        for index in table.indexes
+    ]
+    assert any(
+        "uq_cannot_link_constraints_active_pair" in statement
+        and "WHERE current_status = 'active'" in statement
+        for statement in index_ddl
+    )
+
+
+def test_match_basis_json_round_trip_preserves_assertion_ids_and_criteria() -> None:
+    basis = (make_basis(), make_basis(MatchCriterion.EXPLICITLY_DISTINCT_DECLARATIONS))
+
+    restored = _basis_from_json(_basis_to_json(basis))
+
+    assert restored == basis
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        None,
+        "not-an-array",
+        [None],
+        [{"criterion": "not-a-criterion", "assertion_ids": [], "explanation": "bad"}],
+        [
+            {
+                "criterion": MatchCriterion.SAME_CANONICAL_EVENT_URL.value,
+                "assertion_ids": "x",
+                "explanation": "bad",
+            }
+        ],
+        [
+            {
+                "criterion": MatchCriterion.SAME_CANONICAL_EVENT_URL.value,
+                "assertion_ids": ["bad"],
+                "explanation": "bad",
+            }
+        ],
+    ],
+)
+def test_match_basis_json_mapping_rejects_malformed_persisted_payloads(invalid) -> None:
+    with pytest.raises(PersistenceMappingError):
+        _basis_from_json(invalid)
+
+
+def test_decision_mapping_round_trip_revalidates_domain_object() -> None:
+    decision = make_decision()
+    model = _decision_to_model(decision)
+
+    restored = decision_from_model(model)
+
+    assert restored == decision
+    assert model.basis[0]["criterion"] == decision.basis[0].criterion.value
+    assert model.similarity_score == Decimal("0.83")
+
+
+def test_decision_repository_adds_append_only_row_and_flushes() -> None:
+    session = SimpleNamespace(add=Mock(), flush=AsyncMock())
+    repository = SqlAlchemyOpportunityMatchDecisionRepository(session)
+    decision = make_decision()
+
+    import asyncio
+
+    asyncio.run(repository.add(decision))
+
+    row = session.add.call_args.args[0]
+    assert isinstance(row, OpportunityMatchDecisionModel)
+    assert row.decision_id == decision.decision_id
+    assert row.outcome == MatchOutcome.DISTINCT_OPPORTUNITY.value
+    session.flush.assert_awaited_once()
+
+
+def test_constraint_row_mapping_checks_aggregate_and_revision_consistency() -> None:
+    constraint, aggregate, revision = make_constraint_pair()
+
+    restored = _constraint_from_rows(aggregate, revision)
+
+    assert restored == constraint
+
+    aggregate.current_version = 2
+    with pytest.raises(PersistenceMappingError, match="versions do not agree"):
+        _constraint_from_rows(aggregate, revision)
+
+
+@pytest.mark.asyncio
+async def test_constraint_repository_lists_unordered_pair_and_maps_active_revision() -> None:
+    constraint, aggregate, revision = make_constraint_pair()
+    lock_result = SimpleNamespace()
+    result = SimpleNamespace(all=Mock(return_value=[(aggregate, revision)]))
+    session = SimpleNamespace(execute=AsyncMock(side_effect=[lock_result, result]))
+    repository = SqlAlchemyCannotLinkConstraintRepository(session)
+
+    rows = await repository.list_active_for_pair(
+        constraint.opportunity_b_id,
+        constraint.opportunity_a_id,
+    )
+
+    assert rows == (constraint,)
+    lock_statement, lock_parameters = session.execute.call_args_list[0].args
+    assert "pg_advisory_xact_lock" in str(lock_statement)
+    assert lock_parameters["pair_key"] == (
+        f"{constraint.opportunity_a_id.hex}:{constraint.opportunity_b_id.hex}"
+    )
+    statement = session.execute.call_args_list[1].args[0]
+    compiled = str(statement.compile(dialect=postgresql.dialect()))
+    assert "cannot_link_constraints.opportunity_a_id" in compiled
+    assert "cannot_link_constraints.opportunity_b_id" in compiled
+    assert "current_status" in compiled
+    assert "current_version" in compiled
+
+
+@pytest.mark.asyncio
+async def test_constraint_repository_get_current_returns_released_or_active_revision() -> None:
+    constraint, aggregate, revision = make_constraint_pair()
+    result = SimpleNamespace(all=Mock(return_value=[(aggregate, revision)]))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+    repository = SqlAlchemyCannotLinkConstraintRepository(session)
+
+    restored = await repository.get_current(constraint.constraint_id)
+
+    assert restored == constraint
+
+
+@pytest.mark.asyncio
+async def test_constraint_repository_add_initial_writes_aggregate_and_revision() -> None:
+    constraint, _, _ = make_constraint_pair()
+    session = SimpleNamespace(add=Mock(), execute=AsyncMock(), flush=AsyncMock())
+    repository = SqlAlchemyCannotLinkConstraintRepository(session)
+
+    await repository.add_initial(constraint)
+
+    assert session.add.call_count == 2
+    aggregate, revision = (call.args[0] for call in session.add.call_args_list)
+    assert isinstance(aggregate, CannotLinkConstraintModel)
+    assert isinstance(revision, CannotLinkConstraintRevisionModel)
+    assert aggregate.current_status == ConstraintStatus.ACTIVE.value
+    assert revision.previous_revision_id is None
+    assert session.flush.await_count == 2
+    session.execute.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_constraint_repository_initial_unique_violation_is_translated() -> None:
+    constraint, _, _ = make_constraint_pair()
+    violation = SimpleNamespace(
+        diag=SimpleNamespace(constraint_name="uq_cannot_link_constraints_active_pair")
+    )
+    session = SimpleNamespace(
+        add=Mock(),
+        execute=AsyncMock(),
+        flush=AsyncMock(side_effect=IntegrityError("insert", {}, violation)),
+    )
+    repository = SqlAlchemyCannotLinkConstraintRepository(session)
+
+    with pytest.raises(ActiveConstraintConflict):
+        await repository.add_initial(constraint)
+
+
+@pytest.mark.asyncio
+async def test_constraint_repository_does_not_misclassify_other_integrity_errors() -> None:
+    constraint, _, _ = make_constraint_pair()
+    violation = SimpleNamespace(
+        diag=SimpleNamespace(constraint_name="fk_cannot_link_revisions_source_decision_id")
+    )
+    session = SimpleNamespace(
+        add=Mock(),
+        execute=AsyncMock(),
+        flush=AsyncMock(side_effect=IntegrityError("insert", {}, violation)),
+    )
+    repository = SqlAlchemyCannotLinkConstraintRepository(session)
+
+    with pytest.raises(IntegrityError):
+        await repository.add_initial(constraint)
+
+
+@pytest.mark.asyncio
+async def test_constraint_repository_add_revision_locks_and_advances_current_aggregate() -> None:
+    current, aggregate, current_revision = make_constraint_pair()
+    reevaluation = make_decision(
+        MatchOutcome.SAME_OPPORTUNITY,
+        first=current.opportunity_a_id,
+        second=current.opportunity_b_id,
+        criterion=MatchCriterion.SAME_TRUSTED_EVENT_IDENTIFIER,
+        at=NOW + timedelta(hours=1),
+    )
+    released = CannotLinkConstraint.release(
+        current,
+        reevaluation=reevaluation,
+        rationale="A newer official reference proves a shared identity.",
+        at=NOW + timedelta(hours=1),
+    )
+
+    locked_result = SimpleNamespace(scalar_one_or_none=Mock(return_value=aggregate))
+    current_result = SimpleNamespace(all=Mock(return_value=[(aggregate, current_revision)]))
+    session = SimpleNamespace(
+        execute=AsyncMock(side_effect=[locked_result, current_result]),
+        add=Mock(),
+        flush=AsyncMock(),
+    )
+    repository = SqlAlchemyCannotLinkConstraintRepository(session)
+
+    await repository.add_revision(
+        released,
+        expected_previous_revision_id=current.revision_id,
+    )
+
+    assert aggregate.current_version == 2
+    assert aggregate.current_status == ConstraintStatus.RELEASED.value
+    inserted = session.add.call_args.args[0]
+    assert isinstance(inserted, CannotLinkConstraintRevisionModel)
+    assert inserted.previous_revision_id == current.revision_id
+    assert inserted.status == ConstraintStatus.RELEASED.value
+    session.flush.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_constraint_repository_add_revision_rejects_stale_expected_revision() -> None:
+    current, aggregate, current_revision = make_constraint_pair()
+    reevaluation = make_decision(
+        MatchOutcome.SAME_OPPORTUNITY,
+        first=current.opportunity_a_id,
+        second=current.opportunity_b_id,
+        criterion=MatchCriterion.SAME_CANONICAL_EVENT_URL,
+        at=NOW + timedelta(hours=1),
+    )
+    released = CannotLinkConstraint.release(
+        current,
+        reevaluation=reevaluation,
+        rationale="Shared canonical URL is now verified.",
+        at=NOW + timedelta(hours=1),
+    )
+    locked_result = SimpleNamespace(scalar_one_or_none=Mock(return_value=aggregate))
+    current_result = SimpleNamespace(all=Mock(return_value=[(aggregate, current_revision)]))
+    session = SimpleNamespace(
+        execute=AsyncMock(side_effect=[locked_result, current_result]),
+        add=Mock(),
+        flush=AsyncMock(),
+    )
+    repository = SqlAlchemyCannotLinkConstraintRepository(session)
+
+    with pytest.raises(PersistenceConcurrencyConflict):
+        await repository.add_revision(
+            released,
+            expected_previous_revision_id=new_entity_id(),
+        )
+
+    session.add.assert_not_called()
+    session.flush.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_match_candidate_repository_adds_append_only_observation() -> None:
+    session = SimpleNamespace(add=Mock(), flush=AsyncMock())
+    repository = SqlAlchemyMatchCandidateRepository(session)
+    candidate = make_candidate()
+
+    await repository.add(candidate)
+
+    row = session.add.call_args.args[0]
+    assert isinstance(row, MatchCandidateModel)
+    assert row.candidate_id is not None
+    assert row.source_item_id == candidate.source_item_id
+    assert row.opportunity_version == candidate.opportunity_version.value
+    assert row.retrieval_methods == sorted(method.value for method in candidate.retrieval_methods)
+    assert row.retrieval_score == candidate.retrieval_score
+    session.flush.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_match_candidate_repository_reads_and_reconstructs_observations() -> None:
+    candidate = make_candidate()
+    model = MatchCandidateModel(
+        candidate_id=new_entity_id(),
+        source_item_id=candidate.source_item_id,
+        source_item_version=candidate.source_item_version,
+        opportunity_id=candidate.opportunity_id,
+        opportunity_version=candidate.opportunity_version.value,
+        retrieval_methods=sorted(method.value for method in candidate.retrieval_methods),
+        retrieval_version=candidate.retrieval_version,
+        retrieved_at=candidate.retrieved_at,
+        retrieval_score=candidate.retrieval_score,
+    )
+    scalars = SimpleNamespace(all=Mock(return_value=[model]))
+    result = SimpleNamespace(scalars=Mock(return_value=scalars))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+    repository = SqlAlchemyMatchCandidateRepository(session)
+
+    rows = await repository.list_for_source_item(
+        candidate.source_item_id,
+        candidate.source_item_version,
+    )
+
+    assert rows == (candidate,)
+    statement = session.execute.call_args.args[0]
+    assert "match_candidates.source_item_version" in str(
+        statement.compile(dialect=postgresql.dialect())
+    )
+
+
+@pytest.mark.asyncio
+async def test_candidate_mapping_rejects_unknown_retrieval_method() -> None:
+    model = MatchCandidateModel(
+        candidate_id=new_entity_id(),
+        source_item_id=new_entity_id(),
+        source_item_version=1,
+        opportunity_id=new_entity_id(),
+        opportunity_version=1,
+        retrieval_methods=["unknown"],
+        retrieval_version="candidate-v1",
+        retrieved_at=NOW,
+        retrieval_score=None,
+    )
+
+    with pytest.raises(PersistenceMappingError):
+        _candidate_from_model(model)
+
+
+def test_database_engine_requires_postgresql_psycopg_and_redacts_parameters() -> None:
+    engine = create_postgres_async_engine("postgresql://user:password@localhost/opportunity_agent")
+    try:
+        assert engine.url.drivername == "postgresql+psycopg"
+        assert engine.echo is False
+        assert engine.sync_engine.hide_parameters is True
+    finally:
+        import asyncio
+
+        asyncio.run(engine.dispose())
+
+    with pytest.raises(ValueError, match="PostgreSQL Psycopg 3"):
+        create_postgres_async_engine("sqlite+aiosqlite:///:memory:")
+
+
+def test_database_pool_settings_validate_all_bounds() -> None:
+    assert DatabasePoolSettings() == DatabasePoolSettings(5, 5, 30.0, 1800)
+    with pytest.raises(ValueError, match="pool_size"):
+        DatabasePoolSettings(pool_size=0)
+    with pytest.raises(ValueError, match="max_overflow"):
+        DatabasePoolSettings(max_overflow=-1)
+    with pytest.raises(ValueError, match="timeout"):
+        DatabasePoolSettings(pool_timeout_seconds=0)
+    with pytest.raises(ValueError, match="timeout"):
+        DatabasePoolSettings(pool_timeout_seconds=float("nan"))
+    with pytest.raises(ValueError, match="timeout"):
+        DatabasePoolSettings(pool_timeout_seconds=True)
+    with pytest.raises(ValueError, match="recycle"):
+        DatabasePoolSettings(pool_recycle_seconds=0)
+
+
+@pytest.mark.asyncio
+async def test_sqlalchemy_unit_of_work_commits_or_rolls_back_and_closes_session() -> None:
+    session = SimpleNamespace(
+        begin=AsyncMock(),
+        commit=AsyncMock(),
+        rollback=AsyncMock(),
+        close=AsyncMock(),
+    )
+    factory = Mock(return_value=session)
+    unit_of_work = SqlAlchemyMatchingUnitOfWork(factory)
+
+    async with unit_of_work as transaction:
+        assert isinstance(transaction.match_decisions, SqlAlchemyOpportunityMatchDecisionRepository)
+        assert isinstance(
+            transaction.cannot_link_constraints,
+            SqlAlchemyCannotLinkConstraintRepository,
+        )
+        assert isinstance(transaction.match_candidates, SqlAlchemyMatchCandidateRepository)
+        await transaction.commit()
+
+    session.begin.assert_awaited_once()
+    session.commit.assert_awaited_once()
+    session.rollback.assert_not_awaited()
+    session.close.assert_awaited_once()
+
+    session2 = SimpleNamespace(
+        begin=AsyncMock(),
+        commit=AsyncMock(),
+        rollback=AsyncMock(),
+        close=AsyncMock(),
+    )
+    unit_of_work2 = SqlAlchemyMatchingUnitOfWork(Mock(return_value=session2))
+    with pytest.raises(RuntimeError, match="simulated failure"):
+        async with unit_of_work2:
+            raise RuntimeError("simulated failure")
+
+    session2.rollback.assert_awaited_once()
+    session2.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_sqlalchemy_unit_of_work_rolls_back_without_explicit_commit() -> None:
+    session = SimpleNamespace(
+        begin=AsyncMock(),
+        commit=AsyncMock(),
+        rollback=AsyncMock(),
+        close=AsyncMock(),
+    )
+    unit_of_work = SqlAlchemyMatchingUnitOfWork(Mock(return_value=session))
+
+    async with unit_of_work:
+        pass
+
+    session.commit.assert_not_awaited()
+    session.rollback.assert_awaited_once()
+    session.close.assert_awaited_once()
+
+
+def test_match_candidate_row_round_trips_retrieval_metadata() -> None:
+    candidate = make_candidate()
+    row = _candidate_to_model(candidate)
+    restored = _candidate_from_model(row)
+
+    assert restored == candidate
+    assert row.candidate_id is not None
+    assert row.retrieval_score == Decimal("0.987654321012345678")
+
+
+@pytest.mark.asyncio
+async def test_match_candidate_repository_appends_observation_without_deciding_identity() -> None:
+    session = SimpleNamespace(add=Mock(), flush=AsyncMock())
+    repository = SqlAlchemyMatchCandidateRepository(session)
+    candidate = make_candidate()
+
+    await repository.add(candidate)
+
+    assert session.add.call_count == 1
+    assert isinstance(session.add.call_args.args[0], MatchCandidateModel)
+    session.flush.assert_awaited_once()
+
+
+def test_match_candidate_row_rejects_unknown_retrieval_method() -> None:
+    candidate = make_candidate()
+    row = _candidate_to_model(candidate)
+    row.retrieval_methods = ["unapproved-method"]
+
+    with pytest.raises(PersistenceMappingError):
+        _candidate_from_model(row)

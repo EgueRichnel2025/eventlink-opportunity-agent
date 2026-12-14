@@ -5,6 +5,7 @@ from typing import Protocol, Self
 
 from opportunity_agent.application.ports.repositories.matching_repositories import (
     CannotLinkConstraintRepository,
+    MatchCandidateRepository,
     OpportunityMatchDecisionRepository,
 )
 
@@ -26,6 +27,11 @@ class MatchingUnitOfWork(Protocol):
     @property
     def cannot_link_constraints(self) -> CannotLinkConstraintRepository:
         """Repository for active constraints and immutable revision history."""
+        ...
+
+    @property
+    def match_candidates(self) -> MatchCandidateRepository:
+        """Repository for append-only, source/version-scoped retrieval observations."""
         ...
 
     async def __aenter__(self) -> Self:
