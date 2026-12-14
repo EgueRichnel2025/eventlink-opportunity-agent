@@ -50,6 +50,40 @@ Pour examiner le DDL sans connexion réseau :
 EVENTLINK_DATABASE_URL='postgresql+psycopg://user:password@127.0.0.1/database' uv run alembic -c alembic.ini upgrade head --sql
 ~~~
 
-La génération SQL offline a été exécutée avec succès. Deux tests d'intégration PostgreSQL optionnels sont présents : ils appliquent Alembic sur une base dédiée et vérifient les révisions, l'unicité active et le verrou consultatif entre transactions concurrentes. Ils sont ignorés automatiquement tant que EVENTLINK_TEST_DATABASE_URL n'est pas défini vers une base dont le nom se termine par _test. Dans l'environnement actuel, la migration n'a pas été appliquée à une base PostgreSQL réelle : aucun compte de test autorisé n'est disponible. Les tests unitaires vérifient aussi les mappings, le DDL PostgreSQL compilé, les conversions de lignes et les frontières transactionnelles avec des doubles ; ils ne remplacent pas les tests d'intégration exécutés contre PostgreSQL.
+La génération SQL offline de montée et de descente a été exécutée avec succès. Trois tests d'intégration PostgreSQL optionnels sont présents : ils appliquent Alembic sur une base dédiée, vérifient les révisions/contraintes de matching, provoquent une course entre deux transactions et valident la relecture historique des SourceItems et opportunités. Ils sont ignorés automatiquement tant que EVENTLINK_TEST_DATABASE_URL n'est pas défini vers une base dont le nom se termine par _test. Dans l'environnement actuel, les migrations n'ont pas été appliquées à une base PostgreSQL réelle : aucun compte de test autorisé n'est disponible. Les tests unitaires vérifient aussi les mappings, le DDL PostgreSQL compilé, les conversions de lignes et les frontières transactionnelles avec des doubles ; ils ne remplacent pas les tests d'intégration exécutés contre PostgreSQL.
 
-La validation du 14 décembre 2026 passe sur 180 tests, 2 tests PostgreSQL ignorés faute de configuration, avec 94,44 % de couverture, Ruff et Pyright strict sans erreur.
+### Persistance des publications et du catalogue canonique
+
+La migration 0002_catalogue_entities ajoute cinq tables :
+
+- source_items conserve l'identité d'une publication dans le périmètre d'une source et un pointeur vers sa version courante. Deux index uniques partiels distinguent l'identifiant externe de l'identité URL utilisée en repli.
+- source_item_versions conserve les instantanés immuables : provenance du connecteur, URL d'origine, identifiants de requête/job, empreinte SHA-256, champs normalisés, langue, complétude et dates source. Une date calendrier reste un DATE, tandis qu'un instant reste un TIMESTAMPTZ.
+- canonical_opportunities conserve l'identité stable et le pointeur de version/statut courant.
+- canonical_opportunity_versions conserve chaque instantané des champs descriptifs, statut et référence de preuve du statut.
+- canonical_opportunity_source_links conserve les associations avec la version exacte du SourceItem et la version de l'opportunité où le lien apparaît. Une version historique du catalogue ne récupère donc pas silencieusement la version courante d'une publication.
+
+SqlAlchemySourceItemRepository verrouille les clés d'identité source-scopées dans un ordre déterministe avant la recherche/création, rejette les identités ambiguës, et ajoute une version seulement si la version attendue est courante et que l'empreinte du contenu a changé. SqlAlchemyCanonicalOpportunityRepository conserve les versions descriptives/statut et les liens sources versionnés ; les liens historiques ne peuvent pas être supprimés par une révision ordinaire. Les mises à jour verrouillent l'agrégat avec SELECT ... FOR UPDATE et utilisent une version attendue.
+
+SqlAlchemyCatalogUnitOfWork partage une unique AsyncSession entre les deux repositories et garantit commit ou rollback commun. Une ingestion et une mutation canonique peuvent ainsi être atomiques lorsqu'un workflow doit modifier les deux agrégats dans la même courte transaction.
+
+La migration 0002_catalogue_entities ajoute également les clés étrangères manquantes de match_candidates vers les versions exactes des deux entités, ainsi que celles des décisions et contraintes CANNOT_LINK vers les opportunités canoniques. PostgreSQL empêche donc les références à des publications ou opportunités inexistantes.
+
+### Commandes de migration et tests PostgreSQL
+
+Depuis backend/, après configuration d'une URL de migration autorisée dans EVENTLINK_DATABASE_URL :
+
+~~~bash
+uv run alembic -c alembic.ini upgrade head
+~~~
+
+Les tests d'intégration nécessitent une base de test dédiée dont le nom se termine par _test :
+
+~~~bash
+EVENTLINK_TEST_DATABASE_URL='postgresql+psycopg://user:password@127.0.0.1/eventlink_test' \
+  PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run pytest -p pytest_asyncio.plugin \
+  tests/integration/persistence
+~~~
+
+Les trois tests couvrent le cycle matching/contraintes/candidats, la sérialisation concurrente d'une paire et le versionnement SourceItem/opportunité avec lecture historique. Ils sont ignorés automatiquement lorsque EVENTLINK_TEST_DATABASE_URL n'est pas configuré vers une base suffixée _test. Le nettoyage utilise TRUNCATE ... CASCADE uniquement après validation stricte du suffixe _test.
+
+La validation du 14 décembre 2026 passe sur 211 tests, 3 tests PostgreSQL ignorés faute de base dédiée, avec 93,86 % de couverture, Ruff et Pyright strict sans erreur. Le build wheel et sdist passe également.

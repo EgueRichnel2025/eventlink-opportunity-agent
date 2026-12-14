@@ -142,3 +142,36 @@ Les interfaces de repository et d'unité de travail sont des Protocols : aucune 
 ### Limites et validation encore requise
 
 Le serveur local répond au contrôle de disponibilité, mais l'environnement ne fournit pas de rôle/identifiants PostgreSQL de test autorisés ; la connexion sous le compte utilisateur local échoue faute de rôle correspondant. Le daemon Docker demeure inaccessible. En conséquence, aucune migration n'a été appliquée à une base réelle et aucun test d'intégration ou de concurrence n'a été exécuté contre PostgreSQL. Les doubles de session, le DDL compilé et la génération offline ne sont pas présentés comme une validation PostgreSQL réelle. La prochaine étape est d'obtenir un accès autorisé à une base de test, d'appliquer la migration, puis de tester les transactions, index partiels, verrous et courses entre deux sessions.
+
+## 14 décembre 2026 — persistance des SourceItems et du catalogue canonique
+
+### Modèle relationnel et invariants
+
+- source_items stocke une identité de publication stable, contextualisée par source_id, et un pointeur vers sa version courante. Les index uniques partiels protègent séparément l'identifiant externe source-scopé et l'URL utilisée en repli lorsqu'un identifiant externe manque.
+- source_item_versions conserve des instantanés immuables : connecteur, URL d'origine, références de requête/job, instant de collecte, empreinte SHA-256, titre/extrait/texte normalisés, auteur, référence de contenu, type MIME, langue, complétude et dates source. Les dates calendrier et instants sont stockés séparément afin de ne pas inventer d'heure ou de fuseau.
+- canonical_opportunities conserve l'identifiant canonique stable et un pointeur courant (opportunity_id, current_version, current_status) vers canonical_opportunity_versions. La clé étrangère composite est différée, ce qui autorise l'insertion atomique de l'agrégat et de sa première version dans une transaction.
+- canonical_opportunity_versions conserve les champs descriptifs, statut, référence de preuve de statut et date de mise à jour. Les modifications produisent des versions successives ; les lectures historiques reconstruisent l'état correspondant.
+- canonical_opportunity_source_links versionne le rattachement à chaque publication : identifiant SourceItem, version exacte utilisée, version d'opportunité où le lien est présent et horodatage. Les liens précédents restent présents ; une révision normale ne supprime pas silencieusement la provenance et un instantané historique ne pointe pas vers la version courante par accident.
+- Les candidats de matching référencent par clés étrangères composites les versions exactes du SourceItem et de l'opportunité. Les décisions et les contraintes CANNOT_LINK ne peuvent référencer que des opportunités canoniques existantes.
+- Les contraintes d'intégrité couvrent les versions positives, les statuts autorisés, les empreintes SHA-256, la complétude JSONB, les précisions date/datetime et les paires source-scopées.
+
+### Repositories et transaction catalogue
+
+- SqlAlchemySourceItemRepository verrouille les clés d'identité source-scopées dans un ordre lexical stable avec pg_advisory_xact_lock. La résolution respecte les règles du domaine : identifiant externe prioritaire quand il est disponible, URL comme repli si l'identifiant manque, ambiguïté explicite en cas de plusieurs correspondances. Une création refuse une identité déjà présente.
+- L'ajout de version verrouille l'agrégat et compare la version attendue. La version précédente immuable est relue ; une empreinte manquante ou inchangée interdit de créer une nouvelle version. Le pointeur n'avance que lorsque la nouvelle version est prête à être insérée dans la même transaction.
+- SqlAlchemyCanonicalOpportunityRepository restitue les snapshots courants et historiques avec les liens SourceItem attachés à la version considérée. À la création ou révision, il verrouille les publications requises, vérifie qu'elles existent et capture leurs versions courantes. Une version d'opportunité ne peut pas effacer l'historique des associations sources.
+- SqlAlchemyCatalogUnitOfWork partage une seule AsyncSession entre les deux repositories ; le commit valide toutes les mutations ensemble, tandis qu'une exception ou un commit omis entraîne un rollback. Aucun appel réseau, fournisseur IA ou appel EventLink n'est effectué dans cette courte transaction.
+
+### Migration et tests
+
+- La révision Alembic 0002_catalogue_entities, rattachée à 0001_matching_persistence, ajoute les cinq tables catalogue, les index source-scopés, les pointeurs de versions différés et les six clés étrangères reliant les candidats/décisions/contraintes aux versions ou identités canoniques.
+- Une seule tête Alembic est conservée. La génération SQL offline de upgrade head et downgrade head:base s'exécute avec succès et couvre les neuf tables.
+- Suite complète : 211 tests réussis, 3 tests d'intégration PostgreSQL ignorés faute de EVENTLINK_TEST_DATABASE_URL pointant vers une base dédiée suffixée _test.
+- Couverture du package opportunity_agent : 93,86 %.
+- Ruff lint/format : réussis ; Pyright strict : 0 erreur, 0 avertissement.
+- Build wheel et source distribution : réussis ; smoke test des exports publics et des neuf tables SQLAlchemy : réussi.
+- Trois tests PostgreSQL opt-in sont disponibles : cycle matching/contraintes/candidats, verrouillage concurrent d'une paire et versionnement SourceItem/opportunité avec lecture historique.
+
+### Limites et validation encore requise
+
+La migration n'a pas été appliquée à un PostgreSQL réel et les trois tests d'intégration n'ont pas été exécutés contre une instance réelle, faute d'identifiants de test autorisés. Les tests unitaires, le DDL compilé et les migrations offline ne prouvent pas le comportement réel de PostgreSQL pour les clés étrangères différées, les index partiels, les verrous consultatifs, les verrous de lignes et les courses. La prochaine validation requiert une base dédiée autorisée, par exemple eventlink_test, exposée via EVENTLINK_TEST_DATABASE_URL. Les connecteurs d'ingestion, les workflows d'extraction/validation, l'API, les autres agrégats et la synchronisation EventLink restent à implémenter.
