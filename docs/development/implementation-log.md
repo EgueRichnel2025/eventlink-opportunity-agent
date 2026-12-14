@@ -250,3 +250,26 @@ Cette tranche persiste les faits d'acquisition mais ne déclenche pas encore les
 ### Frontières restantes
 
 Le cas d'usage suppose que l'URL, l'identité, le contenu, les métadonnées et l'empreinte ont déjà été contrôlés/normalisés. Le contrôle d'autorisation de la source, le contrat commun des résultats de connecteurs, les limites de taille/type/URL, le nettoyage/extraction, le calcul fiable d'empreinte, les erreurs d'ingestion et les statuts techniques restent à implémenter. La prochaine tranche est le précontrôle de gouvernance et le contrat d'entrée du pipeline, sans intégrer prématurément de connecteur externe.
+
+
+## 14 décembre 2026 — précontrôle de gouvernance et garde de stockage
+
+### Décision de conception
+
+- `EvaluateSourceUsageCommand` décrit une opération exacte : `source_id`, snapshot d'autorisation, statut opérationnel, méthode d'accès, opération, type MIME, finalité. Le cas d'usage évalue à l'heure UTC d'exécution ; l'appelant ne peut pas fournir un instant passé pour contourner l'échéance d'une revue.
+- `EvaluateSourceUsage` expose la politique déterministe sous forme de cas d'usage application et retourne un résultat explicite autorisé/refusé, sans I/O externe.
+- `SourceUsagePolicy` refuse une autorisation absente, rattachée à une autre source, non approuvée, arrivée à échéance, un périmètre manquant, un type MIME absent ou mal formé, ou un tuple exact non approuvé. Les méthodes/opérations ne sont pas croisées artificiellement : méthode, opération, type et finalité doivent exister dans une même entrée `ApprovedUse`.
+- Les opérations réseau `DISCOVER`, `FETCH_DETAILS` et `TRANSFER_MEDIA` exigent un statut opérationnel `ENABLED`. Les opérations locales comme `STORE_CONTENT`, `ANALYZE_CONTENT` et `INDEX_CONTENT` dépendent de leur permission, mais ne sont pas bloquées par la seule indisponibilité temporaire du connecteur.
+- `PersistNormalizedSourceItemCommand` requiert le snapshot de `SourceAuthorization`, la méthode d'accès, la finalité et le SourceItem normalisé. `PersistNormalizedSourceItem` exécute la politique pour `STORE_CONTENT` et le type MIME exact avant d'ouvrir `CatalogUnitOfWork`. Un refus ne commence aucune transaction et ne crée ni SourceItem ni observation.
+- `SourceUsageDenied` expose un code stable associé au motif de refus pour permettre aux orchestrateurs futurs d'exclure la source ou de remonter la cause sans interprétation de chaîne libre.
+
+### Tests et validation
+
+- Tests domaine ajoutés pour autorisation absente, source mismatch, type MIME absent, absence de statut opérationnel pour la découverte, et indépendance du stockage local vis-à-vis de la disponibilité réseau.
+- Tests applicatifs ajoutés pour autorisation de découverte acceptée/refusée, source mismatch, statut réseau indisponible, permission STORE_CONTENT indépendante du statut réseau, échéance de revue et refus de persistance avant transaction lorsque la permission de stockage est absente, trop large, rattachée à une autre source ou sans type MIME.
+- Suite qualité complète : 244 tests réussis, dont quatre tests d'intégration PostgreSQL réels (aucun ignoré), couverture 94,28 %.
+- Ruff lint/format : réussis ; Pyright strict : 0 erreur, 0 avertissement ; migrations Alembic offline en montée/descente et build wheel/source distribution : réussis.
+
+### Limites et prochaine étape
+
+Le registre des sources, de leurs statuts opérationnels et des autorisations n'est pas encore persisté. Les cas d'usage reçoivent un snapshot `SourceAuthorization` fourni par un appelant interne de confiance ; aucune API publique ne peut construire ce snapshot à ce stade, mais le repository de référence et l'historique de révocation restent à créer. La prochaine tranche doit introduire le port `SourceAuthorizationRepository`, les mappings/migrations de registre et la lecture du dernier état approuvé avant tout précontrôle. Ensuite seulement, le contrat commun des connecteurs pourra être branché sur le même gate avant chaque appel externe.

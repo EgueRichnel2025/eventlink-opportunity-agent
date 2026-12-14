@@ -26,9 +26,13 @@ Le domaine comprend les identifiants et objets-valeurs partagés, la gouvernance
 
 ## Couche application actuellement disponible
 
-La première tranche applicative comprend les contrats RecordOpportunityMatchDecisionCommand et ReleaseCannotLinkConstraintCommand, les résultats associés, les ports asynchrones de repositories, ainsi qu'un MatchingUnitOfWork qui garantit l'écriture atomique des décisions et révisions. Deux cas d'usage orchestrent l'enregistrement d'une décision avec chargement explicite des contraintes actives et la libération contrôlée d'une contrainte après réévaluation humaine. Des tests utilisent des dépôts en mémoire ; ils ne valident pas encore un adaptateur ou une transaction PostgreSQL réelle.
+La couche applicative comprend les contrats RecordOpportunityMatchDecisionCommand et ReleaseCannotLinkConstraintCommand, les résultats associés, les ports asynchrones de repositories et un MatchingUnitOfWork transactionnel. Deux cas d'usage orchestrent l'enregistrement d'une décision avec chargement explicite des contraintes actives et la libération contrôlée d'une contrainte après réévaluation humaine.
 
-Les ports et cas d'usage de découverte, extraction/validation, cycle de vie du catalogue, recommandations et synchronisation restent à construire. Les autres repositories et mappings métier, l'API, les connecteurs et les workers restent également à implémenter.
+`EvaluateSourceUsage` applique `SourceUsagePolicy` avant une opération : il vérifie l'existence de l'autorisation, son appartenance à la source demandée, son statut, son échéance, le statut opérationnel lorsque l'opération nécessite un accès réseau, puis le tuple exact méthode/opération/type MIME/finalité. L'instant d'évaluation est obtenu à l'exécution et ne peut pas être antidaté par le contenu d'une commande. Une absence d'autorisation ou de type MIME est refusée explicitement. `DISCOVER`, `FETCH_DETAILS` et `TRANSFER_MEDIA` exigent un connecteur `ENABLED` ; les opérations locales comme `STORE_CONTENT` sont gouvernées par leur permission précise sans être bloquées par une indisponibilité réseau momentanée.
+
+`PersistNormalizedSourceItem` exige une autorisation `STORE_CONTENT` pour la source et le type MIME exacts avant d'ouvrir son `CatalogUnitOfWork`. Il refuse les acquisitions sans cette permission, puis réalise les branches CREATED/UNCHANGED/REVISED et enregistre l'observation dans la même transaction. Les refus de gouvernance ne créent ni publication ni observation.
+
+Limite actuelle : `SourceAuthorization` et `ApprovedScope` sont des objets du domaine, mais le registre et son repository ne sont pas encore persistés. Les cas d'usage reçoivent un snapshot fourni par un appelant interne de confiance ; il faudra le remplacer par une lecture du dernier état depuis un `SourceAuthorizationRepository` avant de brancher des connecteurs. Les contrats communs des connecteurs, l'orchestration, l'extraction/validation, le cycle de vie du catalogue, les recommandations, la synchronisation, l'API et les workers restent à construire.
 
 ## Persistance PostgreSQL actuellement disponible
 
