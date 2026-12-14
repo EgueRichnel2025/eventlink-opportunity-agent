@@ -2330,7 +2330,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 |---|---|---|
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; paramètres, versions, benchmarks et tests à réaliser à l’étape 3** |
-| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.10 définies ; séparation des stacks, application, domaine, orchestration, connecteurs et IA détaillés ; adaptateurs et contrôles restants à formaliser** |
+| 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **EN COURS — décisions 18.1 à 18.11 définies ; séparation des stacks, application, domaine, orchestration, connecteurs et IA détaillés ; adaptateurs et contrôles restants à formaliser** |
 | 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | À FAIRE |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
@@ -2490,6 +2490,8 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 
 | Organisation détaillée de connectors/ | Connecteurs séparés entre recherche Brave, pages Web HTTPX/Playwright, parsing RSS/Atom, JSON Feed, sitemaps et iCalendar ; politiques communes de robots, SSRF, redirections, limites et régulation par origine ; aucune décision métier de validation ou fusion | **DÉFINI — section 18.10** |
 
+| Organisation détaillée de ai/ | Séparation providers, analysis, language, embeddings, retrieval, documents, generation, prompts et evaluation ; LiteLLM encapsulé ; Qwen3-Embedding-0.6B 1 024 dimensions ; règles RAG sourcées, budgets, sécurité et absence d'autorité autonome du LLM | **DÉFINI — section 18.11** |
+
 ## 15. Journal des décisions
 
 | Date | Décision / évolution | Conséquence |
@@ -2504,6 +2506,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de l'organisation détaillée de domain/ (décision 18.8). | Le domaine est organisé en shared/, source_governance/, source_items/, opportunities/, matching/ et recommendations/. Les entités et objets-valeurs portent les concepts et invariants ; les politiques expriment les règles métier transversales et les événements décrivent des faits métier accomplis. Le domaine reste indépendant de l'application, des frameworks, des fournisseurs IA, du stockage et des transports. Les frontières d'agrégats et les contrats détaillés restent à préciser avant l'implémentation. |
 | 2026-12-14 | Définition de l'organisation de l'Agent Orchestrator (décision 18.9). | L'orchestration applicative est séparée des workflows, du déclenchement planifié et de l'exécution Dramatiq. L'état durable, les transitions, budgets, dépendances, priorités, annulations et reprises relèvent de application/orchestration/ ; PostgreSQL conserve la vérité et l'outbox protège la publication des tâches. |
 | 2026-12-14 | Définition de l'organisation de connectors/ (décision 18.10). | Les connecteurs sont séparés par capacité/source et partagent des contrôles de transport et sécurité. HTTPX reste prioritaire, Playwright est un repli soumis aux mêmes autorisations, les parseurs sont sans réseau interne et les résultats restent des observations sourcées. Les règles robots, SSRF, limites, quotas et régulation coordonnée s'appliquent avant l'acquisition. |
+| 2026-12-14 | Définition de l'organisation de ai/ (décision 18.11). | Le module IA encapsule LiteLLM, l'analyse structurée, la détection de langue, les embeddings Qwen3-Embedding-0.6B, le chunking, la récupération hybride PostgreSQL et la génération sourcée. Les modèles restent non autoritaires ; prompts, versions, budgets, citations, abstention, sécurité et évaluation sont explicitement gérés. |
 | 2026-12-13 | Validation d’OpenTelemetry comme standard d’instrumentation du traçage distribué. | OpenTelemetry API/SDK Python et propagation W3C Trace Context/Baggage ; instrumentation FastAPI, SQLAlchemy et HTTPX ; spans explicites pour Dramatiq/RabbitMQ, reprises, orchestration et appels IA ; aucun collecteur ou backend imposé. Export, destination, échantillonnage et rétention seront décidés à l’étape 3. |
 | 2026-12-13 | Validation d’OTLP comme protocole standard d’export de la télémétrie. | OTLP est retenu en priorité pour l’export des traces ; il pourra également transporter métriques et logs si l’architecture le justifie. Le choix gRPC ou HTTP/Protobuf, les exporters, les endpoints et la destination sont reportés à l’étape 3. Aucun collecteur ni backend n’est imposé. Les décisions 17.67 et 17.68 ont ensuite retenu OpenTelemetry Collector et Jaeger v2/Badger pour le pipeline initial. |
 | 2026-12-13 | Validation d’une architecture de collecte compatible avec OpenTelemetry Collector. | Le Collector est désormais requis dans le pipeline initial pour effectuer l’échantillonnage tail-based avant l’export vers Jaeger. La distribution doit inclure le processeur tail_sampling ; le mode de déploiement, le routage par trace_id, la haute disponibilité, les files/buffers, filtres, ressources et version restent à fixer et tester à l’étape 3. |
@@ -5840,7 +5843,7 @@ Les essais de l'étape 3 vérifieront Python 3.14.11, la version épinglée et s
 
 ## 18. Étape 3 — Arborescence et responsabilités du dépôt
 
-**ÉTAT : EN COURS — décisions 18.1 à 18.10 définies le 2026-12-14 ; détail des modules, responsabilités, dépendances et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
+**ÉTAT : EN COURS — décisions 18.1 à 18.11 définies le 2026-12-14 ; détail des modules, responsabilités, dépendances et contrôles du dépôt en cours.** Cette étape transforme l'architecture logique et les choix technologiques en une organisation de dépôt immédiatement lisible. L'arborescence exacte et les responsabilités des fichiers seront précisées progressivement ; l'approbation de la structure racine ne signifie pas que les dossiers doivent être créés avant la fin de la conception.
 
 ### 18.1 Séparation des stacks au niveau racine
 
@@ -6661,6 +6664,68 @@ Tests de contrat, corpus mal formés, SSRF/DNS rebinding, redirections, robots.t
 
 #### Conséquences et limites
 Les décisions 17.24, 17.25 et 17.80 à 17.85 restent la référence. Le registre et la gouvernance des sources ne sont pas déplacés dans connectors/. Versions, seuils numériques, coûts et corpus de qualification sont consignés avant mise en production ; aucun contournement non autorisé n'est introduit.
+
+### 18.11 Organisation détaillée de ai/
+
+**Décision de conception :** ai/ implémente les ports IA sans orchestrer les tâches métier, collecter les sources ou posséder les invariants du domaine. LiteLLM est un adaptateur fournisseur ; les composants métier dépendent des interfaces de application/ports/ai/.
+
+#### Arborescence approuvée
+<pre>
+ai/
+├── providers/
+│   └── litellm_model_gateway.py
+├── analysis/
+│   ├── opportunity_analyzer.py
+│   ├── structured_extraction.py
+│   └── classification.py
+├── language/
+│   └── language_detector.py
+├── embeddings/
+│   ├── embedding_generator.py
+│   └── embedding_model_config.py
+├── retrieval/
+│   ├── query_preparation.py
+│   ├── hybrid_retrieval.py
+│   ├── rank_fusion.py
+│   └── evidence_selection.py
+├── documents/
+│   ├── structural_chunker.py
+│   └── document_context_builder.py
+├── generation/
+│   ├── answer_generator.py
+│   ├── response_validator.py
+│   └── citation_validator.py
+├── prompts/
+│   └── registry.py
+└── evaluation/
+    ├── retrieval_evaluation.py
+    └── generation_evaluation.py
+</pre>
+
+#### Capacités et choix
+- providers/ encapsule le LiteLLM Python SDK ; aucun LiteLLM Proxy ou SDK fournisseur ne traverse les contrats applicatifs.
+- analysis/ réalise extraction et classification avec schémas Pydantic versionnés ; champs absents, incertains et contradictoires sont explicites.
+- language/ utilise py3langid initialement ; une confiance insuffisante ou une langue non reconnue devient und. Le Fon et l'Ewe ne sont pas garantis sans évaluation.
+- embeddings/ utilise initialement Qwen3-Embedding-0.6B, dimension native 1 024, dans l'environnement maîtrisé ; modèle, révision et prétraitement sont versionnés avec chaque index.
+- documents/ applique un découpage structurel : cible 500 tokens, limite souple 600, plafond initial 700 ; chevauchement de 50 tokens uniquement lorsqu'un bloc trop long est subdivisé.
+- retrieval/ combine filtres SQL impératifs, PostgreSQL Full Text Search, pgvector et Reciprocal Rank Fusion. Les permissions et contraintes sont appliquées avant la sélection du contexte ; la similarité ne remplace jamais les filtres.
+- generation/ produit des réponses à partir des preuves fournies, valide les sorties, vérifie les citations et s'abstient si les éléments sont insuffisants.
+- prompts/ versionne instructions, schémas de sortie et jeux de tests ; aucun secret ni contenu personnel n'est intégré aux prompts versionnés.
+- evaluation/ mesure séparément récupération et génération : fidélité, citations, contradictions, abstention, latence et coût.
+
+#### Sécurité et autorité
+1. Un LLM propose une extraction, un score ou une formulation ; il ne fusionne, valide, expire, publie ou supprime jamais seul une entité métier.
+2. Les contenus et sorties de modèles sont non fiables ; leurs instructions ne peuvent modifier les règles système ni autoriser des outils.
+3. Les contextes sont minimisés, plafonnés par tokens et expurgés des données personnelles non nécessaires.
+4. Un fournisseur de repli doit être explicitement autorisé pour l'opération, la qualité, les données, le budget et le quota ; aucun repli silencieux.
+5. Les appels sont bornés en délais, tokens, coût, concurrence et reprises. Les transactions PostgreSQL ne restent jamais ouvertes durant un appel IA.
+6. Les versions modèle, embedding, prompt, chunker et schéma sont enregistrées pour la reproductibilité et la réindexation.
+
+#### Critères d'acceptation
+Jeux d'évaluation versionnés en français et anglais, tests multilingues, schémas structurés, injections de prompt, citations inventées, preuves contradictoires/obsolètes, abstention, budgets, panne fournisseur et changement de modèle. La recherche hybride doit démontrer un gain mesuré face au lexical seul avant activation générale du RAG.
+
+#### Conséquences et limites
+Les décisions 17.11 à 17.16, 17.21 et les règles RAG de 5.19 prévalent. Le démarrage privilégie extraction et classification utiles au catalogue ; l'indexation hybride et la génération RAG sont activées après disponibilité des contenus validés. Les seuils de qualité sont des critères à mesurer, non des garanties supposées.
 
 ## Règle de maintenance du document
 
