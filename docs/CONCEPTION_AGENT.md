@@ -2331,7 +2331,7 @@ Le projet suit obligatoirement cet ordre. Les étapes peuvent être enrichies, m
 | 1 | Définir l'architecture générale, les composants, leurs responsabilités, les échanges, les cycles et les contraintes de ressources. | **TERMINÉE — CONCEPTION ET REVUE GLOBALE DE COHÉRENCE VALIDÉES LE 2026-12-12** |
 | 2 | Comparer et choisir les technologies : recherche, connecteurs, IA, stockage, planification, API, coûts et limites. | **TERMINÉE — 84 décisions technologiques (17.2 à 17.85) validées par l’utilisateur le 2026-12-14 ; versions exactes, compatibilité, paramètres mesurables, benchmarks et tests d’exécution à verrouiller pendant l’étape 5, après les scénarios de l’étape 4** |
 | 3 | Concevoir l'arborescence exacte du dépôt et les responsabilités de chaque module/fichier. | **TERMINÉE — décisions 18.1 à 18.23 consolidées et validées le 2026-12-14 ; frontières des modules, arborescence, infrastructure, tests, CI, sécurité et contrôles d'architecture définis. Les validations exécutables et les versions/digests finaux sont réalisées lors de l'implémentation à l'étape 5.** |
-| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.11 validées le 2026-12-14 ; workflows, actualisation, preuves, échéances et reprise documentés ; transactions/concurrence, contrats de sécurité/API et transfert média restent à formaliser avant l'audit final** |
+| 4 | Formaliser les scénarios et workflows complets : recherche globale, recherche personnalisée, analyse, validation, notification, erreurs et mises à jour. | **EN COURS — décisions 19.1 à 19.12 validées le 2026-12-14 ; workflows, actualisation, preuves, échéances, reprise et invariants transactionnels/concurrence documentés ; contrats de sécurité/API et transfert média restent à formaliser avant l'audit final** |
 | 5 | Implémenter progressivement, avec tests, documentation et validation à chaque jalon. | BLOQUÉ JUSQU'À LA FIN DE LA CONCEPTION |
 
 ### Politique de commits Git
@@ -2510,6 +2510,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | Gestion transversale des erreurs et politiques de reprise | Catégories d'erreurs normalisées et codes stables ; distinction contrat/métier/temporaire/permanente/inattendue ; politique par opération et idempotence ; retries HTTP courts sans amplification avec Dramatiq ; 429 séparé et Retry-After respecté ; circuit breakers indépendants ; résultats partiels/absence de résultat/annulation/indisponibilité séparés ; dead-letter/quarantaine et diagnostics sécurisés | **VALIDÉ — section 19.9** |
 | Reprise après incident et continuité des opérations | PostgreSQL reste la source de vérité ; sauvegardes chiffrées hors hôte et restauration isolée/intégrité vérifiée ; RabbitMQ reconstruit à partir des définitions sauvegardées puis réconcilié avec PostgreSQL ; reprise des tâches, outbox et confirmations EventLink sans effets doublons ; rattrapage planifié coalescé/priorisé ; bascule contrôlée et vérifications avant réouverture des écritures ; RPO/RTO et fréquences chiffrés mesurés à l'étape 5 | **VALIDÉ — section 19.10** |
 | Sémantique des dates, échéances et fuseaux horaires | Distinction DATE/date seule et instant TIMESTAMPTZ ; provenance de l'expression temporelle ; fuseau IANA seulement lorsqu'il est explicitement justifié ; précision et inclusivité de l'échéance conservées ; heure ou fuseau manquant jamais inventé ; transitions d'expiration fondées sur une règle officielle et testable | **VALIDÉ — section 19.11** |
+| Frontières transactionnelles, concurrence et idempotence persistante | READ COMMITTED par défaut ; mutations métier et outbox atomiques ; inbox/idempotency records uniques ; transitions conditionnelles et contrôle de version ; réservations/leases atomiques ; résultats personnalisés persistés uniquement si leurs versions sont toujours actuelles ; quotas/budgets réservés sans dépassement ; verrous ciblés et transactions courtes ; aucune E/S réseau ou IA dans une transaction | **VALIDÉ — section 19.12** |
 
 ## 15. Journal des décisions
 | Date | Décision / évolution | Conséquence |
@@ -2660,6 +2661,7 @@ Cette liste empêche de confondre une suggestion avec une décision acquise.
 | 2026-12-14 | Validation de la gestion transversale des erreurs et politiques de reprise (décision 19.9). | Les composants classent les erreurs en validation/contrat, métier, temporaire, permanente/configuration et inattendue/indéterminée. Les erreurs sont traduites en codes stables et comportements par opération ; seules les erreurs temporaires explicitement réessayables déclenchent des reprises bornées. Les retries HTTP courts ne se multiplient pas avec les retries Dramatiq ; budgets et tentatives sont partagés ou réconciliés. Les 429 et quotas suivent la limitation de débit et Retry-After, sans alimenter aveuglément le circuit breaker. Les effets distants incertains sont réconciliés avant rejeu. Les workflows distinguent succès complet, résultat partiel, absence de résultat exhaustive, annulation, indisponibilité et état inconnu ; les erreurs permanentes/poison sont mises en quarantaine ou dead-letter avec diagnostic et redrive contrôlé après correction. Les erreurs publiques utilisent Problem Details, les traces app.outcome respectent leur énumération et les logs masquent secrets et données personnelles. |
 | 2026-12-14 | Validation de la reprise après incident et de la continuité des opérations (décision 19.10). | PostgreSQL reste la source de vérité des tâches, transitions, outbox, événements et états métier ; RabbitMQ transporte les travaux et peut être reconstruit à partir de ses définitions sauvegardées, puis réalimenté uniquement après réconciliation avec PostgreSQL. La reprise après perte d'hôte suit une séquence contrôlée : containment et arrêt des producteurs planifiés, récupération des sauvegardes et clés, restauration isolée de PostgreSQL, vérification d'intégrité et compatibilité des migrations, reconstruction du broker, redémarrage des adaptateurs/workers, réconciliation des tâches et effets distants, puis réactivation graduelle du Scheduler et des écritures. Les messages redélivrés ne relancent pas les tâches terminées ; les résultats et livraisons incertains sont vérifiés selon 19.5. Les échéances manquées sont coalescées et priorisées, pas rejouées toutes aveuglément. Les objectifs RPO/RTO, cadence, rétention et paramètres restent à mesurer et tester à l'étape 5. |
 | 2026-12-14 | Validation de la sémantique des dates, échéances et fuseaux horaires (décision 19.11). | Les dates calendaires sans heure restent des DATE ; les instants précis sont stockés en UTC/TIMESTAMPTZ avec provenance du fuseau IANA lorsque celui-ci est établi. Les dates limites conservent leur texte d'origine, leur précision et la règle d'inclusivité/heure de clôture seulement si la source ou un contrat officiel la fournit. Aucun fuseau, heure de clôture, décalage ou instant UTC n'est inventé à partir de la langue, du domaine, de la géographie supposée ou du serveur. Les dates seules sont comparées dans leur contexte calendaire ; leur conversion en instant et toute expiration automatique attendent une règle officielle suffisamment claire. Les heures locales ambiguës ou inexistantes lors des changements d'heure restent à vérifier. Les échéances, alertes, actualisations et occurrences Scheduler utilisent les mêmes règles et conservent leur version tzdata lors de la reproduction. |
+| 2026-12-14 | Validation des frontières transactionnelles, de la concurrence et de l'idempotence persistante (décision 19.12). | Les transactions PostgreSQL restent courtes et suivent READ COMMITTED par défaut. La création/récupération d'une commande idempotente, la réservation d'une occurrence, les transitions d'une tâche, les leases, les quotas/budgets et la consommation des événements entrants sont protégés par des opérations atomiques, contraintes uniques et mises à jour conditionnelles. Une mutation canonique et son outbox sont persistées dans une même transaction ; les événements de recommandation et leurs intentions de livraison le sont également. Les workers calculent à partir de versions explicites et ne valident un résultat que si les versions de critères, opportunité et règles utilisées sont encore admissibles. Les courses concurrentes sont résolues par contrôle de version, réservation ou verrou ciblé ; les effets externes restent hors transaction et sont réconciliés en cas d'issue incertaine. Aucun appel réseau, LLM ou attente broker n'est exécuté dans une transaction ouverte. SERIALIZABLE n'est pas activé globalement ; son usage éventuel nécessite une justification et des tests propres à l'invariant. |
 | 2026-12-14 | Définition des contrôles d'architecture et de conformité du dépôt (décision 18.22). | Un contrôle interne AST/graphe d'imports, exécuté localement et dans pytest/CI, vérifie frontières, cycles, imports interdits, modèles ORM et secrets. Les contrôles rapides de qualité, tests, sécurité, build et Compose deviennent bloquants avant fusion ; les campagnes lentes restent séparées. |
 | 2026-12-14 | Validation de `icalendar` pour le parsing initial des calendriers — décision 17.85. | `icalendar` 7.3.3 est retenu pour parser les fichiers iCalendar `.ics`, avec référence de version publiée le 8 décembre 2026, compatibilité Python 3.14 déclarée et licence BSD-2-Clause à revérifier lors du verrouillage. HTTPX réalise le téléchargement ; le parseur n'accède pas lui-même au réseau. Périmètre initial centré sur `VEVENT` ; `VTODO`, `VJOURNAL` et `VALARM` ne deviennent pas des opportunités. Conserver UID, dates, fuseaux/VTIMEZONE, propriétés utiles et provenance. Distinguer DATE, DATE-TIME UTC, DATE-TIME avec TZID et date/heure flottante ; aucune attribution arbitraire de fuseau. Préserver RRULE, RDATE, EXDATE et RECURRENCE-ID ; ne pas développer sans borne les occurrences. Aucun moteur additionnel de récurrence n'est retenu : `recurring-ical-events` (LGPL-3.0-or-later) est seulement un candidat soumis à revue de licence et d'architecture. Contenus et URL non fiables, tailles/profondeur/temps limités, erreurs explicites, UID interprété dans le contexte de la source. Versions, conversions temporelles, récurrences, licences et tests Python 3.14 à l'étape 3. |
 | 2026-12-14 | Validation du parsing initial de JSON Feed — décision 17.84. | Utiliser le module standard `json` de Python pour décoder JSON Feed et les modèles Pydantic déjà retenus pour valider et normaliser le format, sans dépendance spécialisée. Cibler JSON Feed 1.1 et accepter 1.0 en compatibilité ; reconnaître `application/feed+json` et `application/json` seulement lorsque le document valide effectivement le schéma JSON Feed. Exiger `version`, `title`, `items` et un identifiant `id` non vide pour chaque élément ingéré. Extraire les titres, URL, contenus texte/HTML, auteurs, tags, dates, pièces jointes et métadonnées lorsqu'ils existent ; préserver sans interprétation arbitraire les extensions inconnues. Limiter taille, profondeur, nombre d'éléments et ressources ; rejeter JSON invalide, clés dupliquées et constantes non standard ; contenus non fiables, provenance et réingestion idempotente. Une entrée absente d'un instantané ultérieur ne prouve pas sa suppression. Versions, limites, modèles et tests Python 3.14 à l'étape 3. |
@@ -4956,7 +4958,7 @@ Les règles fonctionnelles de date limite (précision DATE ou instant, inclusivi
 - Les tests d’intégration PostgreSQL exécutent des transactions concurrentes pour vérifier l’absence de doublons, de dépassement de quotas et de transitions d’état incohérentes.
 - Les tests couvrent les conflits d’écriture, interblocages, timeouts, rollback et reprises contrôlées.
 - Les tests doivent utiliser PostgreSQL réel pour les garanties propres au moteur ; SQLite ou des mocks ne suffisent pas à valider les comportements de verrouillage et d’isolation PostgreSQL.
-- Les contraintes exactes, index, verrous, niveaux d’isolation par transaction et politiques de retry seront définis dans les contrats et workflows de l’étape 4.
+- Les frontières transactionnelles par workflow, l'usage de READ COMMITTED, les mises à jour conditionnelles, les contraintes d'unicité, réservations, leases, contrôle de versions et règles de retry transactionnel sont formalisés en section 19.12. Les index SQL finaux, contraintes exactes, durées de lease, requêtes, plans d'exécution et tests de charge/concurrence sont définis et vérifiés à l'étape 5.
 
 **Périmètre initial :** `READ COMMITTED` par défaut ; transactions atomiques et courtes ; contraintes d’intégrité et d’unicité ; mises à jour conditionnelles et verrous ciblés pour les invariants métier ; reprises bornées des conflits transitoires ; `SERIALIZABLE` uniquement après justification, conception et tests dédiés.
 
@@ -9344,6 +9346,121 @@ Le scénario est accepté lorsque les tests démontrent que :
 Cette décision ne fixe pas les règles particulières de chaque organisme, le fuseau d'un programme qui ne l'a pas publié, les jours fériés ou conventions réglementaires non documentées, ni la version précise de tzdata épinglée. Les champs DTO, la version tzdata et les tests d'intégration sont verrouillés à l'étape 5 avec des cas représentatifs et des sources officielles.
 
 Aucun fuseau par défaut universel, heure de clôture conventionnelle ou interprétation automatique supplémentaire n'est ajouté.
+
+### 19.12 Frontières transactionnelles, concurrence et idempotence persistante
+
+**DÉCISION VALIDÉE LE 14 DÉCEMBRE 2026.** Cette décision traduit READ COMMITTED (section 17.57), l'outbox/inbox, les tâches durables et les parcours 19.1 à 19.11 en invariants transactionnels communs. PostgreSQL protège les transitions et identités métier ; le broker et les workers ne remplacent jamais ces garanties.
+
+#### Principes non négociables
+
+1. READ COMMITTED est le niveau d'isolation par défaut.
+2. Une transaction couvre une mutation atomique ou une réservation courte, pas un workflow complet.
+3. Les appels réseau, accès aux sources, appels IA, attentes RabbitMQ, transferts média et appels EventLink sont exécutés hors transaction PostgreSQL.
+4. Les invariants critiques sont protégés par contraintes de base, mises à jour conditionnelles, identifiants d'idempotence, contrôle de version et verrous ciblés.
+5. Un retry de transaction ne s'applique qu'à une opération dont le rollback et la rejouabilité sont établis ; un commit de résultat incertain est vérifié avant nouvelle mutation.
+6. Les transactions n'écrivent jamais un état métier réussi avant que les données et effets locaux nécessaires soient persistés.
+7. Un résultat calculé sur des versions devenues obsolètes ne peut pas écraser un résultat plus récent.
+
+#### Frontières transactionnelles par opération
+
+| Opération | Unité atomique PostgreSQL | Travail interdit dans la transaction |
+|---|---|---|
+| Réception d'une commande EventLink | Enregistrement/récupération de la clé d'idempotence, identité de tâche, contrat/version de commande et état initial accepté ou rejeté | Appel à un workflow long, collecte, IA ou réponse distante différée |
+| Réception d'un événement/webhook | Vérification préalable de l'authenticité ; enregistrement durable de l'event_id/inbox et du traitement à déclencher | Attente d'un worker ou traitement métier complet |
+| Réservation d'une tâche ou occurrence planifiée | Réservation atomique de l'identité logique, état, lease, budget et références nécessaires | Exécution de la tâche ou attente du broker |
+| Transition d'une tâche | Contrôle de l'état attendu, mise à jour conditionnelle, compteur/lease et résultat de transition | Travail de sous-tâche ou accès externe |
+| Mutation canonique d'une opportunité | Nouvelle version canonique, historique/provenance nécessaire, décision métier et événement outbox correspondant | Publication RabbitMQ, appel HTTP ou traitement IA |
+| Décision de matching | Affectation ou décision de séparation, version et contraintes associées sous contrôle d'unicité | Calcul de similarité long ou interrogation réseau |
+| Création/mise à jour d'une recommandation | Vérification des versions de critères/opportunité/règles, nouvelle révision et événement outbox de livraison | Génération LLM, accès EventLink ou notification |
+| Livraison et confirmation EventLink | Réservation de l'événement, transition locale de statut, version distante/référence confirmée et corrélation | Appel HTTP et attente de callback |
+| Budget, quota et limite | Réservation/consommation atomique avec vérification du plafond et identité de consommation | Requête au fournisseur |
+| Réconciliation | Enregistrement atomique de l'observation distante et de la transition locale autorisée | Appel HTTPS de réconciliation |
+
+La même opération logique peut traverser plusieurs transactions courtes reliées par des identifiants, checkpoints et transitions durables. Une transaction ne reste pas ouverte pendant la durée d'un workflow.
+
+#### Idempotence et déduplication à l'entrée
+
+- Une clé d'idempotence est scopée au minimum par l'émetteur, le type d'opération et l'identité métier pertinente.
+- La première requête persistée fixe le hash du contenu logique et sa réponse/référence durable.
+- Une répétition de la même clé et du même contenu retrouve le résultat existant ; elle ne crée pas une nouvelle tâche ni un nouvel effet métier.
+- La même clé avec un contenu différent est rejetée comme conflit d'idempotence.
+- Les inbox et tables de déduplication possèdent une contrainte d'unicité durable sur l'identité de l'événement et son périmètre.
+- Une redélivrance RabbitMQ, un callback répété ou une commande HTTP renvoyée ne crée pas un second effet.
+- Les règles de rétention et purge des clés et inbox respectent REV-06 et les obligations de réconciliation ; elles ne sont pas purgées tant qu'un effet externe peut encore être ambigu.
+
+#### Contrôle de version et concurrence optimiste
+
+Les objets métier versionnés (opportunités, Source Items, recommandations et contextes personnalisés) sont mutés à partir d'une version attendue :
+- le workflow lit la version et calcule en dehors de la transaction ;
+- la transaction de validation applique la mutation uniquement si la version actuelle correspond toujours à celle attendue ;
+- si une autre exécution a déjà produit une version supérieure, la mutation est refusée comme obsolète ;
+- l'exécution recharge l'état récent et recalcule seulement si le travail reste nécessaire ;
+- une version ancienne de profil/veille ou de catalogue ne peut jamais remplacer une version plus récente.
+
+Les décisions calculées par IA sont des propositions liées aux versions qu'elles ont effectivement reçues. Avant persistance, leurs références de versions sont vérifiées ; un résultat décalé est abandonné ou recalculé, pas appliqué en aveugle.
+
+#### Réservations, leases et traitement concurrent
+
+- Une occurrence Scheduler, une évaluation de veille, un traitement de source, une livraison outbox et un lease worker possèdent une identité stable et une réservation atomique.
+- Deux workers ne peuvent pas acquérir simultanément la même réservation logique ; un lease expiré permet une inspection et une reprise, pas une répétition aveugle.
+- Les transitions utilisent une condition sur l'état/version attendu et vérifient le nombre de lignes affectées.
+- Les réservations de quotas et budgets sont atomiques ; l'agent ne dépasse pas une limite par le fait que plusieurs workers ont lu simultanément un solde disponible.
+- Les réservations temporaires abandonnées sont récupérées après vérification de leur propriétaire, échéance et état ; une consommation externe déjà réalisée n'est pas libérée comme si elle n'avait jamais eu lieu.
+- Les verrous de lignes ou consultatifs sont réservés aux ressources réellement partagées ; leur durée est courte, leur ordre d'acquisition déterministe et leur portée documentée.
+- Les tâches longues n'immobilisent pas de verrou métier pendant leur traitement externe.
+
+#### Outbox, inbox et cohérence des effets
+
+- La mutation métier locale et son événement outbox sont validés dans la même transaction.
+- Le publisher réclame un lot avec une réservation/lease durable, valide la transaction, puis effectue l'envoi hors transaction.
+- Après publication, le statut d'envoi est mis à jour dans une autre transaction ; une réponse perdue est réconciliée selon 19.5.
+- Le consommateur persiste l'identité inbox avant d'acquitter la livraison ou de déclarer le déclencheur pris en compte.
+- L'acquittement du broker intervient après la persistance durable requise ; un crash entre traitement et ack peut provoquer une redélivrance, neutralisée par l'idempotence.
+- Les opérations EventLink, fournisseurs et sources externes conservent leur propre clé d'idempotence et leurs états de confirmation.
+- Un résultat distant ambigu est vérifié avant répétition ; aucune transaction locale ne peut prétendre garantir l'atomicité distribuée entre PostgreSQL et EventLink.
+
+#### READ COMMITTED, verrous et retries de transaction
+
+- Les contraintes UNIQUE, FOREIGN KEY, CHECK et NOT NULL imposent les invariants qui peuvent l'être au niveau de la base.
+- Les mises à jour conditionnelles sont privilégiées pour les transitions et changements de version simples.
+- SELECT FOR UPDATE ou un verrou consultatif ne sont utilisés que pour une ressource partagée qui exige une réservation exclusive et après justification.
+- Les transactions qui verrouillent plusieurs ressources les acquièrent dans un ordre stable pour réduire les deadlocks.
+- Un deadlock ou une erreur de sérialisation dont le rollback est confirmé peut permettre de rejouer la transaction entière si son contenu est idempotent.
+- Après perte de connexion pendant le commit, le résultat est inconnu : vérifier par clé d'idempotence, identifiant d'événement ou version avant de réexécuter.
+- SERIALIZABLE n'est pas activé globalement ; il ne peut être introduit que pour un invariant particulier, après démonstration qu'une contrainte, une mise à jour conditionnelle ou un verrou ciblé ne suffisent pas, avec retries et tests dédiés.
+
+#### Critères d'acceptation
+
+Le scénario est accepté lorsque les tests démontrent que :
+
+1. une commande répétée avec la même clé et le même contenu retrouve la tâche initiale ;
+2. une clé réutilisée avec un contenu différent est rejetée ;
+3. des commandes concurrentes identiques ne créent qu'une seule tâche logique ;
+4. une occurrence planifiée ou veille ne peut être réservée simultanément par deux workers ;
+5. une mutation canonique et son événement outbox réussissent ou échouent ensemble ;
+6. une mutation en version obsolète est rejetée sans écraser une version supérieure ;
+7. une recommandation calculée sur des versions anciennes n'est pas persistée comme actuelle ;
+8. une réservation de quota simultanée ne dépasse jamais le plafond ;
+9. les leases expirées sont réconciliées avant reprise ;
+10. une redélivrance RabbitMQ ne reproduit pas un effet métier confirmé ;
+11. un événement inbox déjà traité ne déclenche pas une seconde mutation ;
+12. l'acquittement intervient après persistance durable de l'étape requise ;
+13. le publisher n'exécute aucun appel réseau dans une transaction ouverte ;
+14. les appels réseau, LLM, connecteurs et broker restent hors des transactions PostgreSQL ;
+15. les deadlocks ne provoquent que des reprises bornées et sûres ;
+16. un commit d'issue incertaine est vérifié avant nouvelle exécution ;
+17. l'ordre des verrous et la durée des transactions limitent les conflits ;
+18. aucune tâche longue ne conserve un verrou ou une transaction pendant son exécution ;
+19. les états d'outbox, inbox, tâche, objet canonique et confirmation externe demeurent distincts ;
+20. les invariants sont testés sur PostgreSQL réel et non déduits de mocks ou SQLite.
+
+#### Limites et décisions reportées
+
+Cette décision fixe les frontières et invariants transactionnels. Les schémas SQL définitifs, index, contraintes nommées, requêtes, choix précis de verrouillage, durée des leases, tailles de lot, niveau d'isolation exceptionnel et plans d'exécution seront arrêtés à l'étape 5 après essais PostgreSQL concurrents.
+
+Aucune isolation SERIALIZABLE globale, transaction distribuée, verrou longue durée, service de coordination séparé ou garantie d'atomicité entre deux systèmes indépendants n'est introduit.
+
+Aucune migration, table réelle, index, contrainte ou code applicatif n'est créé par cette décision.
 
 ## Règle de maintenance du document
 
