@@ -27,7 +27,7 @@ class RssFeedSourceSettings(BaseModel):
     @classmethod
     def require_trusted_https_url(cls, value: SecretStr) -> SecretStr:
         """Validate endpoint security before any HTTP client is constructed."""
-        RssFeedConnector._validate_url(value.get_secret_value(), allow_insecure_http=False)
+        RssFeedConnector.validate_feed_url(value.get_secret_value(), allow_insecure_http=False)
         return value
 
     @field_validator("content_type")
@@ -82,8 +82,16 @@ class SourceConnectorSettings(BaseSettings):
             raise ValueError("A source may have only one configured connector.")
         return self
 
-    def create_registry(self) -> StaticSourceConnectorRegistry:
-        """Construct a fixed registry; source IDs and endpoints come only from ops config."""
+    def create_registry(self, *, source_id: UUID | None = None) -> StaticSourceConnectorRegistry:
+        """Construct the configured allowlist, optionally materializing one source only.
+
+        Worker tasks pass their validated source ID so they do not allocate HTTP clients
+        for unrelated feeds. The filter selects from operator-owned settings; it never
+        accepts or constructs a URL from a task message.
+        """
+        feeds = self.rss_feeds
+        if source_id is not None:
+            feeds = tuple(feed for feed in feeds if feed.source_id == source_id)
         connectors = (
             RssFeedConnector(
                 source_id=EntityId(feed.source_id),
@@ -92,7 +100,7 @@ class SourceConnectorSettings(BaseSettings):
                 request_timeout_seconds=feed.request_timeout_seconds,
                 max_feed_bytes=feed.max_feed_bytes,
             )
-            for feed in self.rss_feeds
+            for feed in feeds
         )
         return StaticSourceConnectorRegistry(connectors)
 

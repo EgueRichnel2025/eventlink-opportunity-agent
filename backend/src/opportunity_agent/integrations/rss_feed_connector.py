@@ -153,7 +153,7 @@ class RssFeedConnector:
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self._source_id = source_id
-        self._feed_url = self._validate_url(feed_url, allow_insecure_http)
+        self._feed_url = self.validate_feed_url(feed_url, allow_insecure_http)
         normalized_content_type = content_type.strip().lower()
         if normalized_content_type not in _ALLOWED_FEED_TYPES:
             raise ValueError("Unsupported feed MIME type.")
@@ -487,7 +487,8 @@ class RssFeedConnector:
             return None
 
     @staticmethod
-    def _validate_url(value: str, allow_insecure_http: bool) -> str:
+    def validate_feed_url(value: str, allow_insecure_http: bool = False) -> str:
+        """Validate and canonicalize a feed URL before any client is constructed."""
         try:
             parts = urlsplit(value.strip())
             host = parts.hostname

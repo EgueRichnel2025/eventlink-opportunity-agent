@@ -1,0 +1,28 @@
+"""Periodic health and discovery intervals for the standalone scheduler."""
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class SourceAutomationSettings(BaseSettings):
+    """Bounded periodic source-maintenance settings loaded from SOURCE_AUTOMATION_*."""
+
+    model_config = SettingsConfigDict(env_prefix="SOURCE_AUTOMATION_", extra="ignore")
+
+    health_interval_seconds: int = Field(default=3600, ge=60, le=86400)
+    discovery_interval_seconds: int = Field(default=1800, ge=60, le=86400)
+    initial_discovery_delay_seconds: int = Field(default=60, ge=1, le=3600)
+    discovery_purpose: str = "opportunity_discovery"
+    discovery_limit: int = Field(default=25, ge=1, le=100)
+    misfire_grace_seconds: int = Field(default=120, ge=1, le=3600)
+
+    @field_validator("discovery_purpose")
+    @classmethod
+    def require_explicit_purpose(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized or normalized == "*":
+            raise ValueError("Discovery purpose must be explicit and cannot be a wildcard.")
+        return normalized
+
+
+__all__ = ["SourceAutomationSettings"]
