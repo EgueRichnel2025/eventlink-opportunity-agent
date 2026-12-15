@@ -421,3 +421,44 @@ Aucun fournisseur d'identité réel n'est choisi ou configuré. Aucun issuer, au
 ### Limites restantes
 
 Le registre stocke maintenant un état technique, mais aucun connecteur ni moniteur de santé ne l'alimente automatiquement. Le reporter est une identité de confiance interne ; aucune route HTTP publique ne permet de changer le statut, et l'authentification d'un futur reporter reste à concevoir. L'historique des observations de santé n'est pas conservé au-delà de la dernière observation. Le fournisseur OIDC réel, les connecteurs, le pipeline d'extraction/normalisation, l'orchestration et l'intégration EventLink réelle ne sont pas encore raccordés.
+
+
+## 15 décembre 2026 — contrat commun des connecteurs et adaptateur RSS/Atom
+
+### Contrat applicatif et frontières
+
+- Le port SourceConnector standardise l'identité source, l'identifiant stable du connecteur, la méthode d'accès, le type MIME annoncé, le contrôle de santé et la découverte bornée. Les objets de requête/résultat sont indépendants de HTTPX et des formats RSS/Atom.
+- CheckSourceConnectorHealth précontrôle CHECK_HEALTH dans EvaluateSourceUsage avant tout appel externe. L'opération doit figurer explicitement dans ApprovedScope avec la méthode PUBLIC_FEED, le type MIME exact et la finalité source_health_monitoring. Elle ne requiert pas d'état ENABLED préalable, mais ne contourne ni APPROVED, ni la date de revue, ni le périmètre exact.
+- Un contrôle réussi enregistre ENABLED. Les erreurs transport/HTTP/XML sont converties en SourceConnectorFailure générique, sans corps distant ni données sensibles dans son message ; le workflow enregistre le statut technique associé puis propage l'erreur.
+- DiscoverSourceItems précontrôle DISCOVER, opération qui exige un état persisté ENABLED. Après récupération, il valide la source du résultat, le MIME et la source/identité/provenance de chaque publication. Chaque publication est ensuite transmise à PersistNormalizedSourceItem, qui revalide le tuple distinct STORE_CONTENT avant l'écriture.
+- Cette séparation empêche de confondre permission de vérification de santé, permission de découverte et permission de conservation du contenu. Le connecteur n'effectue aucune décision de gouvernance.
+
+### Adaptateur RSS/Atom
+
+- RssFeedConnector implémente RSS 2.0 et Atom avec HTTPX et l'analyse XML de la bibliothèque standard. Il extrait identifiant, URL canonique, titre, description, auteur, dates, langue, texte visible et empreinte SHA-256, et enregistre la provenance du flux ainsi que query_id/job_id.
+- Les requêtes ont un timeout et un pool bornés ; HTTPS est obligatoire par défaut. Les proxies hérités de l'environnement et les redirections HTTP sont désactivés. Les MIME doivent correspondre exactement au type configuré ; les corps santé sont plafonnés à 256 KiB et les flux de découverte à la limite configurée (2 MiB par défaut, entre 1 KiB et 10 MiB).
+- Le parsing refuse les déclarations DTD/ENTITY, les documents XML mal formés et les racines qui ne correspondent pas au type RSS/Atom déclaré. L'extraction HTML des descriptions supprime les contenus script/style.
+- L'URL du flux est une configuration opérateur, jamais un champ découvert dans le flux. Les URLs sont HTTPS par défaut, sans credentials intégrés, fragments, localhost ni littéraux IP privés/réservés ; HTTP n'est toléré que par opt-in explicite de développement. Cette validation n'est pas une défense DNS-rebinding complète : le déploiement doit aussi restreindre les sorties réseau et empêcher l'accès aux réseaux privés et endpoints de métadonnées.
+- Aucun flux réel n'a été contacté et aucune source n'a été approuvée/configurée par défaut. Le connecteur est testé via httpx.MockTransport. Aucun worker, scheduler, catalogue de connecteurs ou bootstrap de production n'est encore activé.
+
+### Tests ciblés
+
+- Tests du domaine : CHECK_HEALTH est une opération distincte ; une source approuvée avec ce tuple exact peut être vérifiée sans statut opérationnel antérieur, alors qu'un tuple absent est refusé.
+- Tests RSS/Atom : parsing des flux RSS et Atom, héritage de langue au niveau du flux Atom, provenance, empreinte et texte nettoyé ; healthcheck ; MIME incorrect ; DTD/ENTITY interdit ; Content-Length au-delà de la limite ; mappings 401/403/429/5xx ; redirection non suivie ; URL HTTP refusée par défaut et HTTP de développement en opt-in.
+- Tests applicatifs : absence de réseau si le précontrôle échoue ; healthcheck initial sans statut précédent ; persistance du statut de réussite/échec ; découverte seulement après précontrôle ; limite de publications transmise ; revalidation par publication dans le cas d'usage de stockage ; rejet de provenance/source étrangère avant persistence.
+- Validation ciblée après corrections : 44 tests réussis. La suite complète passe désormais avec 400 tests, 92,73 % de couverture et cinq tests PostgreSQL réels sans skip. Ruff lint/format passent ; Pyright strict donne 0 erreur et 0 avertissement. Alembic offline upgrade/downgrade, migration PostgreSQL 18.7 jusqu'à 0005 (13 tables applicatives) et build wheel/sdist passent également.
+
+### Prochaines étapes et limites
+
+Aucune configuration de feed, source_id, autorisation, reporter d'audit ou identité OIDC réelle n'est inventée. Pour utiliser ce connecteur, l'opérateur doit enregistrer la source, approuver séparément CHECK_HEALTH, DISCOVER et STORE_CONTENT (même méthode/MIME/finalité), fournir l'URL du flux par configuration sécurisée et établir une politique réseau d'egress. Un prochain travail devra fournir un registre/configuration contrôlé des connecteurs, des moniteurs périodiques et un pipeline d'extraction/validation plus riche que les champs disponibles dans RSS/Atom.
+
+
+### Validation finale de la tranche connecteurs — 15 décembre 2026
+
+- Commande de qualité complète : 400 tests réussis ; couverture globale 92,73 % (seuil 85 %). Les cinq tests PostgreSQL s'exécutent sur eventlink_test sans skip.
+- Ruff lint et format : réussis sur 197 fichiers.
+- Pyright strict : 0 erreur, 0 avertissement, 0 information.
+- Alembic offline : chaîne 0001 à 0005 montée et redescendue intégralement. Base PostgreSQL 18.7 eventlink_test : revision 0005_source_operational_state, 13 tables applicatives.
+- Packaging : wheel et sdist construits avec uv build --no-sources.
+- Les 44 tests ciblés pour le contrat, les workflows, les règles CHECK_HEALTH et l'adaptateur RSS/Atom réussissent.
+- Aucun flux externe réel n'a été contacté. L'URL et l'identité de la source, le périmètre approuvé, les clés OIDC et la politique réseau d'egress restent à fournir avant toute utilisation sur une source en production.

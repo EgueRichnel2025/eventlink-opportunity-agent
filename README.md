@@ -2,7 +2,7 @@
 
 Agent autonome de découverte, de vérification et de recommandation d'opportunités, conçu pour fonctionner comme un service indépendant connecté à **EventLink**.
 
-> **État du projet — 14 décembre 2026 :** les étapes de conception 1 à 4 sont terminées et documentées. L'étape 5 (implémentation et validation d'exécution) est prête, mais **n'a pas encore commencé**. Ce dépôt contient actuellement les documents de référence du projet ; il ne fournit pas encore d'API ou de service exécutable.
+> **État du projet — 15 décembre 2026 :** l'étape 5 (implémentation et validation d'exécution) est en cours. Le backend Python, les migrations PostgreSQL, la gouvernance versionnée des sources, les API administratives JWT/JWKS, les workflows de connecteurs et un premier adaptateur RSS/Atom sont implémentés et testés. Aucun fournisseur OIDC, flux public, endpoint EventLink ou worker de production n'est configuré ; cette base ne doit donc pas encore être considérée comme un service opérationnel déployé.
 
 ## Pourquoi ce projet ?
 
@@ -78,7 +78,7 @@ scripts/          Commandes de qualité et opérations explicites
 .github/          Workflows GitHub Actions
 ```
 
-Cette arborescence est **validée dans la conception**, mais les dossiers ne sont pas encore tous créés. Les responsabilités détaillées et les règles d'import figurent dans le document de conception.
+Cette arborescence est en cours de matérialisation : le backend, les tests, les migrations et les scripts de qualité existent déjà. Les modules d'infrastructure, workers, observabilité et les workflows de déploiement restent à compléter. Les responsabilités détaillées et les règles d'import figurent dans le document de conception.
 
 ## Technologies retenues en conception
 
@@ -112,7 +112,7 @@ Les versions exactes, la compatibilité réelle, les paramètres et les performa
 | 2 | Choix technologiques — 84 décisions | **Terminée** |
 | 3 | Arborescence et responsabilités — 23 décisions | **Terminée** |
 | 4 | Scénarios et workflows — 15 décisions, 275 critères d'acceptation | **Terminée** |
-| 5 | Implémentation, tests et validation d'exécution | **EN COURS — domaine, workflows initiaux et persistance matching/catalogue codés et validés sur PostgreSQL réel** |
+| 5 | Implémentation, tests et validation d'exécution | **EN COURS — domaine, catalogue/matching, gouvernance PostgreSQL, auth JWT/JWKS, API admin, contrat connecteur et adaptateur RSS/Atom codés et testés** |
 
 ### Démarrage de l'environnement de développement
 
@@ -139,20 +139,22 @@ Le premier script installe le runtime Python 3.14.11 géré par uv et synchronis
 - Couche application initiale : contrats et cas d'usage asynchrones pour le matching, la libération contrôlée des contraintes, la gestion administrative des sources et la persistance des publications normalisées. `ManageSourceGovernance` expose l'enregistrement, l'approbation, la demande de revue, la suspension et le rejet ; chaque action est propriétaire-only, versionnée et auditée. `EvaluateSourceUsage` lit l'autorisation courante dans PostgreSQL ; `PersistNormalizedSourceItem` verrouille cette autorisation pendant le contrôle `STORE_CONTENT`, puis écrit la publication et son observation dans la même transaction.
 - Persistance PostgreSQL du matching : modèles SQLAlchemy pour les candidats, les décisions append-only, les agrégats de contraintes et leurs révisions immuables ; repositories asynchrones ; MatchingUnitOfWork avec commit/rollback ; moteur Psycopg 3 et session factory ; migration Alembic initiale.
 - Persistance du catalogue : SourceItems avec identité contextualisée par source et versions de contenu immuables ; opportunités canoniques avec versions de détail/statut et rattachements datés à la version exacte de chaque SourceItem ; repositories asynchrones et CatalogUnitOfWork. Les écritures de versions utilisent des verrous de ligne et des versions attendues.
-- Schéma PostgreSQL : douze tables, quatre migrations Alembic en chaîne, pointeurs de version différés, contraintes d'unicité source-scopées et clés étrangères reliant candidats/décisions/contraintes au catalogue canonique et les autorisations à leurs versions immuables.
-- Frontière HTTP d’authentification : port asynchrone `AccessTokenVerifier` et dépendance FastAPI Bearer qui ne transmet aux cas d’usage qu’un `AuthenticatedActor` vérifié. Un vérificateur absent ou indisponible échoue en `503` ; un jeton invalide est rejeté en `401`. Aucun adaptateur fournisseur ni validation cryptographique concrète n’est encore configuré.
+- Schéma PostgreSQL : treize tables applicatives, cinq migrations Alembic en chaîne, pointeurs de version différés, contraintes d'unicité source-scopées et clés étrangères reliant candidats/décisions/contraintes au catalogue canonique et les autorisations à leurs versions immuables.
+- Authentification HTTP : JwksJwtAccessTokenVerifier vérifie les JWT via un JWKS configuré (RS256 par défaut, ES256 en option) et les claims requis avant de construire un AuthenticatedActor. Un vérificateur absent ou indisponible échoue en 503 ; un jeton invalide est rejeté en 401. Aucun fournisseur, issuer, audience, endpoint JWKS ni identité propriétaire réelle n'est encore configuré.
+- Contrat commun des connecteurs : SourceConnector déclare l'identité de la source, la méthode d'accès, le type MIME attendu et les opérations de santé/découverte. CheckSourceConnectorHealth précontrôle un droit exact CHECK_HEALTH avant le réseau, puis persiste le résultat technique ; cette opération n'exige pas que la source soit déjà ENABLED, mais elle doit être explicitement approuvée. DiscoverSourceItems exige DISCOVER approuvé et un état technique ENABLED, vérifie la provenance des publications, puis délègue chaque stockage à PersistNormalizedSourceItem, qui revalide séparément STORE_CONTENT.
+- Premier adaptateur RSS 2.0 / Atom : RssFeedConnector normalise les titres, descriptions, liens, auteurs, dates, langues et empreintes de contenu tout en conservant la provenance. Les requêtes sont bornées en temps et en taille, les redirections et proxies hérités sont désactivés, les réponses MIME sont vérifiées et les DTD/entités XML sont refusées. L'endpoint doit être fourni par la configuration opérateur ; aucun flux public réel n'est choisi ou contacté dans les tests.
 - Garde-fous architecturaux : tests AST interdisant à l'application de dépendre des frameworks et adaptateurs externes.
-- Contrôles exécutés le 15 décembre 2026 après la tranche JWT/JWKS et l'API : 357 tests réussis, dont les 5 tests d’intégration exécutés sur PostgreSQL 18.7 réel, couverture 93,70 %, Ruff et Pyright strict sans erreur. Les migrations offline upgrade/downgrade et le build wheel/sdist passent également. Les migrations 0001 à 0004 sont appliquées à la base isolée `eventlink_test` ; la génération SQL offline en montée et en descente passe également.
+- Contrôles exécutés le 15 décembre 2026 après la tranche connecteurs : 400 tests réussis, dont les cinq tests d'intégration exécutés sur PostgreSQL 18.7 réel, couverture 92,73 %, Ruff propre et Pyright strict à 0 erreur/0 avertissement. Les cinq migrations Alembic offline upgrade/downgrade passent ; les migrations 0001 à 0005 sont appliquées à la base isolée eventlink_test (13 tables applicatives). Le build wheel/sdist passe également.
 
 ### Prochaines tâches
 
-1. Choisir/configurer le fournisseur d’identité, renseigner `ACCESS_TOKEN_ISSUER`, `ACCESS_TOKEN_AUDIENCE`, `ACCESS_TOKEN_JWKS_URL` et l'identité propriétaire `SOURCE_GOVERNANCE_OWNER_ISSUER`/`SOURCE_GOVERNANCE_OWNER_SUBJECT`, puis valider les tokens réels et les claims/scopes attendus en environnement contrôlé.
-2. Persister les statuts opérationnels des sources et construire le contrat commun des connecteurs avec précontrôle de gouvernance juste avant chaque appel externe ; ensuite construire l'extraction/validation des assertions et la consolidation du catalogue canonique.
-3. Mettre en place l'orchestration, les workers Dramatiq/RabbitMQ et le Scheduler.
-4. Ajouter les connecteurs, le catalogue, les recommandations, le RAG et l'intégration EventLink.
-5. Finaliser Compose, la CI, les validations de sécurité, les mesures de performance et les exercices de résilience.
+1. Choisir/configurer le fournisseur OIDC et l'identité propriétaire, renseigner les variables JWT/JWKS, puis valider les vrais access tokens, claims et scopes en environnement contrôlé.
+2. Enregistrer une première source RSS/Atom, faire approuver séparément CHECK_HEALTH, DISCOVER et STORE_CONTENT, fournir son URL par configuration sécurisée et exécuter un healthcheck réel sous une politique réseau d'egress.
+3. Brancher un registre/configuration contrôlé des connecteurs, un moniteur périodique et l'orchestration via les workers Dramatiq/RabbitMQ et le Scheduler.
+4. Construire l'extraction documentaire, la validation des assertions et la consolidation canonique au-delà des champs disponibles dans RSS/Atom.
+5. Finaliser le contrat d'intégration EventLink et la synchronisation/réconciliation, puis Compose, CI, sécurité, performance et résilience.
 
-Le dépôt ne doit pas être présenté comme opérationnel tant que les tests d'exécution et les intégrations concernées n'ont pas été réellement validés. Le détail des tranches construites et de leurs contrôles est suivi dans [`docs/development/implementation-log.md`](docs/development/implementation-log.md).
+Le dépôt ne doit pas être présenté comme opérationnel tant que le fournisseur OIDC, des sources et périmètres approuvés, les workers, les politiques réseau de sortie et les intégrations EventLink n'ont pas été configurés et testés en environnement contrôlé. Le détail des tranches construites et de leurs contrôles est suivi dans [`docs/development/implementation-log.md`](docs/development/implementation-log.md).
 
 ## Documentation de référence
 
@@ -181,7 +183,7 @@ Les messages de commit suivent une convention lisible, par exemple `docs:`, `fea
 
 ## État actuel du dépôt
 
-Le registre PostgreSQL des autorisations est versionné et la façade administrative propriétaire expose les transitions enregistrer, approuver, demander une revue, suspendre et rejeter. `SOURCE_GOVERNANCE_OWNER_ISSUER` et `SOURCE_GOVERNANCE_OWNER_SUBJECT` configurent l'identité autorisée ; sans les deux valeurs, le système refuse les actions. Les commandes utilisent un `AuthenticatedActor` qui doit provenir d'un adaptateur de confiance, et la référence d'audit est dérivée de son issuer/subject. La vérification JWT/JWKS et les cinq routes HTTP administratives sont désormais implémentées et testées avec des clés/doubles locaux. Attention : aucun fournisseur réel, issuer, audience, URL JWKS ni identité propriétaire n'est configuré ; l'authentification ne peut donc pas encore être activée en déploiement. Les migrations 0001 à 0004 sont appliquées sur `eventlink_test` ; les cinq tests d'intégration passent sur PostgreSQL 18.7 réel. L'API protégée, les statuts opérationnels persistants, les workers, les connecteurs, Docker/Compose et la CI restent à construire ; aucune intégration réelle à EventLink n'est déclarée validée.
+Le registre d'autorisations et le dernier statut opérationnel des sources sont persistés dans PostgreSQL. La façade administrative JWT/JWKS et ses cinq routes existent, mais aucun fournisseur d'identité réel ni identité propriétaire ne sont configurés. Le contrat SourceConnector, les workflows de contrôle de santé/découverte et l'adaptateur RSS/Atom sont implémentés. Une utilisation réelle nécessite encore une source enregistrée, une approbation exacte de CHECK_HEALTH, DISCOVER et STORE_CONTENT, une URL de flux fournie par l'opérateur et une politique réseau d'egress. Les workers, la surveillance périodique, Docker/Compose, la CI de déploiement et l'intégration EventLink réelle restent à construire et valider ; aucun service de production n'est déclaré opérationnel.
 
 ---
 
