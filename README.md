@@ -140,12 +140,13 @@ Le premier script installe le runtime Python 3.14.11 géré par uv et synchronis
 - Persistance PostgreSQL du matching : modèles SQLAlchemy pour les candidats, les décisions append-only, les agrégats de contraintes et leurs révisions immuables ; repositories asynchrones ; MatchingUnitOfWork avec commit/rollback ; moteur Psycopg 3 et session factory ; migration Alembic initiale.
 - Persistance du catalogue : SourceItems avec identité contextualisée par source et versions de contenu immuables ; opportunités canoniques avec versions de détail/statut et rattachements datés à la version exacte de chaque SourceItem ; repositories asynchrones et CatalogUnitOfWork. Les écritures de versions utilisent des verrous de ligne et des versions attendues.
 - Schéma PostgreSQL : douze tables, quatre migrations Alembic en chaîne, pointeurs de version différés, contraintes d'unicité source-scopées et clés étrangères reliant candidats/décisions/contraintes au catalogue canonique et les autorisations à leurs versions immuables.
+- Frontière HTTP d’authentification : port asynchrone `AccessTokenVerifier` et dépendance FastAPI Bearer qui ne transmet aux cas d’usage qu’un `AuthenticatedActor` vérifié. Un vérificateur absent ou indisponible échoue en `503` ; un jeton invalide est rejeté en `401`. Aucun adaptateur fournisseur ni validation cryptographique concrète n’est encore configuré.
 - Garde-fous architecturaux : tests AST interdisant à l'application de dépendre des frameworks et adaptateurs externes.
-- Contrôles exécutés le 15 décembre 2026 : 304 tests réussis, dont les 5 tests d’intégration exécutés sur PostgreSQL 18.7 réel, couverture 94,78 %, Ruff et Pyright strict sans erreur. Les migrations 0001 à 0004 sont appliquées à la base isolée `eventlink_test` ; la génération SQL offline en montée et en descente passe également.
+- Contrôles exécutés le 15 décembre 2026 : 310 tests réussis, dont les 5 tests d’intégration exécutés sur PostgreSQL 18.7 réel, couverture 94,84 %, Ruff et Pyright strict sans erreur. Les migrations 0001 à 0004 sont appliquées à la base isolée `eventlink_test` ; la génération SQL offline en montée et en descente passe également.
 
 ### Prochaines tâches
 
-1. Raccorder un adaptateur d'authentification qui vérifie réellement les jetons Bearer (signature, issuer, audience, expiration et not-before), puis exposer les opérations administratives par une API protégée.
+1. Choisir/configurer un fournisseur d’identité, implémenter son `AccessTokenVerifier` concret (ou son introspection sécurisée), l’injecter au bootstrap et exposer les cinq opérations administratives par des routes HTTP protégées.
 2. Persister les statuts opérationnels des sources et construire le contrat commun des connecteurs avec précontrôle de gouvernance juste avant chaque appel externe ; ensuite construire l'extraction/validation des assertions et la consolidation du catalogue canonique.
 3. Mettre en place l'orchestration, les workers Dramatiq/RabbitMQ et le Scheduler.
 4. Ajouter les connecteurs, le catalogue, les recommandations, le RAG et l'intégration EventLink.

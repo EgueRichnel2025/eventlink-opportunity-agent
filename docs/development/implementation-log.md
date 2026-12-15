@@ -339,3 +339,25 @@ Le registre d'autorisation est maintenant persistant, mais la couche administrat
 ### Limites et branchement restant
 
 La sécurité de cette tranche repose sur un contrat `AuthenticatedActor` fourni par un adaptateur de confiance ; aucune validation cryptographique de jeton n'est déclarée implémentée. Le futur adaptateur HTTP devra vérifier signature, issuer, audience, expiration et not-before avant de construire cet objet. Les routes FastAPI d'administration, la configuration du fournisseur d'identité au bootstrap et les tests HTTP d'autorisation restent à faire. Les variables de propriétaire sont prêtes, mais ne sont pas configurées ici car aucun issuer/subject réel n'a été fourni. Les statuts opérationnels persistants et les connecteurs restent également à implémenter.
+
+
+## 15 décembre 2026 — frontière HTTP Bearer et port de vérification
+
+### Contrat de vérification
+
+- Le port asynchrone `AccessTokenVerifier` reçoit le credential Bearer brut uniquement à la frontière de sécurité et doit retourner un `AuthenticatedActor` dérivé de claims vérifiés. Aucun secret n'est ajouté au contrat de l'acteur ni aux données d'audit.
+- La documentation du port exige une validation adaptée au fournisseur : pour JWT signé, allow-list stricte des algorithmes, signature/clés, issuer, audience, expiration, not-before, type d'usage et claims requis ; pour jeton opaque, introspection authentifiée et validation de l'état actif, issuer, audience et expiration. Les erreurs de découverte/rotation des clés et les pannes du vérificateur doivent échouer en mode fermé.
+- Deux erreurs d'application stables séparent un jeton invalide (`InvalidAccessToken`) d'une indisponibilité de vérification (`AccessTokenVerificationUnavailable`) sans exposer les détails internes du fournisseur.
+
+### Dépendance HTTP
+
+- `get_authenticated_actor` extrait un Bearer avec `HTTPBearer(auto_error=False)`, résout le port injecté dans `app.state.access_token_verifier`, puis attend `verify`. Seul l'acteur vérifié est renvoyé au code de route.
+- Un credential absent ou un autre schéma renvoie `401` avec `WWW-Authenticate: Bearer`. Un jeton invalide renvoie `401` générique. Un vérificateur absent ou indisponible renvoie `503` ; aucune identité de secours n'est acceptée.
+- La dépendance n'ajoute pas de journalisation du jeton, et le test confirme que le token ne figure pas dans la réponse HTTP.
+
+### Tests et limites
+
+- Six tests HTTP couvrent l'absence de credential, le schéma Basic, le Bearer transmis au vérificateur, l'absence de divulgation du token, le rejet générique et les deux voies d'indisponibilité. Ils utilisent un double déterministe : ils valident la frontière HTTP, pas la cryptographie d'un fournisseur réel.
+- Les modules d'application passent Pyright strict (0 erreur, 0 avertissement) ; les nouveaux modules API ont aussi été vérifiés directement par Pyright. Ruff lint/format et les tests ciblés passent.
+- Aucun issuer, audience, client ID, secret ou fournisseur d'identité n'a été inventé. Aucun adaptateur cryptographique JWT/OIDC/introspection n'est encore implémenté, et le bootstrap ne configure pas `app.state.access_token_verifier`. Les cinq routes administratives restent à créer et devront utiliser cette dépendance avant les contrôles de propriétaire.
+- Suite qualité complète après cette tranche : 310 tests réussis, couverture 94,84 %, dont les tests d’intégration PostgreSQL exécutés avec `eventlink_test`. Ruff lint/format et Pyright strict passent ; les générations SQL Alembic upgrade/downgrade et le build wheel/sdist passent également.
