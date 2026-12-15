@@ -1,0 +1,100 @@
+"""APScheduler jobs that enqueue health and discovery messages into RabbitMQ."""
+
+from datetime import UTC, datetime, timedelta
+from typing import Protocol
+
+from apscheduler.schedulers.blocking import BlockingScheduler
+
+from opportunity_agent.configuration import SourceAutomationSettings
+from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
+
+
+class HealthTaskDispatcher(Protocol):
+    """Health actor signature required by the scheduler."""
+
+    def send(self, source_id: str) -> object:
+        """Publish one source health-check message."""
+        ...
+
+
+class DiscoveryTaskDispatcher(Protocol):
+    """Discovery actor signature required by the scheduler."""
+
+    def send(self, source_id: str, purpose: str, limit: int, job_id: str) -> object:
+        """Publish one bounded source-discovery message."""
+        ...
+
+
+def _enqueue_discovery(
+    task: DiscoveryTaskDispatcher,
+    source_id: str,
+    purpose: str,
+    limit: int,
+) -> None:
+    """Create a fresh execution ID for each scheduled delivery."""
+    task.send(source_id, purpose, limit, str(new_entity_id()))
+
+
+def build_source_connector_scheduler(
+    *,
+    source_ids: tuple[EntityId, ...],
+    health_task: HealthTaskDispatcher,
+    discovery_task: DiscoveryTaskDispatcher,
+    settings: SourceAutomationSettings,
+    now: datetime | None = None,
+) -> BlockingScheduler:
+    """Build (but do not start) the standalone scheduler for configured source IDs.
+
+    Health probes are due immediately. Discovery starts only after a configurable
+    delay so that an initial health result can be recorded first. All actual I/O and
+    governance checks execute in Dramatiq workers, not in the scheduler process.
+    """
+    if not source_ids:
+        raise ValueError("At least one source connector must be configured for scheduling.")
+    scheduled_at = now or datetime.now(UTC)
+    if scheduled_at.tzinfo is None or scheduled_at.utcoffset() is None:
+        raise ValueError("Scheduler reference time must be timezone-aware.")
+
+    scheduler = BlockingScheduler(timezone=UTC)
+    for source_id in source_ids:
+        source_key = str(source_id)
+        scheduler.add_job(  # pyright: ignore[reportUnknownMemberType]
+            health_task.send,
+            trigger="interval",
+            seconds=settings.health_interval_seconds,
+            args=(source_key,),
+            id=f"source-health-{source_key}",
+            name=f"Health check for source {source_key}",
+            next_run_time=scheduled_at,
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=settings.misfire_grace_seconds,
+            replace_existing=True,
+        )
+        scheduler.add_job(  # pyright: ignore[reportUnknownMemberType]
+            _enqueue_discovery,
+            trigger="interval",
+            seconds=settings.discovery_interval_seconds,
+            args=(
+                discovery_task,
+                source_key,
+                settings.discovery_purpose,
+                settings.discovery_limit,
+            ),
+            id=f"source-discovery-{source_key}",
+            name=f"Discover opportunities for source {source_key}",
+            next_run_time=scheduled_at
+            + timedelta(seconds=settings.initial_discovery_delay_seconds),
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=settings.misfire_grace_seconds,
+            replace_existing=True,
+        )
+    return scheduler
+
+
+__all__ = [
+    "DiscoveryTaskDispatcher",
+    "HealthTaskDispatcher",
+    "build_source_connector_scheduler",
+]
