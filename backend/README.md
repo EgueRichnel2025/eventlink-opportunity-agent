@@ -49,7 +49,25 @@ DiscoverSourceItems précontrôle DISCOVER et exige donc un statut persisté ENA
 
 Le premier adaptateur concret est RssFeedConnector (integrations/rss_feed_connector.py), compatible RSS 2.0 et Atom. Il normalise les identifiants, liens HTTP(S), titres, descriptions, auteurs, dates, langues, empreintes SHA-256 et provenance. Il utilise HTTPX avec timeout/pool bornés, HTTPS par défaut, redirections et proxies d'environnement désactivés, taille de réponse plafonnée, MIME exact et rejet des déclarations DTD/ENTITY XML. L'URL du flux est une configuration opérateur, jamais une donnée issue du contenu reçu. Les URL avec littéral IP privé/réservé, localhost ou credentials intégrés sont refusées ; le déploiement doit aussi imposer une politique réseau d'egress qui bloque les résolutions DNS vers les réseaux privés et endpoints de métadonnées.
 
-Les tests utilisent httpx.MockTransport et ne contactent aucun flux public réel. Aucun flux n'est préconfiguré ; la création d'un adaptateur requiert un source_id, une URL opérateur et un périmètre approuvé. Aucun job périodique ni catalogue de connecteurs n'est encore branché au bootstrap.
+`SourceConnectorRegistry` est le port d'application de résolution par source. Les cas d'usage `CheckSourceConnectorHealth` et `DiscoverSourceItems` reçoivent ce registre et résolvent le connecteur uniquement à partir du `source_id` de la commande. `StaticSourceConnectorRegistry` fournit une allowlist immuable en mémoire : une source ne peut avoir qu'un connecteur, plusieurs sources peuvent partager le même type d'adaptateur, et une source non configurée déclenche `ApplicationResourceNotFound` avant le précontrôle de gouvernance ou tout accès réseau. Aucune requête ne peut fournir/remplacer l'endpoint.
+
+`SourceConnectorSettings` charge `SOURCE_CONNECTOR_RSS_FEEDS` comme tableau JSON. Chaque entrée contient `source_id` (UUID de la source déjà enregistrée dans le registre PostgreSQL), `feed_url` (SecretStr), et éventuellement `content_type`, `request_timeout_seconds`, `max_feed_bytes`. Exemple de structure opérateur :
+
+~~~json
+[
+  {
+    "source_id": "UUID-DE-LA-SOURCE-ENREGISTREE",
+    "feed_url": "https://feeds.example.org/opportunities.xml",
+    "content_type": "application/rss+xml",
+    "request_timeout_seconds": 8,
+    "max_feed_bytes": 2097152
+  }
+]
+~~~
+
+Cette valeur est illustrative : aucune source ni URL n'est fournie par défaut. L'URL est masquée par `SecretStr` dans la représentation de la configuration ; HTTPS demeure obligatoire via cette configuration (l'option HTTP de développement de l'adaptateur n'est pas exposée par le réglage de déploiement). Les ID de source en double sont rejetés avant la construction des clients HTTP. Une configuration absente produit un registre vide et donc un refus fermé. `StaticSourceConnectorRegistry.aclose()` ferme les ressources des adaptateurs ; l'intégrateur doit l'appeler dans le cycle de shutdown de l'application.
+
+Les tests utilisent `httpx.MockTransport` et ne contactent aucun flux public réel. Aucun flux n'est préconfiguré et aucun worker/moniteur périodique n'est encore branché au bootstrap. Le registre est désormais disponible pour le futur branchement à FastAPI et à l'orchestration.
 
 ### Authentification JWT/JWKS et API administrative
 
@@ -87,7 +105,7 @@ Pour examiner le DDL sans connexion réseau :
 EVENTLINK_DATABASE_URL='postgresql+psycopg://user:password@127.0.0.1/database' uv run alembic -c alembic.ini upgrade head --sql
 ~~~
 
-La génération SQL offline de montée et de descente a été exécutée avec succès. Cinq tests d'intégration PostgreSQL sont présents : ils appliquent Alembic sur une base dédiée, vérifient les révisions/contraintes de matching, provoquent une course entre deux transactions, valident la relecture historique du catalogue, testent l'ingestion idempotente à partir du registre d'autorisations et exécutent le parcours administratif propriétaire (enregistrement, approbation, suspension et refus après suspension). Le 15 décembre 2026, les cinq tests ont réussi sur PostgreSQL 18.7 dans la base isolée `eventlink_test`. Les tests unitaires vérifient aussi les mappings, le DDL PostgreSQL compilé, les conversions de lignes et les frontières transactionnelles avec des doubles ; ils ne remplacent pas les tests d'intégration exécutés contre PostgreSQL.
+La génération SQL offline de montée et de descente a été exécutée avec succès. Six tests d'intégration PostgreSQL sont présents : ils appliquent Alembic sur une base dédiée, vérifient les révisions/contraintes de matching, provoquent une course entre deux transactions, valident la relecture historique du catalogue, testent l'ingestion idempotente à partir du registre d'autorisations et exécutent le parcours administratif propriétaire (enregistrement, approbation, suspension et refus après suspension). Le 15 décembre 2026, les six tests ont réussi sur PostgreSQL 18.7 dans la base isolée `eventlink_test`. Les tests unitaires vérifient aussi les mappings, le DDL PostgreSQL compilé, les conversions de lignes et les frontières transactionnelles avec des doubles ; ils ne remplacent pas les tests d'intégration exécutés contre PostgreSQL.
 
 ### Persistance des publications et du catalogue canonique
 
@@ -125,6 +143,6 @@ EVENTLINK_TEST_DATABASE_URL='postgresql+psycopg://user:password@127.0.0.1/eventl
   tests/integration/persistence
 ~~~
 
-Les six tests couvrent le cycle matching/contraintes/candidats, la sérialisation concurrente d'une paire, le versionnement SourceItem/opportunité, l'ingestion idempotente protégée par le registre, l'historique de gouvernance et le parcours complet du connecteur RSS/Atom avec healthcheck, précontrôles, découverte et persistance catalogue sur PostgreSQL réel. Ils sont ignorés automatiquement lorsque EVENTLINK_TEST_DATABASE_URL n'est pas configuré vers une base suffixée _test. Le nettoyage utilise TRUNCATE ... CASCADE uniquement après validation stricte du suffixe _test.
+Les six tests couvrent le cycle matching/contraintes/candidats, la sérialisation concurrente d'une paire, le versionnement SourceItem/opportunité, l'ingestion idempotente protégée par le registre d'autorisations, l'historique de gouvernance et le parcours complet du connecteur RSS/Atom avec healthcheck, précontrôles, découverte et persistance catalogue sur PostgreSQL réel. Ils sont ignorés automatiquement lorsque EVENTLINK_TEST_DATABASE_URL n'est pas configuré vers une base suffixée _test. Le nettoyage utilise TRUNCATE ... CASCADE uniquement après validation stricte du suffixe _test.
 
-Validation du 15 décembre 2026 après intégration PostgreSQL RSS/Atom : 401 tests réussis, 92,78 % de couverture, six tests PostgreSQL réels sans skip, Ruff propre et Pyright strict à 0 erreur/0 avertissement. Les cinq migrations Alembic sont appliquées à PostgreSQL 18.7 sur eventlink_test (13 tables applicatives) ; les générations offline upgrade/downgrade et le build wheel/sdist passent également.
+Validation du 15 décembre 2026 après ajout du registre de connecteurs : 410 tests réussis, 92,89 % de couverture, six tests PostgreSQL réels sans skip, Ruff propre (202 fichiers formatés) et Pyright strict à 0 erreur/0 avertissement/0 information. Les cinq migrations Alembic sont appliquées à PostgreSQL 18.7 sur eventlink_test (13 tables applicatives) ; les générations offline upgrade/downgrade et le build wheel/sdist passent également.

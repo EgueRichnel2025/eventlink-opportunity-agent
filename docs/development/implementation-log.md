@@ -463,3 +463,31 @@ Aucune configuration de feed, source_id, autorisation, reporter d'audit ou ident
 - Les 44 tests ciblés pour le contrat, les workflows, les règles CHECK_HEALTH et l'adaptateur RSS/Atom réussissent.
 - Le sixième test PostgreSQL exécute le workflow complet sur une source enregistrée/approuvée : CHECK_HEALTH sans état opérationnel initial, persistance ENABLED, DISCOVER via RSS simulé, contrôle STORE_CONTENT et vérification en base de source_items et source_item_observations.
 - Aucun flux externe réel n'a été contacté. L'URL et l'identité de la source, le périmètre approuvé, les clés OIDC et la politique réseau d'egress restent à fournir avant toute utilisation sur une source en production.
+
+
+## 15 décembre 2026 — registre applicatif et configuration opérateur des connecteurs
+
+### Résolution contrôlée des sources
+
+- Ajout du port applicatif `SourceConnectorRegistry`, qui résout un adaptateur à partir d'un `source_id` stable. Les workflows `CheckSourceConnectorHealth` et `DiscoverSourceItems` dépendent désormais de ce port et non plus d'un connecteur injecté directement ; la commande ne transporte aucun endpoint.
+- Ajout de `StaticSourceConnectorRegistry`, registre en mémoire immuable construit depuis une liste explicite d'adaptateurs. Un seul adaptateur peut être lié à une source donnée ; des sources distinctes peuvent réutiliser le même type d'adaptateur. Une source absente déclenche `ApplicationResourceNotFound` avant l'évaluation de gouvernance, le réseau ou toute persistance.
+- Le registre expose `source_ids` pour l'observabilité de configuration et `aclose()` pour fermer les ressources détenues par chaque adaptateur. Le propriétaire du cycle de vie de l'application doit appeler cette méthode au shutdown.
+
+### Configuration RSS/Atom opérateur
+
+- `SourceConnectorSettings` charge l'allowlist `SOURCE_CONNECTOR_RSS_FEEDS` sous forme de tableau JSON. Chaque entrée lie un UUID de source déjà enregistré à un endpoint, un type MIME, un timeout et une limite de réponse.
+- `RssFeedSourceSettings.feed_url` est un `SecretStr` afin de ne pas afficher l'endpoint dans la représentation de l'objet de configuration. L'option HTTP de développement n'est pas exposée par cette configuration : la configuration de déploiement impose HTTPS.
+- Une configuration vide construit un registre vide (fail-closed). Les identifiants de source dupliqués ou les paramètres inconnus d'une entrée sont refusés avant de construire les clients HTTP. L'URL reste une valeur d'opérateur et n'est jamais extraite d'une publication, d'une commande ou d'une réponse distante.
+- Exemple de format et obligation d'appeler `registry.aclose()` documentés dans `backend/README.md`. Aucun UUID de source ni flux public réel n'a été inventé ou ajouté dans l'environnement.
+
+### Tests et vérifications
+
+- Tests du registre : résolution exacte, source inconnue, double binding refusé et réutilisation du même type d'adaptateur pour plusieurs sources.
+- Tests de configuration : absence de configuration, JSON opérateur, binding exact URL/source et doublons rejetés.
+- Tests de workflow : une source non configurée est rejetée avant l'évaluation de gouvernance, sans appel réseau ni écriture de statut.
+- Le scénario PostgreSQL RSS/Atom end-to-end passe toujours sur `eventlink_test` avec le registre injecté.
+- Suite qualité complète : **410 tests réussis**, couverture **92,89 %** ; six tests PostgreSQL réels sans skip. Ruff lint et format passent (202 fichiers), Pyright strict : **0 erreur, 0 avertissement, 0 information**. Alembic offline upgrade/downgrade réussit.
+
+### Limites et suite
+
+Le registre et les réglages de déploiement sont disponibles, mais le registre n'est pas encore installé dans le cycle de vie FastAPI ni raccordé à un worker/scheduler. Aucun flux RSS réel n'est configuré ou contacté. L'activation requiert toujours une source enregistrée, les tuples CHECK_HEALTH/DISCOVER/STORE_CONTENT approuvés, une URL HTTPS dans `SOURCE_CONNECTOR_RSS_FEEDS`, une politique d'egress DNS/réseau et une configuration OIDC réelle. La prochaine étape consiste à installer le registre au bootstrap FastAPI avec fermeture au shutdown, puis à construire le moniteur de santé et le job de découverte.
