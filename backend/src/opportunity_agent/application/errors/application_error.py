@@ -77,3 +77,23 @@ class SourceGovernanceTransitionDenied(ApplicationError):
             "The requested source governance transition is not permitted.",
         )
         self.reason = reason
+
+
+class InvalidAccessToken(ApplicationError):
+    """Raised when a bearer token fails authentication validation."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "INVALID_ACCESS_TOKEN",
+            "The supplied access token is invalid or expired.",
+        )
+
+
+class AccessTokenVerificationUnavailable(ApplicationError):
+    """Raised when trusted token verification cannot be completed safely."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "ACCESS_TOKEN_VERIFICATION_UNAVAILABLE",
+            "Access-token verification is temporarily unavailable.",
+        )

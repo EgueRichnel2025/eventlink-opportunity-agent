@@ -1,8 +1,10 @@
 """Application-layer error types."""
 
 from .application_error import (
+    AccessTokenVerificationUnavailable,
     ApplicationError,
     ApplicationResourceNotFound,
+    InvalidAccessToken,
     SourceGovernanceActorMismatch,
     SourceGovernancePermissionDenied,
     SourceGovernanceTransitionDenied,
@@ -12,6 +14,8 @@ from .application_error import (
 __all__ = [
     "ApplicationError",
     "ApplicationResourceNotFound",
+    "AccessTokenVerificationUnavailable",
+    "InvalidAccessToken",
     "SourceGovernanceActorMismatch",
     "SourceGovernancePermissionDenied",
     "SourceGovernanceTransitionDenied",
