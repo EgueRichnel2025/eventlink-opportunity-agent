@@ -87,3 +87,34 @@ def test_operator_configuration_rejects_insecure_http_before_registry_creation(
 
     with pytest.raises(ValidationError):
         SourceConnectorSettings()
+
+
+def test_registry_can_materialize_one_selected_source_without_other_clients(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first_id = uuid4()
+    second_id = uuid4()
+    monkeypatch.setenv(
+        "SOURCE_CONNECTOR_RSS_FEEDS",
+        json.dumps(
+            [
+                {
+                    "source_id": str(first_id),
+                    "feed_url": "https://first.example.test/feed.xml",
+                },
+                {
+                    "source_id": str(second_id),
+                    "feed_url": "https://second.example.test/feed.xml",
+                },
+            ]
+        ),
+    )
+    settings = SourceConnectorSettings()
+
+    registry = settings.create_registry(source_id=first_id)
+    assert registry.source_ids == (EntityId(first_id),)
+    asyncio.run(registry.aclose())
+
+    missing_registry = settings.create_registry(source_id=uuid4())
+    assert missing_registry.source_ids == ()
+    asyncio.run(missing_registry.aclose())

@@ -1,0 +1,91 @@
+"""Tests for periodic health/discovery scheduling without starting a scheduler thread."""
+
+from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
+
+import pytest
+
+from opportunity_agent.configuration import SourceAutomationSettings
+from opportunity_agent.domain.shared.identifiers import new_entity_id
+from opportunity_agent.scheduling.source_connector_scheduler import (
+    build_source_connector_scheduler,
+)
+
+
+def test_scheduler_creates_immediate_health_and_delayed_discovery_jobs() -> None:
+    source_id = new_entity_id()
+    health_task = Mock()
+    discovery_task = Mock()
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    settings = SourceAutomationSettings(
+        health_interval_seconds=600,
+        discovery_interval_seconds=900,
+        initial_discovery_delay_seconds=45,
+        discovery_purpose="opportunity_discovery",
+        discovery_limit=12,
+        misfire_grace_seconds=90,
+    )
+
+    scheduler = build_source_connector_scheduler(
+        source_ids=(source_id,),
+        health_task=health_task,
+        discovery_task=discovery_task,
+        settings=settings,
+        now=now,
+    )
+
+    assert len(scheduler.get_jobs()) == 2
+    health_job = scheduler.get_job(f"source-health-{source_id}")
+    discovery_job = scheduler.get_job(f"source-discovery-{source_id}")
+    assert health_job is not None
+    assert discovery_job is not None
+    assert health_job.next_run_time == now
+    assert discovery_job.next_run_time == now + timedelta(seconds=45)
+    assert health_job.trigger.interval.total_seconds() == 600
+    assert discovery_job.trigger.interval.total_seconds() == 900
+    assert health_job.max_instances == 1
+    assert discovery_job.coalesce is True
+
+    health_job.func(*health_job.args)
+    health_task.send.assert_called_once_with(str(source_id))
+
+    discovery_job.func(*discovery_job.args)
+    discovery_task.send.assert_called_once()
+    args = discovery_task.send.call_args.args
+    assert args[:3] == (str(source_id), "opportunity_discovery", 12)
+    assert len(args[3]) == 36  # A fresh UUIDv7 job ID is generated for each delivery.
+
+
+def test_scheduler_creates_two_jobs_per_source() -> None:
+    source_ids = (new_entity_id(), new_entity_id(), new_entity_id())
+
+    scheduler = build_source_connector_scheduler(
+        source_ids=source_ids,
+        health_task=Mock(),
+        discovery_task=Mock(),
+        settings=SourceAutomationSettings(),
+    )
+
+    assert len(scheduler.get_jobs()) == 2 * len(source_ids)
+    assert len({job.id for job in scheduler.get_jobs()}) == 2 * len(source_ids)
+
+
+def test_scheduler_rejects_empty_source_allowlist() -> None:
+    with pytest.raises(ValueError, match="At least one source connector"):
+        build_source_connector_scheduler(
+            source_ids=(),
+            health_task=Mock(),
+            discovery_task=Mock(),
+            settings=SourceAutomationSettings(),
+        )
+
+
+def test_scheduler_rejects_naive_reference_time() -> None:
+    with pytest.raises(ValueError, match="timezone-aware"):
+        build_source_connector_scheduler(
+            source_ids=(new_entity_id(),),
+            health_task=Mock(),
+            discovery_task=Mock(),
+            settings=SourceAutomationSettings(),
+            now=datetime(2026, 12, 15, 12, 0),
+        )

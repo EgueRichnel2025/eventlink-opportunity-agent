@@ -1,0 +1,183 @@
+"""Tests for Dramatiq actor declarations and safe expected task outcomes."""
+
+from importlib import import_module
+from uuid import uuid4
+
+import pytest
+
+from opportunity_agent.application.errors import ApplicationResourceNotFound, SourceUsageDenied
+from opportunity_agent.application.errors.source_connector_failure import SourceConnectorFailure
+from opportunity_agent.configuration import MessagingSettings
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    OperationalStatus,
+)
+from opportunity_agent.messaging.rabbitmq import configure_rabbitmq_broker
+
+
+@pytest.fixture(scope="module")
+def actors_module():
+    """Configure a non-contacted test broker before importing actor declarations."""
+    configure_rabbitmq_broker(
+        MessagingSettings(url="amqp://worker:placeholder@rabbit.example.test:5672/eventlink")
+    )
+    return import_module("opportunity_agent.messaging.actors")
+
+
+def test_actor_declarations_use_dedicated_queue_and_bounded_retries(actors_module) -> None:
+    health = actors_module.check_source_connector_health
+    discovery = actors_module.discover_source_items
+
+    assert health.queue_name == "source-connectors"
+    assert discovery.queue_name == "source-connectors"
+    assert health.options["max_retries"] == 2
+    assert discovery.options["time_limit"] == 180_000
+
+
+def test_actor_rejects_malformed_source_or_job_ids_before_runtime_setup(actors_module) -> None:
+    with pytest.raises(ValueError, match="source_id must be a UUID"):
+        actors_module.check_source_connector_health.fn("not-a-uuid")
+
+    with pytest.raises(ValueError, match="job_id must be a UUID"):
+        actors_module.discover_source_items.fn(
+            str(uuid4()), "opportunity_discovery", 10, "not-a-uuid"
+        )
+
+
+def test_discovery_actor_validates_limit_and_purpose_before_dispatch(
+    actors_module, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        actors_module,
+        "_run_task",
+        lambda **kwargs: {"status": "accepted", **kwargs},
+    )
+    source_id = str(uuid4())
+    job_id = str(uuid4())
+
+    with pytest.raises(ValueError, match="Discovery limit"):
+        actors_module.discover_source_items.fn(source_id, "opportunity_discovery", 101, job_id)
+    with pytest.raises(ValueError, match="purpose must be explicit"):
+        actors_module.discover_source_items.fn(source_id, "*", 10, job_id)
+
+    result = actors_module.discover_source_items.fn(
+        source_id, " opportunity_discovery ", 10, job_id
+    )
+    assert result["status"] == "accepted"
+    assert result["operation"] == "discover"
+    assert result["purpose"] == " opportunity_discovery "
+
+
+def test_expected_task_denials_and_connector_failures_do_not_trigger_queue_retries(
+    actors_module, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_id = str(uuid4())
+
+    async def missing_source(**kwargs):
+        raise ApplicationResourceNotFound("source connector configuration", source_id)
+
+    monkeypatch.setattr(actors_module, "_execute_task", missing_source)
+    assert actors_module._run_task(source_id=source_id, operation="health")["status"] == (
+        "not_configured"
+    )
+
+    async def denied(**kwargs):
+        from opportunity_agent.domain.source_governance.policies.source_usage_policy import (
+            UsageDenialReason,
+        )
+
+        raise SourceUsageDenied(source_id, UsageDenialReason.GOVERNANCE_NOT_APPROVED)
+
+    monkeypatch.setattr(actors_module, "_execute_task", denied)
+    assert actors_module._run_task(source_id=source_id, operation="health")["status"] == ("denied")
+
+    async def connector_failed(**kwargs):
+        raise SourceConnectorFailure(
+            code="FEED_UNAVAILABLE",
+            operational_status=OperationalStatus.UNAVAILABLE,
+        )
+
+    monkeypatch.setattr(actors_module, "_execute_task", connector_failed)
+    result = actors_module._run_task(source_id=source_id, operation="health")
+    assert result == {
+        "status": "connector_failure",
+        "source_id": source_id,
+        "reason": "FEED_UNAVAILABLE",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail_workflow", [False, True])
+async def test_worker_runtime_closes_http_and_database_resources_on_every_exit(
+    actors_module,
+    monkeypatch: pytest.MonkeyPatch,
+    fail_workflow: bool,
+) -> None:
+    from opportunity_agent.domain.shared.identifiers import new_entity_id
+
+    source_id = new_entity_id()
+    lifecycle = {"registry_closed": False, "engine_disposed": False, "resolved_source": None}
+
+    class FakeRegistry:
+        def get(self, requested_source_id):
+            lifecycle["resolved_source"] = requested_source_id
+            return object()
+
+        async def aclose(self):
+            lifecycle["registry_closed"] = True
+
+    registry = FakeRegistry()
+
+    class FakeConnectorSettings:
+        def create_registry(self, *, source_id):
+            assert source_id == source_id_expected
+            return registry
+
+    source_id_expected = source_id
+
+    class FakeRuntimeSettings:
+        def require_database_url(self):
+            return "postgresql+psycopg://worker:test@db.example.test/eventlink"
+
+        def create_pool_settings(self):
+            return object()
+
+    class FakeEngine:
+        async def dispose(self):
+            lifecycle["engine_disposed"] = True
+
+    engine = FakeEngine()
+
+    class FakeService:
+        async def check_health(self, requested_source_id):
+            assert requested_source_id == source_id
+            if fail_workflow:
+                raise RuntimeError("simulated database failure")
+
+    monkeypatch.setattr(actors_module, "WorkerRuntimeSettings", FakeRuntimeSettings)
+    monkeypatch.setattr(actors_module, "SourceConnectorSettings", FakeConnectorSettings)
+    monkeypatch.setattr(
+        actors_module,
+        "create_postgres_async_engine",
+        lambda database_url, *, pool_settings: engine,
+    )
+    monkeypatch.setattr(
+        actors_module,
+        "create_async_session_factory",
+        lambda received_engine: object(),
+    )
+    monkeypatch.setattr(
+        actors_module,
+        "SourceConnectorTaskService",
+        lambda received_registry, session_factory: FakeService(),
+    )
+
+    if fail_workflow:
+        with pytest.raises(RuntimeError, match="simulated database failure"):
+            await actors_module._execute_task(source_id=source_id, operation="health")
+    else:
+        result = await actors_module._execute_task(source_id=source_id, operation="health")
+        assert result == {"status": "completed", "source_id": str(source_id)}
+
+    assert lifecycle["resolved_source"] == source_id
+    assert lifecycle["registry_closed"] is True
+    assert lifecycle["engine_disposed"] is True
