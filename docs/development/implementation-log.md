@@ -446,19 +446,20 @@ Le registre stocke maintenant un état technique, mais aucun connecteur ni monit
 - Tests du domaine : CHECK_HEALTH est une opération distincte ; une source approuvée avec ce tuple exact peut être vérifiée sans statut opérationnel antérieur, alors qu'un tuple absent est refusé.
 - Tests RSS/Atom : parsing des flux RSS et Atom, héritage de langue au niveau du flux Atom, provenance, empreinte et texte nettoyé ; healthcheck ; MIME incorrect ; DTD/ENTITY interdit ; Content-Length au-delà de la limite ; mappings 401/403/429/5xx ; redirection non suivie ; URL HTTP refusée par défaut et HTTP de développement en opt-in.
 - Tests applicatifs : absence de réseau si le précontrôle échoue ; healthcheck initial sans statut précédent ; persistance du statut de réussite/échec ; découverte seulement après précontrôle ; limite de publications transmise ; revalidation par publication dans le cas d'usage de stockage ; rejet de provenance/source étrangère avant persistence.
-- Validation ciblée après corrections : 44 tests réussis. La suite complète passe désormais avec 400 tests, 92,73 % de couverture et cinq tests PostgreSQL réels sans skip. Ruff lint/format passent ; Pyright strict donne 0 erreur et 0 avertissement. Alembic offline upgrade/downgrade, migration PostgreSQL 18.7 jusqu'à 0005 (13 tables applicatives) et build wheel/sdist passent également.
+- Validation ciblée après corrections : 44 tests réussis. La suite complète a ensuite passé 400 tests, puis 401 après ajout du sixième scénario PostgreSQL end-to-end ; résultat final : 92,78 % de couverture et six tests PostgreSQL réels sans skip. Ruff lint/format passent ; Pyright strict donne 0 erreur et 0 avertissement. Alembic offline upgrade/downgrade, migration PostgreSQL 18.7 jusqu'à 0005 (13 tables applicatives) et build wheel/sdist passent également.
 
 ### Prochaines étapes et limites
 
 Aucune configuration de feed, source_id, autorisation, reporter d'audit ou identité OIDC réelle n'est inventée. Pour utiliser ce connecteur, l'opérateur doit enregistrer la source, approuver séparément CHECK_HEALTH, DISCOVER et STORE_CONTENT (même méthode/MIME/finalité), fournir l'URL du flux par configuration sécurisée et établir une politique réseau d'egress. Un prochain travail devra fournir un registre/configuration contrôlé des connecteurs, des moniteurs périodiques et un pipeline d'extraction/validation plus riche que les champs disponibles dans RSS/Atom.
 
 
-### Validation finale de la tranche connecteurs — 15 décembre 2026
+### Validation finale de la tranche connecteurs et de son intégration PostgreSQL — 15 décembre 2026
 
-- Commande de qualité complète : 400 tests réussis ; couverture globale 92,73 % (seuil 85 %). Les cinq tests PostgreSQL s'exécutent sur eventlink_test sans skip.
+- Commande de qualité complète finale : 401 tests réussis ; couverture globale 92,78 % (seuil 85 %). Les six tests PostgreSQL s'exécutent sur eventlink_test sans skip.
 - Ruff lint et format : réussis sur 197 fichiers.
 - Pyright strict : 0 erreur, 0 avertissement, 0 information.
 - Alembic offline : chaîne 0001 à 0005 montée et redescendue intégralement. Base PostgreSQL 18.7 eventlink_test : revision 0005_source_operational_state, 13 tables applicatives.
 - Packaging : wheel et sdist construits avec uv build --no-sources.
 - Les 44 tests ciblés pour le contrat, les workflows, les règles CHECK_HEALTH et l'adaptateur RSS/Atom réussissent.
+- Le sixième test PostgreSQL exécute le workflow complet sur une source enregistrée/approuvée : CHECK_HEALTH sans état opérationnel initial, persistance ENABLED, DISCOVER via RSS simulé, contrôle STORE_CONTENT et vérification en base de source_items et source_item_observations.
 - Aucun flux externe réel n'a été contacté. L'URL et l'identité de la source, le périmètre approuvé, les clés OIDC et la politique réseau d'egress restent à fournir avant toute utilisation sur une source en production.
