@@ -310,3 +310,32 @@ Le registre des sources, de leurs statuts opérationnels et des autorisations n'
 ### Limites restantes
 
 Le registre d'autorisation est maintenant persistant, mais la couche administrative authentifiée qui autorise un acteur à créer une source, approuver, suspendre ou révoquer reste à développer. Le statut opérationnel `ENABLED/UNAVAILABLE` n'est pas encore un registre persistant : il reste fourni à l'évaluation par l'appelant interne. Il n'y a pas encore de connecteur, d'API publique, de worker ni d'intégration externe EventLink ; le pipeline d'extraction/validation et la consolidation canonique restent à construire.
+
+
+## 15 décembre 2026 — façade administrative propriétaire pour la gouvernance des sources
+
+### Frontière d'identité et permissions
+
+- `AuthenticatedActor` porte uniquement l'issuer, le subject, l'instant d'authentification et la méthode annoncée par l'adaptateur. Il ne contient aucun jeton, cookie ou secret. Sa référence d'audit est une sérialisation JSON non ambiguë du couple issuer/subject ; l'acteur d'une révision doit correspondre exactement à cette référence.
+- `ProjectOwnerSourceGovernanceAuthorizer` compare issuer et subject à la configuration du propriétaire. Une configuration incomplète/vide ou un timestamp d'authentification futur entraîne un refus. La politique actuelle réserve toutes les décisions sensibles au propriétaire du projet.
+- Les permissions distinctes sont `REGISTER_SOURCE`, `APPROVE_SOURCE`, `REQUEST_SOURCE_REVIEW`, `SUSPEND_SOURCE` et `REJECT_SOURCE`. Le contrôle est exécuté avant toute lecture du registre pour empêcher un utilisateur non autorisé de sonder l'existence d'une source. Le cas bas niveau `RecordSourceAuthorizationRevision` répète le contrôle avant l'écriture.
+- `SourceGovernanceSettings` charge `SOURCE_GOVERNANCE_OWNER_ISSUER` et `SOURCE_GOVERNANCE_OWNER_SUBJECT`. L'absence de l'une des valeurs maintient le refus par défaut. Les identifiants devront correspondre aux claims vérifiés du fournisseur d'identité choisi au raccordement de l'API.
+
+### Service d'administration et transitions
+
+- `ManageSourceGovernance` propose cinq opérations dédiées : `register_source`, `approve_source`, `request_review`, `suspend_source`, `reject_source`. Le service construit lui-même les versions, horodatages et références d'audit ; l'appelant fournit une identité authentifiée, le périmètre et la justification.
+- L'inscription crée obligatoirement une source `REVIEW_REQUIRED` sans périmètre. L'approbation exige une méthode/opération/type/finalité explicitement enregistrée, une référence/version de politique et une date de revue calculée par le service.
+- Une demande de revue repasse en `REVIEW_REQUIRED` et bloque les nouveaux usages ; une suspension conserve l'ancien périmètre à titre historique mais ne l'autorise plus ; un rejet est terminal dans ce workflow. Les demandes répétées ou transitions interdites sont refusées. Une source rejetée ne peut pas être réapprouvée dans le flux courant.
+- Les mises à jour lisent la version courante, construisent la suivante et s'appuient sur le contrôle optimiste du repository. Une modification concurrente rend la révision périmée et empêche son commit.
+
+### Tests et validation
+
+- Tests du propriétaire : correspondance exacte issuer/subject, refus de toute identité différente, configuration absente/partielle/vide, timestamp futur, permissions distinctes et référence d'audit sans secret.
+- Tests du service : parcours complet REVIEW_REQUIRED → APPROVED → SUSPENDED → REVIEW_REQUIRED → REJECTED, refus d'accès avant toute lecture, source absente, transitions répétées et interdiction de réapprouver une source rejetée.
+- Le cinquième test PostgreSQL utilise désormais `ManageSourceGovernance` directement pour enregistrer, approuver et suspendre une source ; `EvaluateSourceUsage` autorise la découverte après approbation puis refuse après suspension, et les trois révisions restent relisibles dans l'historique.
+- Suite qualité complète : 304 tests réussis, cinq tests PostgreSQL réels (aucun ignoré), couverture 94,78 %. Ruff lint/format : réussis ; Pyright strict : 0 erreur, 0 avertissement.
+- Migrations Alembic offline upgrade/downgrade et build wheel/source distribution : réussis. La base `eventlink_test` reste à `0004_source_auth_registry` et comporte douze tables applicatives.
+
+### Limites et branchement restant
+
+La sécurité de cette tranche repose sur un contrat `AuthenticatedActor` fourni par un adaptateur de confiance ; aucune validation cryptographique de jeton n'est déclarée implémentée. Le futur adaptateur HTTP devra vérifier signature, issuer, audience, expiration et not-before avant de construire cet objet. Les routes FastAPI d'administration, la configuration du fournisseur d'identité au bootstrap et les tests HTTP d'autorisation restent à faire. Les variables de propriétaire sont prêtes, mais ne sont pas configurées ici car aucun issuer/subject réel n'a été fourni. Les statuts opérationnels persistants et les connecteurs restent également à implémenter.
