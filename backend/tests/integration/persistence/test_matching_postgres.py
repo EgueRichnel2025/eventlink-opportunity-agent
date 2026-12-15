@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+import httpx
 import pytest
 from alembic import command as alembic_command
 from alembic.config import Config
@@ -16,6 +17,8 @@ from sqlalchemy.engine import make_url
 
 from opportunity_agent.application.contracts.commands import (
     ApproveSourceCommand,
+    CheckSourceConnectorHealthCommand,
+    DiscoverSourceItemsCommand,
     EvaluateSourceUsageCommand,
     PersistNormalizedSourceItemCommand,
     RecordSourceOperationalStatusCommand,
@@ -30,6 +33,10 @@ from opportunity_agent.application.contracts.security.authenticated_actor import
     AuthenticatedActor,
 )
 from opportunity_agent.application.security import ProjectOwnerSourceGovernanceAuthorizer
+from opportunity_agent.application.use_cases.source_connectors import (
+    CheckSourceConnectorHealth,
+    DiscoverSourceItems,
+)
 from opportunity_agent.application.use_cases.source_governance import (
     EvaluateSourceUsage,
     ManageSourceGovernance,
@@ -93,6 +100,7 @@ from opportunity_agent.domain.source_items.value_objects.source_identity import 
 from opportunity_agent.domain.source_items.value_objects.source_provenance import (
     SourceProvenance,
 )
+from opportunity_agent.integrations.rss_feed_connector import RssFeedConnector
 from opportunity_agent.persistence.database import (
     create_async_session_factory,
     create_postgres_async_engine,
@@ -1097,5 +1105,201 @@ async def test_postgres_source_authorization_registry_preserves_history() -> Non
             )
             assert counts.one() == (3, 3)
     finally:
+        await _clean_dedicated_test_database(engine)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_postgres_rss_connector_checks_health_discovers_and_persists_publications() -> None:
+    """Exercise real governance/catalogue persistence with an offline RSS transport."""
+    database_url = os.environ.get("EVENTLINK_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip(
+            "Set EVENTLINK_TEST_DATABASE_URL to a dedicated PostgreSQL database ending in _test."
+        )
+    url = make_url(database_url)
+    if not url.database or not url.database.lower().endswith("_test"):
+        pytest.fail(
+            "EVENTLINK_TEST_DATABASE_URL must target a dedicated database whose name ends in _test."
+        )
+    if url.drivername == "postgresql":
+        url = url.set(drivername="postgresql+psycopg")
+    if url.drivername != "postgresql+psycopg":
+        pytest.fail("PostgreSQL integration tests require the Psycopg 3 driver.")
+
+    alembic_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    alembic_config.set_main_option("script_location", str(BACKEND_ROOT / "migrations"))
+    serialized_url = url.render_as_string(hide_password=False)
+    alembic_config.set_main_option("sqlalchemy.url", serialized_url.replace("%", "%%"))
+    previous_migration_url = os.environ.get("EVENTLINK_DATABASE_URL")
+    os.environ["EVENTLINK_DATABASE_URL"] = serialized_url
+    try:
+        await asyncio.to_thread(alembic_command.upgrade, alembic_config, "head")
+    finally:
+        if previous_migration_url is None:
+            os.environ.pop("EVENTLINK_DATABASE_URL", None)
+        else:
+            os.environ["EVENTLINK_DATABASE_URL"] = previous_migration_url
+
+    engine = create_postgres_async_engine(url)
+    unit_of_work = SqlAlchemyCatalogUnitOfWork(create_async_session_factory(engine))
+    owner_actor = AuthenticatedActor(
+        issuer="https://identity.integration.example",
+        subject="eventlink-agent-project-owner",
+        authenticated_at=datetime.now(UTC),
+        authentication_method="integration-test-bearer",
+    )
+    service = ManageSourceGovernance(
+        unit_of_work,
+        ProjectOwnerSourceGovernanceAuthorizer(
+            owner_issuer=owner_actor.issuer,
+            owner_subject=owner_actor.subject,
+        ),
+    )
+    source_name = "RSS connector PostgreSQL integration source"
+    feed_url = "https://rss.integration.example/opportunities.xml"
+    feed_document = b"""<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0"><channel><title>Integration feed</title>
+<item><guid>postgres-grant-001</guid><title>PostgreSQL integration grant</title>
+<link>https://rss.integration.example/grants/001</link>
+<description>Funding for an integration test.</description>
+<author>Integration Publisher</author>
+<pubDate>Tue, 15 Dec 2026 12:00:00 GMT</pubDate></item>
+</channel></rss>"""
+    requested_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_urls.append(str(request.url))
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/rss+xml; charset=utf-8"},
+            content=feed_document,
+        )
+
+    http_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+        follow_redirects=False,
+        trust_env=False,
+    )
+    connector = None
+    try:
+        registered = await service.register_source(
+            RegisterSourceCommand(
+                source_name=source_name,
+                actor=owner_actor,
+                change_reason="Register a dedicated source for connector integration testing.",
+            )
+        )
+        source_id = registered.revision.authorization.source_id
+
+        scope = ApprovedScope(
+            uses=frozenset(
+                {
+                    ApprovedUse(
+                        access_method=SourceAccessMethod.PUBLIC_FEED,
+                        operation=SourceOperation.CHECK_HEALTH,
+                        content_type="application/rss+xml",
+                        purpose="source_health_monitoring",
+                    ),
+                    ApprovedUse(
+                        access_method=SourceAccessMethod.PUBLIC_FEED,
+                        operation=SourceOperation.DISCOVER,
+                        content_type="application/rss+xml",
+                        purpose="opportunity_discovery",
+                    ),
+                    ApprovedUse(
+                        access_method=SourceAccessMethod.PUBLIC_FEED,
+                        operation=SourceOperation.STORE_CONTENT,
+                        content_type="application/rss+xml",
+                        purpose="opportunity_discovery",
+                    ),
+                }
+            )
+        )
+        approved = await service.approve_source(
+            ApproveSourceCommand(
+                source_id=source_id,
+                actor=owner_actor,
+                approved_scope=scope,
+                policy_reference="https://governance.integration.example/rss-policy",
+                policy_version="rss-policy-v1",
+                review_due_at=datetime.now(UTC) + timedelta(days=60),
+                change_reason="Approve only health, discovery and storage of this RSS feed.",
+            )
+        )
+        assert approved.revision.authorization.governance_status is GovernanceStatus.APPROVED
+        assert approved.revision.version == 2
+
+        # The database has no operational status yet. CHECK_HEALTH must still be
+        # authorized by its own exact scope before the mock HTTP GET is executed.
+        async with unit_of_work as transaction:
+            assert await transaction.source_operational_states.get_current(source_id) is None
+
+        connector = RssFeedConnector(
+            source_id=source_id,
+            feed_url=feed_url,
+            http_client=http_client,
+        )
+        evaluator = EvaluateSourceUsage(unit_of_work)
+        operational_recorder = RecordSourceOperationalStatus(unit_of_work)
+        health = await CheckSourceConnectorHealth(
+            connector,
+            evaluator,
+            operational_recorder,
+        ).execute(CheckSourceConnectorHealthCommand(source_id))
+        assert health.health.content_type == "application/rss+xml"
+        assert requested_urls == [feed_url]
+
+        async with unit_of_work as transaction:
+            healthy_state = await transaction.source_operational_states.get_current(source_id)
+        assert healthy_state is not None
+        assert healthy_state.status is OperationalStatus.ENABLED
+        assert healthy_state.version == 1
+
+        discovery = await DiscoverSourceItems(
+            connector,
+            evaluator,
+            operational_recorder,
+            PersistNormalizedSourceItem(unit_of_work),
+        ).execute(
+            DiscoverSourceItemsCommand(
+                source_id=source_id,
+                purpose="opportunity_discovery",
+                query_id=new_entity_id(),
+                job_id=new_entity_id(),
+                limit=5,
+            )
+        )
+        assert requested_urls == [feed_url, feed_url]
+        assert len(discovery.discovery.items) == 1
+        assert discovery.discovery.items[0].identity.external_item_id == "postgres-grant-001"
+        assert len(discovery.persisted_items) == 1
+        assert discovery.persisted_items[0].disposition is SourceItemPersistenceDisposition.CREATED
+
+        async with unit_of_work as transaction:
+            final_state = await transaction.source_operational_states.get_current(source_id)
+        assert final_state is not None
+        assert final_state.status is OperationalStatus.ENABLED
+        assert final_state.version == 2
+
+        async with engine.connect() as connection:
+            source_count = await connection.execute(
+                text("SELECT count(*) FROM source_items WHERE source_id = :source_id"),
+                {"source_id": source_id},
+            )
+            assert source_count.scalar_one() == 1
+            observation_count = await connection.execute(
+                text(
+                    "SELECT count(*) FROM source_item_observations "
+                    "WHERE source_item_id IN "
+                    "(SELECT source_item_id FROM source_items WHERE source_id = :source_id)"
+                ),
+                {"source_id": source_id},
+            )
+            assert observation_count.scalar_one() == 1
+    finally:
+        if connector is not None:
+            await connector.aclose()
+        await http_client.aclose()
         await _clean_dedicated_test_database(engine)
         await engine.dispose()
