@@ -392,3 +392,32 @@ La sécurité de cette tranche repose sur un contrat `AuthenticatedActor` fourni
 ### Configuration réelle encore requise
 
 Aucun fournisseur d'identité réel n'est choisi ou configuré. Aucun issuer, audience, endpoint JWKS, client ID/secret ni subject propriétaire n'a été inventé. Pour activer les routes en déploiement, fournir `ACCESS_TOKEN_ISSUER`, `ACCESS_TOKEN_AUDIENCE`, `ACCESS_TOKEN_JWKS_URL` et `SOURCE_GOVERNANCE_OWNER_ISSUER`/`SOURCE_GOVERNANCE_OWNER_SUBJECT`, puis tester avec les vrais access tokens et les clés de l'IdP. Les scopes requis restent vides par défaut tant que leur contrat n'est pas confirmé. Le statut opérationnel des sources, les connecteurs, l'orchestration et l'intégration réelle EventLink restent à construire.
+
+
+## 15 décembre 2026 — persistance des statuts opérationnels des sources
+
+### Séparation des états
+
+- Le statut opérationnel est désormais un snapshot distinct (SourceOperationalState) et ne se confond pas avec GovernanceStatus. Une source peut rester autorisée mais devenir UNAVAILABLE, RATE_LIMITED ou AUTH_REQUIRED ; inversement, un statut ENABLED ne crée aucune permission de collecte.
+- La table source_operational_states conserve une ligne par source : statut courant, version positive, instant timezone-aware de la dernière observation, reporter interne et justification. Une clé étrangère exige une source déjà inscrite ; des contraintes SQL ferment les valeurs de statut et imposent les champs d'audit.
+- Il s'agit du dernier état observé, non d'un journal exhaustif de tous les contrôles de santé. La version est utilisée pour le contrôle optimiste des mises à jour ; l'observation précédente est remplacée.
+
+### Écriture et lecture applicatives
+
+- Le port SourceOperationalStateRepository propose lecture courante, insertion initiale et mise à jour sous SELECT FOR UPDATE avec comparaison de version. Une première observation commence à la version 1 ; chaque observation suivante incrémente la version d'une unité.
+- RecordSourceOperationalStatus génère l'instant UTC, persiste statut/reporter/justification et commit la transaction. Il s'agit d'un cas d'usage interne, non exposé par l'API HTTP. Les futurs connecteurs/moniteurs devront authentifier leur reporter avant de l'appeler.
+- EvaluateSourceUsageCommand n'accepte plus de statut opérationnel choisi par son appelant. EvaluateSourceUsage lit maintenant le statut depuis le repository dans le même CatalogUnitOfWork que l'autorisation de gouvernance. L'absence d'observation est traitée comme un état non opérationnel ; DISCOVER, FETCH_DETAILS et TRANSFER_MEDIA échouent donc en mode fermé.
+- Les opérations locales STORE_CONTENT, ANALYZE_CONTENT et INDEX_CONTENT restent indépendantes de l'état réseau ; leurs permissions exactes restent contrôlées par le périmètre approuvé.
+- La migration 0005_source_operational_state ajoute la table et son index. Elle est réversible et prolonge la tête unique 0004_source_auth_registry.
+
+### Vérifications
+
+- Tests du domaine : version positive, instant timezone-aware, statut enum, reporter et justification non vides.
+- Tests application : première observation, mise à jour versionnée, timestamp UTC, rollback si l'écriture échoue, précontrôle autorisé à ENABLED, refus SOURCE_NOT_OPERATIONAL lorsque l'état est absent ou UNAVAILABLE, et permission locale de stockage indépendante du réseau.
+- Tests repository : mapping, valeur de statut persistée invalide, DDL PostgreSQL, refus d'une source non enregistrée, refus des doublons, mise à jour sous verrou, versions périmées et source/état absent.
+- Le test PostgreSQL réel enchaîne désormais inscription, approbation, observation ENABLED (accès accordé), UNAVAILABLE (accès refusé), retour ENABLED, puis suspension de gouvernance (accès refusé pour une raison distincte). Il relit le dernier état opérationnel séparément de l'historique d'autorisation.
+- Tests unitaires ciblés : 35 réussis. Test d'intégration PostgreSQL ciblé : 1 réussi. La suite qualité globale et le build complet restent à exécuter.
+
+### Limites restantes
+
+Le registre stocke maintenant un état technique, mais aucun connecteur ni moniteur de santé ne l'alimente automatiquement. Le reporter est une identité de confiance interne ; aucune route HTTP publique ne permet de changer le statut, et l'authentification d'un futur reporter reste à concevoir. L'historique des observations de santé n'est pas conservé au-delà de la dernière observation. Le fournisseur OIDC réel, les connecteurs, le pipeline d'extraction/normalisation, l'orchestration et l'intégration EventLink réelle ne sont pas encore raccordés.
