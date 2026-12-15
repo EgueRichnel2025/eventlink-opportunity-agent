@@ -36,6 +36,7 @@ class SourceAccessMethod(StrEnum):
 class SourceOperation(StrEnum):
     """A specific operation that may be included in an approved scope."""
 
+    CHECK_HEALTH = "CHECK_HEALTH"
     DISCOVER = "DISCOVER"
     FETCH_DETAILS = "FETCH_DETAILS"
     STORE_CONTENT = "STORE_CONTENT"

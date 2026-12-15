@@ -1,4 +1,4 @@
-"""Application-layer error types."""
+"""Typed application failures."""
 
 from .application_error import (
     AccessTokenVerificationUnavailable,
@@ -10,12 +10,14 @@ from .application_error import (
     SourceGovernanceTransitionDenied,
     SourceUsageDenied,
 )
+from .source_connector_failure import SourceConnectorFailure
 
 __all__ = [
+    "AccessTokenVerificationUnavailable",
     "ApplicationError",
     "ApplicationResourceNotFound",
-    "AccessTokenVerificationUnavailable",
     "InvalidAccessToken",
+    "SourceConnectorFailure",
     "SourceGovernanceActorMismatch",
     "SourceGovernancePermissionDenied",
     "SourceGovernanceTransitionDenied",

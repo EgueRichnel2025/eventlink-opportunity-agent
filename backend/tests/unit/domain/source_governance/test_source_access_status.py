@@ -3,6 +3,7 @@
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
     OperationalStatus,
+    SourceOperation,
 )
 
 
@@ -24,6 +25,10 @@ def test_governance_statuses_describe_permission_review() -> None:
         "SUSPENDED",
         "REJECTED",
     }
+
+
+def test_health_check_is_an_explicit_source_operation() -> None:
+    assert SourceOperation.CHECK_HEALTH.value == "CHECK_HEALTH"
 
 
 def test_operational_availability_does_not_imply_governance_approval() -> None:

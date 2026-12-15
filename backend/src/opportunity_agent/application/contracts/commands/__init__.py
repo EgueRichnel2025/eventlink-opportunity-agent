@@ -1,5 +1,7 @@
 """Application command contracts."""
 
+from .check_source_connector_health import CheckSourceConnectorHealthCommand
+from .discover_source_items import DiscoverSourceItemsCommand
 from .evaluate_source_usage import EvaluateSourceUsageCommand
 from .manage_source_governance import (
     ApproveSourceCommand,
@@ -16,6 +18,8 @@ from .release_cannot_link_constraint import ReleaseCannotLinkConstraintCommand
 
 __all__ = [
     "ApproveSourceCommand",
+    "CheckSourceConnectorHealthCommand",
+    "DiscoverSourceItemsCommand",
     "EvaluateSourceUsageCommand",
     "PersistNormalizedSourceItemCommand",
     "RecordOpportunityMatchDecisionCommand",

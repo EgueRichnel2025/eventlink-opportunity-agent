@@ -99,6 +99,55 @@ def test_approved_scope_allows_only_explicitly_approved_use() -> None:
     assert decision.denial_reason is UsageDenialReason.OPERATION_OUTSIDE_SCOPE
 
 
+def test_health_check_requires_exact_approval_but_not_existing_enabled_state() -> None:
+    source = SourceAuthorization.register("Official opportunity feed").approve(
+        scope=ApprovedScope(
+            uses=frozenset(
+                {
+                    ApprovedUse(
+                        access_method=SourceAccessMethod.PUBLIC_FEED,
+                        operation=SourceOperation.CHECK_HEALTH,
+                        content_type="application/rss+xml",
+                        purpose="source_health_monitoring",
+                    )
+                }
+            )
+        ),
+        policy_reference="https://source.example/terms",
+        policy_version="2026-12",
+        reviewed_at=NOW,
+    )
+
+    decision = SourceUsagePolicy.evaluate(
+        source,
+        source_id=source.source_id,
+        operational_status=None,
+        method=SourceAccessMethod.PUBLIC_FEED,
+        operation=SourceOperation.CHECK_HEALTH,
+        content_type="application/rss+xml",
+        purpose="source_health_monitoring",
+        at=NOW,
+    )
+
+    assert decision.allowed
+
+
+def test_health_check_is_denied_when_its_exact_scope_is_not_approved() -> None:
+    source = approved_source()
+    decision = SourceUsagePolicy.evaluate(
+        source,
+        source_id=source.source_id,
+        operational_status=None,
+        method=SourceAccessMethod.PUBLIC_FEED,
+        operation=SourceOperation.CHECK_HEALTH,
+        content_type="application/rss+xml",
+        purpose="source_health_monitoring",
+        at=NOW,
+    )
+
+    assert decision.denial_reason is UsageDenialReason.OPERATION_OUTSIDE_SCOPE
+
+
 def test_source_must_be_technically_enabled() -> None:
     for status in (
         OperationalStatus.DEGRADED,
