@@ -15,17 +15,23 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
 from opportunity_agent.application.contracts.commands import (
+    ApproveSourceCommand,
     EvaluateSourceUsageCommand,
     PersistNormalizedSourceItemCommand,
-    RecordSourceAuthorizationRevisionCommand,
+    RegisterSourceCommand,
+    SuspendSourceCommand,
 )
 from opportunity_agent.application.contracts.commands.record_opportunity_match_decision import (
     RecordOpportunityMatchDecisionCommand,
 )
 from opportunity_agent.application.contracts.results import SourceItemPersistenceDisposition
+from opportunity_agent.application.contracts.security.authenticated_actor import (
+    AuthenticatedActor,
+)
+from opportunity_agent.application.security import ProjectOwnerSourceGovernanceAuthorizer
 from opportunity_agent.application.use_cases.source_governance import (
     EvaluateSourceUsage,
-    RecordSourceAuthorizationRevision,
+    ManageSourceGovernance,
 )
 from opportunity_agent.application.use_cases.source_item_ingestion import (
     PersistNormalizedSourceItem,
@@ -802,7 +808,7 @@ async def test_postgres_normalized_source_ingestion_is_idempotent_and_versioned(
         authorization=authorization,
         version=1,
         recorded_at=NOW,
-        decided_by="integration-test-reviewer",
+        decided_by="integration-ingestion-test-registrar",
         change_reason="Approved storage scope for normalized ingestion test.",
     )
     async with unit_of_work as transaction:
@@ -889,7 +895,7 @@ async def test_postgres_normalized_source_ingestion_is_idempotent_and_versioned(
 
 @pytest.mark.asyncio
 async def test_postgres_source_authorization_registry_preserves_history() -> None:
-    """Register, approve, suspend, and reread source governance revisions in PostgreSQL."""
+    """Run owner-authenticated registration, approval and suspension on real PostgreSQL."""
     database_url = os.environ.get("EVENTLINK_TEST_DATABASE_URL")
     if not database_url:
         pytest.skip(
@@ -921,70 +927,70 @@ async def test_postgres_source_authorization_registry_preserves_history() -> Non
 
     engine = create_postgres_async_engine(url)
     unit_of_work = SqlAlchemyCatalogUnitOfWork(create_async_session_factory(engine))
-    registration = SourceAuthorization.register("Official governance integration source")
-    initial = SourceAuthorizationRevision(
-        authorization=registration,
-        version=1,
-        recorded_at=NOW,
-        decided_by="integration-test-registrar",
-        change_reason="Source registered; access remains closed pending review.",
+    owner_actor = AuthenticatedActor(
+        issuer="https://identity.integration.example",
+        subject="eventlink-agent-project-owner",
+        authenticated_at=NOW,
+        authentication_method="integration-test-bearer",
     )
-    approved = registration.approve(
-        scope=ApprovedScope(
-            uses=frozenset(
-                {
-                    ApprovedUse(
-                        access_method=SourceAccessMethod.PUBLIC_FEED,
-                        operation=SourceOperation.DISCOVER,
-                        content_type="application/rss+xml",
-                        purpose="opportunity_discovery",
-                    ),
-                    ApprovedUse(
-                        access_method=SourceAccessMethod.PUBLIC_FEED,
-                        operation=SourceOperation.STORE_CONTENT,
-                        content_type="text/html",
-                        purpose="opportunity_discovery",
-                    ),
-                }
-            )
-        ),
-        policy_reference="https://governance.integration.example/terms",
-        policy_version="policy-v1",
-        reviewed_at=NOW + timedelta(minutes=5),
-        review_due_at=NOW + timedelta(days=90),
+    owner_authorizer = ProjectOwnerSourceGovernanceAuthorizer(
+        owner_issuer=owner_actor.issuer,
+        owner_subject=owner_actor.subject,
     )
-    approval = SourceAuthorizationRevision(
-        authorization=approved,
-        version=2,
-        recorded_at=NOW + timedelta(minutes=5),
-        decided_by="integration-test-reviewer",
-        change_reason="Terms reviewed; exact discovery and storage permissions approved.",
-    )
-    suspended = SourceAuthorizationRevision(
-        authorization=approved.suspend(),
-        version=3,
-        recorded_at=NOW + timedelta(minutes=10),
-        decided_by="integration-test-reviewer",
-        change_reason="Suspended pending an updated source policy review.",
+    service = ManageSourceGovernance(unit_of_work, owner_authorizer)
+    scope = ApprovedScope(
+        uses=frozenset(
+            {
+                ApprovedUse(
+                    access_method=SourceAccessMethod.PUBLIC_FEED,
+                    operation=SourceOperation.DISCOVER,
+                    content_type="application/rss+xml",
+                    purpose="opportunity_discovery",
+                ),
+                ApprovedUse(
+                    access_method=SourceAccessMethod.PUBLIC_FEED,
+                    operation=SourceOperation.STORE_CONTENT,
+                    content_type="text/html",
+                    purpose="opportunity_discovery",
+                ),
+            }
+        )
     )
 
     try:
-        record_revision = RecordSourceAuthorizationRevision(unit_of_work)
-        await record_revision.execute(RecordSourceAuthorizationRevisionCommand(revision=initial))
+        registered = await service.register_source(
+            RegisterSourceCommand(
+                source_name="Official governance integration source",
+                actor=owner_actor,
+                change_reason="Source registered; access remains closed pending review.",
+            )
+        )
+        initial = registered.revision
+        registration = initial.authorization
+        assert initial.version == 1
+        assert registration.governance_status is GovernanceStatus.REVIEW_REQUIRED
 
         async with unit_of_work as transaction:
-            current = await transaction.source_authorizations.get_current(
+            current_before_approval = await transaction.source_authorizations.get_current(
                 registration.source_id,
                 for_update=True,
             )
-            assert current == initial
+            assert current_before_approval == initial
 
-        await record_revision.execute(
-            RecordSourceAuthorizationRevisionCommand(
-                revision=approval,
-                expected_previous_version=1,
+        approved_result = await service.approve_source(
+            ApproveSourceCommand(
+                source_id=registration.source_id,
+                actor=owner_actor,
+                approved_scope=scope,
+                policy_reference="https://governance.integration.example/terms",
+                policy_version="policy-v1",
+                review_due_at=NOW + timedelta(days=90),
+                change_reason="Terms reviewed; exact discovery and storage permissions approved.",
             )
         )
+        approval = approved_result.revision
+        assert approval.version == 2
+        assert approval.authorization.governance_status is GovernanceStatus.APPROVED
         fetch_decision = await EvaluateSourceUsage(unit_of_work).execute(
             EvaluateSourceUsageCommand(
                 source_id=registration.source_id,
@@ -1003,12 +1009,16 @@ async def test_postgres_source_authorization_registry_preserves_history() -> Non
             assert first == initial
             assert second == approval
 
-        await record_revision.execute(
-            RecordSourceAuthorizationRevisionCommand(
-                revision=suspended,
-                expected_previous_version=2,
+        suspended_result = await service.suspend_source(
+            SuspendSourceCommand(
+                source_id=registration.source_id,
+                actor=owner_actor,
+                change_reason="Suspended pending an updated source policy review.",
             )
         )
+        suspended = suspended_result.revision
+        assert suspended.version == 3
+        assert suspended.authorization.governance_status is GovernanceStatus.SUSPENDED
         current = await EvaluateSourceUsage(unit_of_work).execute(
             EvaluateSourceUsageCommand(
                 source_id=registration.source_id,

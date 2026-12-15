@@ -1,0 +1,13 @@
+"""Explicit administrative permissions for source governance decisions."""
+
+from enum import StrEnum
+
+
+class SourceGovernancePermission(StrEnum):
+    """Sensitive source governance actions, separate from source usage permissions."""
+
+    REGISTER_SOURCE = "REGISTER_SOURCE"
+    APPROVE_SOURCE = "APPROVE_SOURCE"
+    REQUEST_SOURCE_REVIEW = "REQUEST_SOURCE_REVIEW"
+    SUSPEND_SOURCE = "SUSPEND_SOURCE"
+    REJECT_SOURCE = "REJECT_SOURCE"

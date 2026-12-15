@@ -5,8 +5,18 @@ from typing import Self
 
 import pytest
 
-from opportunity_agent.application.contracts.commands import EvaluateSourceUsageCommand
-from opportunity_agent.application.use_cases.source_governance import EvaluateSourceUsage
+from opportunity_agent.application.contracts.commands import (
+    EvaluateSourceUsageCommand,
+    RecordSourceAuthorizationRevisionCommand,
+)
+from opportunity_agent.application.contracts.security.authenticated_actor import (
+    AuthenticatedActor,
+)
+from opportunity_agent.application.security import ProjectOwnerSourceGovernanceAuthorizer
+from opportunity_agent.application.use_cases.source_governance import (
+    EvaluateSourceUsage,
+    RecordSourceAuthorizationRevision,
+)
 from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
 from opportunity_agent.domain.source_governance.entities.source_authorization import (
     SourceAuthorization,
@@ -26,6 +36,25 @@ from opportunity_agent.domain.source_governance.value_objects.source_access_stat
 )
 
 NOW = datetime.now(UTC)
+
+OWNER_ISSUER = "https://identity.example.test"
+OWNER_SUBJECT = "project-owner-01"
+
+
+def owner_actor() -> AuthenticatedActor:
+    return AuthenticatedActor(
+        issuer=OWNER_ISSUER,
+        subject=OWNER_SUBJECT,
+        authenticated_at=NOW,
+        authentication_method="test-bearer",
+    )
+
+
+def owner_authorizer() -> ProjectOwnerSourceGovernanceAuthorizer:
+    return ProjectOwnerSourceGovernanceAuthorizer(
+        owner_issuer=OWNER_ISSUER,
+        owner_subject=OWNER_SUBJECT,
+    )
 
 
 def authorization_for(
@@ -210,21 +239,23 @@ async def test_review_overdue_is_denied_using_actual_evaluation_time() -> None:
 
 
 @pytest.mark.asyncio
-async def test_record_source_authorization_revision_registers_initial_decision() -> None:
-    from opportunity_agent.application.contracts.commands import (
-        RecordSourceAuthorizationRevisionCommand,
+async def test_owner_can_register_a_source_pending_review() -> None:
+    actor = owner_actor()
+    authorization = SourceAuthorization.register("Official project source")
+    source_id = authorization.source_id
+    revision = SourceAuthorizationRevision(
+        authorization=authorization,
+        version=1,
+        recorded_at=NOW,
+        decided_by=actor.audit_reference,
+        change_reason="Registered for documented governance review.",
     )
-    from opportunity_agent.application.use_cases.source_governance import (
-        RecordSourceAuthorizationRevision,
-    )
-
-    source_id = new_entity_id()
-    revision = authorization_for(source_id)
     unit_of_work = MemoryGovernanceUnitOfWork()
 
-    result = await RecordSourceAuthorizationRevision(unit_of_work).execute(
-        RecordSourceAuthorizationRevisionCommand(revision=revision)
-    )
+    result = await RecordSourceAuthorizationRevision(
+        unit_of_work,
+        owner_authorizer(),
+    ).execute(RecordSourceAuthorizationRevisionCommand(revision=revision, actor=actor))
 
     assert result.revision == revision
     assert unit_of_work.source_authorizations.records[source_id] == revision
@@ -232,29 +263,27 @@ async def test_record_source_authorization_revision_registers_initial_decision()
 
 
 @pytest.mark.asyncio
-async def test_record_source_authorization_revision_appends_optimistic_transition() -> None:
-    from opportunity_agent.application.contracts.commands import (
-        RecordSourceAuthorizationRevisionCommand,
-    )
-    from opportunity_agent.application.use_cases.source_governance import (
-        RecordSourceAuthorizationRevision,
-    )
-
+async def test_record_source_authorization_revision_appends_owner_suspension() -> None:
     source_id = new_entity_id()
-    initial = authorization_for(source_id)
+    actor = owner_actor()
+    current = authorization_for(source_id)
     suspended = SourceAuthorizationRevision(
-        authorization=initial.authorization.suspend(),
+        authorization=current.authorization.suspend(),
         version=2,
-        recorded_at=datetime.now(UTC),
-        decided_by="governance-reviewer",
-        change_reason="Suspended after a policy change.",
+        recorded_at=NOW + timedelta(minutes=1),
+        decided_by=actor.audit_reference,
+        change_reason="Suspended after a source policy change.",
     )
     unit_of_work = MemoryGovernanceUnitOfWork()
-    unit_of_work.source_authorizations.records[source_id] = initial
+    unit_of_work.source_authorizations.records[source_id] = current
 
-    result = await RecordSourceAuthorizationRevision(unit_of_work).execute(
+    result = await RecordSourceAuthorizationRevision(
+        unit_of_work,
+        owner_authorizer(),
+    ).execute(
         RecordSourceAuthorizationRevisionCommand(
             revision=suspended,
+            actor=actor,
             expected_previous_version=1,
         )
     )
@@ -266,29 +295,27 @@ async def test_record_source_authorization_revision_appends_optimistic_transitio
 
 @pytest.mark.asyncio
 async def test_record_source_authorization_revision_does_not_commit_stale_decision() -> None:
-    from opportunity_agent.application.contracts.commands import (
-        RecordSourceAuthorizationRevisionCommand,
-    )
-    from opportunity_agent.application.use_cases.source_governance import (
-        RecordSourceAuthorizationRevision,
-    )
-
     source_id = new_entity_id()
+    actor = owner_actor()
     current = authorization_for(source_id)
     stale = SourceAuthorizationRevision(
         authorization=current.authorization.suspend(),
         version=2,
-        recorded_at=datetime.now(UTC),
-        decided_by="governance-reviewer",
-        change_reason="Stale decision attempt.",
+        recorded_at=NOW + timedelta(minutes=1),
+        decided_by=actor.audit_reference,
+        change_reason="Stale suspension attempt.",
     )
     unit_of_work = MemoryGovernanceUnitOfWork()
     unit_of_work.source_authorizations.records[source_id] = current
 
     with pytest.raises(RuntimeError, match="stale authorization revision"):
-        await RecordSourceAuthorizationRevision(unit_of_work).execute(
+        await RecordSourceAuthorizationRevision(
+            unit_of_work,
+            owner_authorizer(),
+        ).execute(
             RecordSourceAuthorizationRevisionCommand(
                 revision=stale,
+                actor=actor,
                 expected_previous_version=0,
             )
         )
@@ -296,3 +323,84 @@ async def test_record_source_authorization_revision_does_not_commit_stale_decisi
     assert unit_of_work.source_authorizations.records[source_id] == current
     assert unit_of_work.commit_count == 0
     assert unit_of_work.rollback_count == 1
+
+
+@pytest.mark.asyncio
+async def test_non_owner_cannot_register_source_or_open_registry_transaction() -> None:
+    from opportunity_agent.application.errors import SourceGovernancePermissionDenied
+
+    actor = AuthenticatedActor(
+        issuer=OWNER_ISSUER,
+        subject="ordinary-service-user",
+        authenticated_at=NOW,
+        authentication_method="test-bearer",
+    )
+    authorization = SourceAuthorization.register("Unapproved source")
+    revision = SourceAuthorizationRevision(
+        authorization=authorization,
+        version=1,
+        recorded_at=NOW,
+        decided_by=actor.audit_reference,
+        change_reason="Registration attempt.",
+    )
+    unit_of_work = MemoryGovernanceUnitOfWork()
+
+    with pytest.raises(SourceGovernancePermissionDenied):
+        await RecordSourceAuthorizationRevision(
+            unit_of_work,
+            owner_authorizer(),
+        ).execute(RecordSourceAuthorizationRevisionCommand(revision=revision, actor=actor))
+
+    assert unit_of_work.commit_count == 0
+    assert unit_of_work.rollback_count == 0
+    assert not unit_of_work.source_authorizations.records
+
+
+@pytest.mark.asyncio
+async def test_audit_actor_cannot_be_spoofed_by_governance_command() -> None:
+    from opportunity_agent.application.errors import SourceGovernanceActorMismatch
+
+    actor = owner_actor()
+    authorization = SourceAuthorization.register("Audit integrity source")
+    revision = SourceAuthorizationRevision(
+        authorization=authorization,
+        version=1,
+        recorded_at=NOW,
+        decided_by="someone-else|subject-9",
+        change_reason="Spoofed audit actor attempt.",
+    )
+    unit_of_work = MemoryGovernanceUnitOfWork()
+
+    with pytest.raises(SourceGovernanceActorMismatch):
+        await RecordSourceAuthorizationRevision(
+            unit_of_work,
+            owner_authorizer(),
+        ).execute(RecordSourceAuthorizationRevisionCommand(revision=revision, actor=actor))
+
+    assert unit_of_work.commit_count == 0
+    assert not unit_of_work.source_authorizations.records
+
+
+@pytest.mark.asyncio
+async def test_new_source_cannot_be_registered_as_already_approved() -> None:
+    from opportunity_agent.application.errors import SourceGovernanceTransitionDenied
+
+    actor = owner_actor()
+    already_approved = authorization_for(new_entity_id())
+    revision = SourceAuthorizationRevision(
+        authorization=already_approved.authorization,
+        version=1,
+        recorded_at=NOW,
+        decided_by=actor.audit_reference,
+        change_reason="Approval without an initial review registration.",
+    )
+    unit_of_work = MemoryGovernanceUnitOfWork()
+
+    with pytest.raises(SourceGovernanceTransitionDenied):
+        await RecordSourceAuthorizationRevision(
+            unit_of_work,
+            owner_authorizer(),
+        ).execute(RecordSourceAuthorizationRevisionCommand(revision=revision, actor=actor))
+
+    assert unit_of_work.commit_count == 0
+    assert not unit_of_work.source_authorizations.records

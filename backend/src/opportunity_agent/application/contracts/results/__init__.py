@@ -5,6 +5,7 @@ from .match_decision_results import (
     ReleaseCannotLinkConstraintResult,
 )
 from .source_authorization_results import RecordSourceAuthorizationRevisionResult
+from .source_governance_administration_results import SourceGovernanceAdministrationResult
 from .source_item_ingestion_results import (
     PersistNormalizedSourceItemResult,
     SourceItemPersistenceDisposition,
@@ -16,6 +17,7 @@ __all__ = [
     "RecordSourceAuthorizationRevisionResult",
     "PersistNormalizedSourceItemResult",
     "SourceItemPersistenceDisposition",
+    "SourceGovernanceAdministrationResult",
     "RecordOpportunityMatchDecisionResult",
     "ReleaseCannotLinkConstraintResult",
 ]
