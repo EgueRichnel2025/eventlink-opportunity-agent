@@ -67,7 +67,34 @@ Le premier adaptateur concret est RssFeedConnector (integrations/rss_feed_connec
 
 Cette valeur est illustrative : aucune source ni URL n'est fournie par défaut. L'URL est masquée par `SecretStr` dans la représentation de la configuration ; HTTPS demeure obligatoire via cette configuration (l'option HTTP de développement de l'adaptateur n'est pas exposée par le réglage de déploiement). Les ID de source en double sont rejetés avant la construction des clients HTTP. Une configuration absente produit un registre vide et donc un refus fermé. `install_source_connector_registry(app, settings)` installe le registre dans `app.state` et enregistre automatiquement `registry.aclose()` au shutdown. La dépendance `get_source_connector_registry` retourne ce registre ou répond `503` si le bootstrap n'a pas été exécuté. Une seconde installation sur la même application est refusée pour éviter de remplacer un registre et de perdre ses clients HTTP.
 
-Les tests utilisent `httpx.MockTransport` et ne contactent aucun flux public réel. Aucun flux n'est préconfiguré et aucun worker/moniteur périodique n'est encore branché au bootstrap. Le registre est installé dans FastAPI ; le moniteur périodique et les workers d'orchestration restent à construire.
+Les tests utilisent `httpx.MockTransport` et ne contactent aucun flux public réel. Aucun flux n'est préconfiguré. Le registre est installé dans FastAPI ; les acteurs et le scheduler sont décrits dans la section suivante, mais ils doivent être lancés séparément et ne sont pas automatiquement démarrés par l'API.
+
+### Exécution périodique via RabbitMQ, Dramatiq et APScheduler
+
+Les traitements réseau sont exécutés par des workers Dramatiq indépendants du processus API. Les acteurs `check_source_connector_health` et `discover_source_items` consomment la queue `source-connectors`. Ils reconstruisent les dépendances applicatives avec `SourceConnectorTaskService`, appliquent les mêmes précontrôles `CHECK_HEALTH`, `DISCOVER` et `STORE_CONTENT` que les workflows synchrones, utilisent un moteur PostgreSQL par message et ferment le pool HTTP et le moteur à la fin du traitement. Les erreurs de gouvernance et les échecs de connecteur déjà persistés sont traités comme des issues attendues ; les erreurs techniques inattendues restent éligibles aux deux tentatives Dramatiq configurées. La durée maximale d'un acteur est de 180 secondes.
+
+Le worker doit être lancé depuis `backend/` après installation des dépendances et migration de la base :
+
+~~~bash
+RABBITMQ_URL='amqps://user:password@rabbitmq.example.org:5671/eventlink' \
+EVENTLINK_DATABASE_URL='postgresql+psycopg://user:password@db.example.org/eventlink' \
+uv run dramatiq opportunity_agent.messaging.worker --processes 2 --threads 4
+~~~
+
+Un seul processus scheduler APScheduler doit être lancé pour l'environnement. Il publie un healthcheck immédiatement pour chaque source explicitement configurée ; la première découverte est retardée (60 secondes par défaut) pour laisser le temps au healthcheck de persister `ENABLED`. Les opérations réelles se font uniquement dans les workers RabbitMQ. Le scheduler doit rester un processus distinct de l'API et des workers :
+
+~~~bash
+RABBITMQ_URL='amqps://user:password@rabbitmq.example.org:5671/eventlink' \
+SOURCE_CONNECTOR_RSS_FEEDS='[...]' \
+SOURCE_CONNECTOR_RSS_FEEDS='[{"source_id":"UUID-DE-LA-SOURCE","feed_url":"https://feeds.example.org/opportunities.xml"}]' \
+uv run python -m opportunity_agent.scheduling.runner
+~~~
+
+`MessagingSettings` valide et masque `RABBITMQ_URL` (schémas `amqp`/`amqps`). Le worker exige `EVENTLINK_DATABASE_URL` avec un pilote PostgreSQL (`postgresql` ou `postgresql+psycopg`) ; ses pools sont bornés par `EVENTLINK_DATABASE_POOL_SIZE` (3), `EVENTLINK_DATABASE_MAX_OVERFLOW` (2), `EVENTLINK_DATABASE_POOL_TIMEOUT_SECONDS` (15) et `EVENTLINK_DATABASE_POOL_RECYCLE_SECONDS` (1800). Aucun broker local implicite n'est choisi lorsqu'une URL manque.
+
+Les intervalles sont configurés avec `SOURCE_AUTOMATION_HEALTH_INTERVAL_SECONDS` (3600), `SOURCE_AUTOMATION_DISCOVERY_INTERVAL_SECONDS` (1800), `SOURCE_AUTOMATION_INITIAL_DISCOVERY_DELAY_SECONDS` (60), `SOURCE_AUTOMATION_DISCOVERY_PURPOSE` (`opportunity_discovery`), `SOURCE_AUTOMATION_DISCOVERY_LIMIT` (25) et `SOURCE_AUTOMATION_MISFIRE_GRACE_SECONDS` (120). Les intervalles sont bornés, la finalité ne peut être vide ou wildcard, chaque tâche est limitée à 1–100 publications, les exécutions en retard sont coalescées et chaque job local limite ses instances simultanées à une. Les `job_id` de découverte sont générés à chaque publication du message.
+
+Le scheduler APScheduler utilisé ici conserve son planning en mémoire ; un redémarrage réinitialise les prochains déclenchements et relance le healthcheck immédiat. Ce composant n'est pas un ordonnanceur distribué : plusieurs instances lancées en parallèle dupliqueraient les messages. RabbitMQ, son TLS/credentials/vhost, le nombre de workers, la supervision des files, les alarmes, les limites de ressources et la politique d'egress doivent être configurés dans l'environnement de déploiement. Aucun message n'a été envoyé à un broker réel et aucun endpoint RSS réel n'a été contacté lors des tests.
 
 ### Authentification JWT/JWKS et API administrative
 
@@ -83,7 +110,7 @@ Le routeur `source_governance_router` expose les cinq opérations administrative
 
 Les tests unitaires couvrent les signatures RSA/ECDSA, les claims obligatoires, issuer/audience/expiration/not-before/type de token, scopes `scope`/`scp`, mauvaise signature, algorithmes non autorisés, rotation/rafraîchissement JWKS, unknown-kid throttling, redirections, document JWKS malformé/surdimensionné, panne réseau et cache expiré. Les tests HTTP couvrent le cycle de vie des cinq routes, l'identité propriétaire/non-propriétaire et les réponses d'erreur. Les tests utilisent des clés générées et un fournisseur JWKS simulé ; aucune connexion à un IdP réel n'a été effectuée.
 
-Limites de déploiement : aucun fournisseur d'identité réel, issuer, audience, JWKS URL ni identité propriétaire n'est choisi/configuré. Le code JWT/JWKS et les routes sont codés et testés avec des clés/doubles locaux, mais leur activation réelle attend ces paramètres et une validation contrôlée avec les access tokens du fournisseur. Les scopes exigés restent vides par défaut jusqu'à définition du contrat du fournisseur. Le contrat commun et un adaptateur RSS/Atom sont implémentés ; aucun flux réel ni moniteur périodique n'est configuré, et aucune intégration réelle EventLink n'est déclarée.
+Limites de déploiement : aucun fournisseur d'identité réel, issuer, audience, JWKS URL ni identité propriétaire n'est choisi/configuré. Le code JWT/JWKS et les routes sont codés et testés avec des clés/doubles locaux, mais leur activation réelle attend ces paramètres et une validation contrôlée avec les access tokens du fournisseur. Les scopes exigés restent vides par défaut jusqu'à définition du contrat du fournisseur. Le contrat commun, l'adaptateur RSS/Atom, les acteurs Dramatiq et le scheduler APScheduler sont implémentés ; aucun broker RabbitMQ, flux réel, worker ou scheduler de production n'est configuré/lancé, et aucune intégration réelle EventLink n'est déclarée.
 
 ## Persistance PostgreSQL actuellement disponible
 
@@ -145,4 +172,4 @@ EVENTLINK_TEST_DATABASE_URL='postgresql+psycopg://user:password@127.0.0.1/eventl
 
 Les six tests couvrent le cycle matching/contraintes/candidats, la sérialisation concurrente d'une paire, le versionnement SourceItem/opportunité, l'ingestion idempotente protégée par le registre d'autorisations, l'historique de gouvernance et le parcours complet du connecteur RSS/Atom avec healthcheck, précontrôles, découverte et persistance catalogue sur PostgreSQL réel. Ils sont ignorés automatiquement lorsque EVENTLINK_TEST_DATABASE_URL n'est pas configuré vers une base suffixée _test. Le nettoyage utilise TRUNCATE ... CASCADE uniquement après validation stricte du suffixe _test.
 
-Validation du 15 décembre 2026 après ajout du registre de connecteurs : 414 tests réussis, 92,93 % de couverture, six tests PostgreSQL réels sans skip, Ruff propre (205 fichiers formatés) et Pyright strict à 0 erreur/0 avertissement/0 information. Les cinq migrations Alembic sont appliquées à PostgreSQL 18.7 sur eventlink_test (13 tables applicatives) ; les générations offline upgrade/downgrade et le build wheel/sdist passent également.
+Validation du 15 décembre 2026 après ajout de l'orchestration des connecteurs : 434 tests réussis, 92,41 % de couverture, six tests PostgreSQL réels sans skip, Ruff propre (218 fichiers formatés) et Pyright strict à 0 erreur/0 avertissement/0 information. Les cinq migrations Alembic sont appliquées à PostgreSQL 18.7 sur eventlink_test (13 tables applicatives) ; les générations offline upgrade/downgrade et le build wheel/sdist passent également.

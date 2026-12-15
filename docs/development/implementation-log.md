@@ -500,3 +500,54 @@ Le registre et les réglages de déploiement sont désormais installés au boots
 - Ajout de la dépendance `get_source_connector_registry`, qui retourne le port applicatif et répond `503 Service Unavailable` lorsque le bootstrap n'a pas été exécuté.
 - Quatre tests valident l'installation vide, l'injection d'une configuration RSS, la fermeture réelle du client HTTP au shutdown, le refus de double installation et l'échec fermé de la dépendance sans bootstrap.
 - Suite qualité complète après ce branchement : **414 tests réussis**, couverture **92,93 %**, six tests PostgreSQL réels sans skip ; Ruff lint et format (205 fichiers) réussis ; Pyright strict **0 erreur / 0 avertissement / 0 information** ; migrations Alembic offline réussies.
+
+
+## 15 décembre 2026 — tâches Dramatiq et planification APScheduler des connecteurs
+
+### Composition des tâches worker
+
+- Ajout de `SourceConnectorTaskService`, qui compose les use cases de santé et de découverte avec `EvaluateSourceUsage`, `RecordSourceOperationalStatus` et `PersistNormalizedSourceItem` sur des unités de travail PostgreSQL courtes.
+- Les acteurs `check_source_connector_health` et `discover_source_items` sont déclarés sur la queue `source-connectors`. Ils vérifient les UUID et les paramètres bornés avant d'ouvrir les ressources, reconstruisent le registre depuis `SOURCE_CONNECTOR_RSS_FEEDS`, puis construisent un moteur/session PostgreSQL pour le message. Le pool HTTP du registre et le moteur SQLAlchemy sont fermés dans un bloc `finally`, y compris si le traitement échoue.
+- Les acteurs utilisent deux retries Dramatiq au maximum et une limite de temps de 180 secondes. Les sources non configurées, refusées par la gouvernance et échecs du connecteur (dont le statut technique vient d'être enregistré par le workflow) produisent un résultat de tâche classifié, sans répétition immédiate de la même collecte. Les erreurs techniques inattendues sont laissées au mécanisme de retry.
+- Le module `messaging.worker` configure `RabbitmqBroker` avec confirmation de livraison avant d'importer les acteurs. Il n'existe aucun broker par défaut ; `RABBITMQ_URL` est obligatoire et masquée par SecretStr.
+
+### Scheduler indépendant
+
+- `build_source_connector_scheduler` construit deux jobs APScheduler par source configurée : healthcheck immédiat et découverte après un délai initial. Les deux tâches deviennent ensuite périodiques avec intervalles configurables.
+- Le scheduler ne contacte ni PostgreSQL ni les endpoints des sources : il publie uniquement dans RabbitMQ. Toutes les validations de gouvernance et les opérations réseau restent exécutées par les acteurs.
+- Les jobs ont des identifiants stables source-scopés, `max_instances=1`, `coalesce=True` et une fenêtre de rattrapage bornée. Chaque publication de découverte reçoit un nouveau UUIDv7 `job_id`.
+- `python -m opportunity_agent.scheduling.runner` est le point d'entrée du processus ordonnanceur. Il exige RabbitMQ et au moins une source configurée, puis ferme immédiatement les clients HTTP temporaires après lecture de l'allowlist. Le déploiement doit lancer une seule instance du scheduler ; le stockage APScheduler est en mémoire et un redémarrage réinitialise les horaires.
+
+### Configuration et exploitation
+
+- `MessagingSettings` charge `RABBITMQ_URL` et n'accepte que les URL absolues `amqp://` ou `amqps://` sans fragment ; sa représentation masque les credentials.
+- `WorkerRuntimeSettings` charge `EVENTLINK_DATABASE_URL`, exige PostgreSQL/Psycopg 3 et définit des pools bornés (3 connexions, 2 overflow par défaut) pour les processus workers indépendants.
+- `SourceAutomationSettings` charge les intervalles de santé/découverte, le délai avant première découverte, la finalité explicite, la limite 1–100 et la tolérance aux retards. Les intervalles et les finalités invalides sont rejetés avant démarrage.
+- Les commandes de lancement distinctes du worker Dramatiq et du scheduler APScheduler, les variables d'environnement, le choix d'une seule instance scheduler et les limites de la planification en mémoire sont détaillés dans `backend/README.md`.
+
+### Tests
+
+- Scheduler : création de deux jobs par source, healthcheck immédiat, découverte retardée, intervalles et options de coalescence/concurrence, ID d'exécution neuf par découverte, refus d'une allowlist vide et refus d'une heure naive.
+- Configuration : URL RabbitMQ absente/invalide/masquée, URL DB absente/non PostgreSQL/masquée, pool bounded, valeurs de planification par défaut, bornes et finalité wildcard refusée.
+- Acteurs : import après installation du broker, queue commune, retries/durée bornés, UUID invalides, limites/finalité rejetées et classification des refus de gouvernance/erreurs de connecteur sans retry immédiat.
+- Service de tâches : les deux chemins composent les workflows application existants ; le stockage par publication reste assuré par `PersistNormalizedSourceItem` et ne contourne donc pas les permissions `STORE_CONTENT`.
+- Le worker a été importé avec une URL RabbitMQ de test non contactée ; les acteurs et la queue ont été vérifiés. Les tests du scheduler invoquent les callbacks sur des doubles et n'envoient aucun message réel.
+
+### Limites et prochaines étapes
+
+Aucun RabbitMQ réel n'a été configuré/contacté, aucun worker/scheduler de production n'a été lancé et aucun flux RSS réel n'est configuré. Le scheduler est mono-instance et volatil ; la prochaine tranche devra ajouter supervision/healthcheck de processus, métriques de queue et de tâches, stratégie de déploiement (par exemple Compose) ainsi que tests d'intégration de bout en bout avec un broker de test. Il reste également à configurer une véritable source approuvée, l'egress DNS/réseau et un IdP OIDC pour les opérations administratives.
+
+
+### Validation finale de l'orchestration — 15 décembre 2026
+
+- Suite qualité complète : **434 tests réussis**, couverture **92,41 %**, six tests PostgreSQL réels sans skip.
+- Ruff lint et format : réussis, **218 fichiers** déjà formatés.
+- Pyright strict étendu à `configuration`, `messaging` et `scheduling` en plus de `domain`, `application` et `persistence` : **0 erreur, 0 avertissement, 0 information**.
+- Alembic offline upgrade/downgrade : réussis ; la base `eventlink_test` conserve la revision 0005 et treize tables applicatives.
+- Le module worker a été importé avec une URL RabbitMQ synthétique : le broker et les deux acteurs sont déclarés sur la queue `source-connectors`. Aucune connexion broker ni livraison de message réelle n'a été tentée.
+- Aucun worker/scheduler de production, RabbitMQ réel ou endpoint RSS public n'a été configuré/lancé/contacté.
+
+
+### Ajustement final du périmètre des ressources worker
+
+`SourceConnectorSettings.create_registry(source_id=...)` peut maintenant matérialiser uniquement l'adaptateur de la source traitée. Les acteurs worker utilisent cette sélection pour ne pas créer les clients HTTP de toutes les autres sources à chaque message. Le filtrage reste effectué exclusivement sur les IDs de l'allowlist opérateur ; aucun endpoint ne provient du message. Tests associés : sélection d'une source et retour d'un registre vide pour un ID absent. La validation globale finale après cet ajustement compte **434 tests réussis** et **92,41 % de couverture**.
