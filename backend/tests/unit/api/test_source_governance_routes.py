@@ -1,0 +1,348 @@
+"""HTTP integration tests for the owner-only source governance routes."""
+
+from datetime import UTC, datetime, timedelta
+from typing import Self
+from uuid import UUID
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from opportunity_agent.api.v1.admin import source_governance_router
+from opportunity_agent.application.contracts.security.authenticated_actor import (
+    AuthenticatedActor,
+)
+from opportunity_agent.application.errors import InvalidAccessToken
+from opportunity_agent.application.security import ProjectOwnerSourceGovernanceAuthorizer
+from opportunity_agent.application.use_cases.source_governance import ManageSourceGovernance
+from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
+    SourceAuthorizationRevision,
+)
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    GovernanceStatus,
+)
+
+OWNER_ISSUER = "https://identity.example.test/realms/eventlink"
+OWNER_SUBJECT = "project-owner-01"
+NON_OWNER_SUBJECT = "ordinary-user-99"
+
+
+def make_actor(subject: str = OWNER_SUBJECT) -> AuthenticatedActor:
+    return AuthenticatedActor(
+        issuer=OWNER_ISSUER,
+        subject=subject,
+        authenticated_at=datetime.now(UTC),
+        authentication_method="test-jwks-verifier",
+    )
+
+
+class StubAccessTokenVerifier:
+    """Map test bearer credentials to identities without trusting request claims."""
+
+    async def verify(self, token: str) -> AuthenticatedActor:
+        if token == "owner-token":
+            return make_actor()
+        if token == "non-owner-token":
+            return make_actor(NON_OWNER_SUBJECT)
+        raise InvalidAccessToken()
+
+
+class MemoryAuthorizationRepository:
+    """In-memory current/history registry sufficient for route contract tests."""
+
+    def __init__(self) -> None:
+        self.records: dict[EntityId, list[SourceAuthorizationRevision]] = {}
+
+    async def get_current(self, source_id: EntityId, *, for_update: bool = False):
+        revisions = self.records.get(source_id)
+        return revisions[-1] if revisions else None
+
+    async def get_version(self, source_id: EntityId, version: int):
+        revisions = self.records.get(source_id, [])
+        return next((item for item in revisions if item.version == version), None)
+
+    async def add_initial(self, revision: SourceAuthorizationRevision) -> None:
+        source_id = revision.authorization.source_id
+        if source_id in self.records:
+            raise RuntimeError("duplicate source")
+        self.records[source_id] = [revision]
+
+    async def add_revision(
+        self,
+        revision: SourceAuthorizationRevision,
+        *,
+        expected_previous_version: int,
+    ) -> None:
+        source_id = revision.authorization.source_id
+        revisions = self.records.get(source_id)
+        if not revisions or revisions[-1].version != expected_previous_version:
+            raise RuntimeError("stale source authorization revision")
+        revisions.append(revision)
+
+
+class MemoryCatalogUnitOfWork:
+    """Transaction-compatible unit of work for isolated HTTP tests."""
+
+    def __init__(self) -> None:
+        self.source_authorizations = MemoryAuthorizationRepository()
+        self.commits = 0
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, exc_type, exc_value, traceback) -> None:
+        return None
+
+    async def commit(self) -> None:
+        self.commits += 1
+
+
+def make_app(*, include_service: bool = True) -> tuple[FastAPI, MemoryCatalogUnitOfWork | None]:
+    app = FastAPI()
+    app.include_router(source_governance_router)
+    app.state.access_token_verifier = StubAccessTokenVerifier()
+    unit_of_work: MemoryCatalogUnitOfWork | None = None
+    if include_service:
+        unit_of_work = MemoryCatalogUnitOfWork()
+        app.state.source_governance_service = ManageSourceGovernance(
+            unit_of_work,
+            ProjectOwnerSourceGovernanceAuthorizer(
+                owner_issuer=OWNER_ISSUER,
+                owner_subject=OWNER_SUBJECT,
+            ),
+        )
+    return app, unit_of_work
+
+
+async def request(
+    app: FastAPI,
+    method: str,
+    path: str,
+    *,
+    token: str = "owner-token",
+    body: dict[str, object] | None = None,
+) -> httpx.Response:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        return await client.request(
+            method,
+            path,
+            headers={"Authorization": f"Bearer {token}"},
+            json=body,
+        )
+
+
+@pytest.mark.asyncio
+async def test_complete_owner_lifecycle_through_http_routes() -> None:
+    app, unit_of_work = make_app()
+
+    registered = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources",
+        body={
+            "source_name": "Official opportunity feed",
+            "change_reason": "Register for terms and permission review.",
+        },
+    )
+    assert registered.status_code == 201
+    registered_body = registered.json()
+    assert registered_body["governance_status"] == GovernanceStatus.REVIEW_REQUIRED.value
+    assert registered_body["version"] == 1
+    assert registered_body["approved_uses"] is None
+    source_id = UUID(registered_body["source_id"])
+
+    approval = await request(
+        app,
+        "POST",
+        f"/api/v1/admin/sources/{source_id}/approve",
+        body={
+            "approved_uses": [
+                {
+                    "access_method": "PUBLIC_FEED",
+                    "operation": "DISCOVER",
+                    "content_type": "application/rss+xml",
+                    "purpose": "opportunity_discovery",
+                },
+                {
+                    "access_method": "PUBLIC_FEED",
+                    "operation": "STORE_CONTENT",
+                    "content_type": "text/html",
+                    "purpose": "opportunity_discovery",
+                },
+            ],
+            "policy_reference": "https://official.example.test/terms",
+            "policy_version": "2026-12",
+            "review_due_at": (datetime.now(UTC) + timedelta(days=90)).isoformat(),
+            "change_reason": "Public feed terms reviewed; narrow access scope accepted.",
+        },
+    )
+    assert approval.status_code == 200
+    approval_body = approval.json()
+    assert approval_body["governance_status"] == GovernanceStatus.APPROVED.value
+    assert approval_body["version"] == 2
+    assert len(approval_body["approved_uses"]) == 2
+    assert approval_body["decided_by"] == make_actor().audit_reference
+
+    suspended = await request(
+        app,
+        "POST",
+        f"/api/v1/admin/sources/{source_id}/suspend",
+        body={"change_reason": "Pause while revised terms are reviewed."},
+    )
+    assert suspended.status_code == 200
+    assert suspended.json()["governance_status"] == GovernanceStatus.SUSPENDED.value
+    assert suspended.json()["version"] == 3
+    assert len(suspended.json()["approved_uses"]) == 2
+
+    review = await request(
+        app,
+        "POST",
+        f"/api/v1/admin/sources/{source_id}/request-review",
+        body={"change_reason": "New terms require another review."},
+    )
+    assert review.status_code == 200
+    assert review.json()["governance_status"] == GovernanceStatus.REVIEW_REQUIRED.value
+    assert review.json()["version"] == 4
+
+    rejected = await request(
+        app,
+        "POST",
+        f"/api/v1/admin/sources/{source_id}/reject",
+        body={"change_reason": "The new terms prohibit required processing."},
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["governance_status"] == GovernanceStatus.REJECTED.value
+    assert rejected.json()["version"] == 5
+    assert unit_of_work is not None
+    assert len(unit_of_work.source_authorizations.records[EntityId(source_id)]) == 5
+
+    repeated_rejection = await request(
+        app,
+        "POST",
+        f"/api/v1/admin/sources/{source_id}/reject",
+        body={"change_reason": "Repeated rejection must fail."},
+    )
+    assert repeated_rejection.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_non_owner_is_forbidden_even_with_a_valid_verified_token() -> None:
+    app, _ = make_app()
+    registered = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources",
+        body={"source_name": "Source", "change_reason": "Register."},
+    )
+    source_id = registered.json()["source_id"]
+
+    response = await request(
+        app,
+        "POST",
+        f"/api/v1/admin/sources/{source_id}/suspend",
+        token="non-owner-token",
+        body={"change_reason": "Unauthorized suspension."},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == (
+        "The authenticated principal is not allowed to change source governance."
+    )
+
+
+@pytest.mark.asyncio
+async def test_invalid_bearer_is_rejected_before_application_service() -> None:
+    app, unit_of_work = make_app()
+
+    response = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources",
+        token="invalid-token",
+        body={"source_name": "Source", "change_reason": "Register."},
+    )
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+    assert unit_of_work is not None
+    assert unit_of_work.source_authorizations.records == {}
+
+
+@pytest.mark.asyncio
+async def test_unknown_source_is_not_found() -> None:
+    app, _ = make_app()
+
+    response = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources/00000000-0000-7000-8000-000000000001/suspend",
+        body={"change_reason": "Suspension attempt."},
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_malformed_approval_scope_is_rejected_at_http_boundary() -> None:
+    app, _ = make_app()
+    registered = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources",
+        body={"source_name": "Source", "change_reason": "Register."},
+    )
+    source_id = registered.json()["source_id"]
+
+    response = await request(
+        app,
+        "POST",
+        f"/api/v1/admin/sources/{source_id}/approve",
+        body={
+            "approved_uses": [
+                {
+                    "access_method": "NOT_A_METHOD",
+                    "operation": "DISCOVER",
+                    "content_type": "application/rss+xml",
+                    "purpose": "opportunity_discovery",
+                }
+            ],
+            "policy_reference": "https://official.example.test/terms",
+            "policy_version": "2026-12",
+            "change_reason": "Invalid scope enum should be rejected.",
+        },
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_missing_authentication_service_returns_503() -> None:
+    app, _ = make_app()
+    app.state.access_token_verifier = None
+
+    response = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources",
+        body={"source_name": "Source", "change_reason": "Register."},
+    )
+
+    assert response.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_missing_governance_service_returns_503() -> None:
+    app, _ = make_app(include_service=False)
+
+    response = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources",
+        body={"source_name": "Source", "change_reason": "Register."},
+    )
+
+    assert response.status_code == 503

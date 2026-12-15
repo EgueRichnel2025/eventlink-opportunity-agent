@@ -1,5 +1,5 @@
 """Configuration adapters and components for Opportunity Agent."""
 
-from .sections import SourceGovernanceSettings
+from .sections import AccessTokenSettings, SourceGovernanceSettings
 
-__all__ = ["SourceGovernanceSettings"]
+__all__ = ["AccessTokenSettings", "SourceGovernanceSettings"]

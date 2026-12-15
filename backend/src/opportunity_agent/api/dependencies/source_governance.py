@@ -1,0 +1,21 @@
+"""Dependency resolution for the administrative source-governance service."""
+
+from typing import cast
+
+from fastapi import HTTPException, Request, status
+
+from opportunity_agent.application.use_cases.source_governance import ManageSourceGovernance
+
+
+def get_manage_source_governance(request: Request) -> ManageSourceGovernance:
+    """Return the service installed by bootstrap, or fail closed when absent."""
+    service = getattr(request.app.state, "source_governance_service", None)
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Source governance service is not configured.",
+        )
+    return cast(ManageSourceGovernance, service)
+
+
+__all__ = ["get_manage_source_governance"]
