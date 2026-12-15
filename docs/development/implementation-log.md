@@ -361,3 +361,34 @@ La sécurité de cette tranche repose sur un contrat `AuthenticatedActor` fourni
 - Les modules d'application passent Pyright strict (0 erreur, 0 avertissement) ; les nouveaux modules API ont aussi été vérifiés directement par Pyright. Ruff lint/format et les tests ciblés passent.
 - Aucun issuer, audience, client ID, secret ou fournisseur d'identité n'a été inventé. Aucun adaptateur cryptographique JWT/OIDC/introspection n'est encore implémenté, et le bootstrap ne configure pas `app.state.access_token_verifier`. Les cinq routes administratives restent à créer et devront utiliser cette dépendance avant les contrôles de propriétaire.
 - Suite qualité complète après cette tranche : 310 tests réussis, couverture 94,84 %, dont les tests d’intégration PostgreSQL exécutés avec `eventlink_test`. Ruff lint/format et Pyright strict passent ; les générations SQL Alembic upgrade/downgrade et le build wheel/sdist passent également.
+
+
+## 15 décembre 2026 — vérificateur JWT/JWKS concret et API de gouvernance HTTP
+
+### Adaptateur cryptographique
+
+- Ajout de `PyJWT[crypto]` et d'un `JwksJwtAccessTokenVerifier` asynchrone qui implémente le port `AccessTokenVerifier`. La bibliothèque vérifie la signature avec une clé publique issue du JWKS de confiance ; les algorithmes sont limités à `RS256` par défaut et `ES256` si explicitement activé. Aucun algorithme `none` ni algorithme symétrique n'est accepté.
+- Les claims `iss`, `aud`, `exp` et `sub` sont obligatoires. `nbf` et `iat` sont vérifiés lorsqu'ils sont présents ; une tolérance d'horloge bornée est configurable. Le type d'usage `typ=Bearer` est exigé par défaut pour éviter d'accepter un ID token à la place d'un access token.
+- Les scopes sont facultatifs tant que le fournisseur réel n'a pas fixé son contrat, mais peuvent être exigés avec `ACCESS_TOKEN_REQUIRED_SCOPES`. Les claims standard `scope` (chaîne séparée par espaces) et `scp` (liste) sont pris en charge ; si un scope requis manque, le token est rejeté.
+- Le `kid` doit être présent. Les clés sont mises en cache avec TTL borné ; un `kid` inconnu déclenche un rafraîchissement anti-rotation soumis à un délai anti-amplification. Un verrou asynchrone sérialise les rafraîchissements. Les clés périmées ne sont pas utilisées en cas d'indisponibilité JWKS.
+- Les redirections sont désactivées ; les URLs distantes doivent utiliser HTTPS (HTTP uniquement sur loopback en développement). Les en-têtes `jku`, `jwk`, `x5u`, `crit` et `b64` sont refusés, les documents JWKS sont plafonnés à 1 Mio et 100 clés, les `kid` dupliqués/ambigus sont exclus, et les réponses invalides/indisponibles échouent en mode fermé. La taille du token et les timeouts HTTP sont bornés. Aucun token ni claim complet n'est journalisé.
+- `AccessTokenSettings` expose les coordonnées `ACCESS_TOKEN_ISSUER`, `ACCESS_TOKEN_AUDIENCE`, `ACCESS_TOKEN_JWKS_URL`, l'allow-list, le TTL/cache, le timeout, la tolérance d'horloge, le claim de type d'usage et les scopes. `install_access_token_verifier` n'installe rien si les trois coordonnées principales sont incomplètes ; la dépendance HTTP retourne alors `503`. Le pool HTTP interne est fermé au shutdown.
+
+### API administrative
+
+- Cinq routes FastAPI versionnées sont ajoutées sous `/api/v1/admin/sources` : inscription, approbation, demande de revue, suspension et rejet. Toutes exigent `get_authenticated_actor`, puis délèguent à `ManageSourceGovernance`, qui continue à appliquer la politique propriétaire issuer/subject avant toute lecture du registre.
+- Les schémas Pydantic refusent les champs inattendus, bornent les chaînes et les tailles de listes et obligent l'approbation à énumérer chaque tuple méthode/opération/type MIME/finalité ainsi que les références de politique. Les réponses exposent la révision persistée et son audit, sans retourner de credential.
+- Les erreurs attendues sont traduites en statuts stables : `401` pour credential invalide/absent, `403` pour identité non propriétaire ou acteur d'audit incohérent, `404` pour source absente, `409` pour transition interdite, `422` pour périmètre invalide et `503` si vérificateur/service non configuré ou JWKS indisponible.
+- `install_source_governance_api` installe le service PostgreSQL et le routeur ; `install_access_token_verifier` installe séparément le vérificateur. Les deux doivent être appelés au bootstrap de l'application avec leurs paramètres de déploiement.
+
+### Tests et validation
+
+- Tests cryptographiques avec clés générées localement et transport HTTP simulé : signature RSA et ECDSA, issuer/audience, claims obligatoires, expiration, `nbf`, mauvais type de token, scopes `scope`/`scp`, mauvaise signature, allow-list, rotation de clé, unknown-kid throttling, redirection, JWKS dupliqué/malformé/surdimensionné, panne du fournisseur, cache expiré et token trop volumineux.
+- Tests de configuration : absence des coordonnées, URLs HTTPS/loopback, algorithmes non permis, bornes de cache/timeout/leeway et normalisation des scopes. Tests de bootstrap : absence de configuration en mode fermé et fermeture du pool au shutdown.
+- Tests HTTP : cycle de vie des cinq opérations, contrôle propriétaire/non-propriétaire, token invalide, service/vérificateur absent, source inconnue, périmètre malformé et transition terminale refusée. Les tests HTTP utilisent un vérificateur simulé ; la suite cryptographique valide séparément l'adaptateur concret.
+- Suite qualité complète : **357 tests réussis**, dont cinq tests PostgreSQL réels sans skip ; couverture **93,70 %**. Ruff lint/format : réussis ; Pyright strict : **0 erreur, 0 avertissement**. Alembic offline upgrade/downgrade : réussis ; build wheel et sdist : réussis.
+- Un avertissement de dépréciation Starlette/httpx initialement émis par l'utilisation de `TestClient` a été supprimé dans le test de bootstrap en exécutant directement le hook shutdown ASGI.
+
+### Configuration réelle encore requise
+
+Aucun fournisseur d'identité réel n'est choisi ou configuré. Aucun issuer, audience, endpoint JWKS, client ID/secret ni subject propriétaire n'a été inventé. Pour activer les routes en déploiement, fournir `ACCESS_TOKEN_ISSUER`, `ACCESS_TOKEN_AUDIENCE`, `ACCESS_TOKEN_JWKS_URL` et `SOURCE_GOVERNANCE_OWNER_ISSUER`/`SOURCE_GOVERNANCE_OWNER_SUBJECT`, puis tester avec les vrais access tokens et les clés de l'IdP. Les scopes requis restent vides par défaut tant que leur contrat n'est pas confirmé. Le statut opérationnel des sources, les connecteurs, l'orchestration et l'intégration réelle EventLink restent à construire.
