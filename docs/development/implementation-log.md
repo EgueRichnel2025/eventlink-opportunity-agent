@@ -486,8 +486,17 @@ Aucune configuration de feed, source_id, autorisation, reporter d'audit ou ident
 - Tests de configuration : absence de configuration, JSON opérateur, binding exact URL/source et doublons rejetés.
 - Tests de workflow : une source non configurée est rejetée avant l'évaluation de gouvernance, sans appel réseau ni écriture de statut.
 - Le scénario PostgreSQL RSS/Atom end-to-end passe toujours sur `eventlink_test` avec le registre injecté.
-- Suite qualité complète : **410 tests réussis**, couverture **92,89 %** ; six tests PostgreSQL réels sans skip. Ruff lint et format passent (202 fichiers), Pyright strict : **0 erreur, 0 avertissement, 0 information**. Alembic offline upgrade/downgrade réussit.
+- Suite qualité complète : **414 tests réussis**, couverture **92,93 %** ; six tests PostgreSQL réels sans skip. Ruff lint et format passent (205 fichiers), Pyright strict : **0 erreur, 0 avertissement, 0 information**. Alembic offline upgrade/downgrade réussit.
 
 ### Limites et suite
 
-Le registre et les réglages de déploiement sont disponibles, mais le registre n'est pas encore installé dans le cycle de vie FastAPI ni raccordé à un worker/scheduler. Aucun flux RSS réel n'est configuré ou contacté. L'activation requiert toujours une source enregistrée, les tuples CHECK_HEALTH/DISCOVER/STORE_CONTENT approuvés, une URL HTTPS dans `SOURCE_CONNECTOR_RSS_FEEDS`, une politique d'egress DNS/réseau et une configuration OIDC réelle. La prochaine étape consiste à installer le registre au bootstrap FastAPI avec fermeture au shutdown, puis à construire le moniteur de santé et le job de découverte.
+Le registre et les réglages de déploiement sont désormais installés au bootstrap FastAPI : `install_source_connector_registry` place l'allowlist dans `app.state`, ajoute `registry.aclose()` au shutdown et refuse une seconde installation. La dépendance `get_source_connector_registry` expose le port aux futures routes/workers et renvoie `503` si le bootstrap manque. Aucun flux RSS réel n'est configuré ou contacté. L'activation requiert toujours une source enregistrée, les tuples CHECK_HEALTH/DISCOVER/STORE_CONTENT approuvés, une URL HTTPS dans `SOURCE_CONNECTOR_RSS_FEEDS`, une politique d'egress DNS/réseau et une configuration OIDC réelle. La prochaine étape consiste à construire le moniteur de santé et le job de découverte via les workers/scheduler.
+
+
+### Bootstrap FastAPI du registre
+
+- Ajout de `install_source_connector_registry(app, settings)`. La fonction installe même une configuration vide (comportement fail-closed), stocke l'instance dans `app.state.source_connector_registry` et ajoute sa fermeture asynchrone au hook `on_shutdown`.
+- Une réinstallation est refusée explicitement : remplacer un registre actif risquerait de perdre les références aux clients HTTP précédents.
+- Ajout de la dépendance `get_source_connector_registry`, qui retourne le port applicatif et répond `503 Service Unavailable` lorsque le bootstrap n'a pas été exécuté.
+- Quatre tests valident l'installation vide, l'injection d'une configuration RSS, la fermeture réelle du client HTTP au shutdown, le refus de double installation et l'échec fermé de la dépendance sans bootstrap.
+- Suite qualité complète après ce branchement : **414 tests réussis**, couverture **92,93 %**, six tests PostgreSQL réels sans skip ; Ruff lint et format (205 fichiers) réussis ; Pyright strict **0 erreur / 0 avertissement / 0 information** ; migrations Alembic offline réussies.
