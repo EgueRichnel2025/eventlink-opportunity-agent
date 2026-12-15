@@ -48,5 +48,9 @@ class SourceConnector(Protocol):
         """Fetch and normalize a bounded batch of publications."""
         ...
 
+    async def aclose(self) -> None:
+        """Release transport resources owned by this configured adapter."""
+        ...
+
 
 __all__ = ["SourceConnector"]

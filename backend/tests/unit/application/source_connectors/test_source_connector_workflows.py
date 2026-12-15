@@ -16,11 +16,14 @@ from opportunity_agent.application.contracts.connectors.source_connector import 
     ConnectorDiscoveryResult,
     ConnectorHealthResult,
 )
-from opportunity_agent.application.errors import SourceUsageDenied
+from opportunity_agent.application.errors import ApplicationResourceNotFound, SourceUsageDenied
 from opportunity_agent.application.errors.source_connector_failure import SourceConnectorFailure
 from opportunity_agent.application.use_cases.source_connectors import (
     CheckSourceConnectorHealth,
     DiscoverSourceItems,
+)
+from opportunity_agent.connectors.static_source_connector_registry import (
+    StaticSourceConnectorRegistry,
 )
 from opportunity_agent.domain.shared.errors import InvariantViolation
 from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
@@ -38,6 +41,11 @@ from opportunity_agent.domain.source_items.value_objects.source_identity import 
 from opportunity_agent.domain.source_items.value_objects.source_provenance import SourceProvenance
 
 NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+
+
+def registry_for(connector: FakeConnector) -> StaticSourceConnectorRegistry:
+    """Build the same explicit source-to-adapter binding used by deployment bootstrap."""
+    return StaticSourceConnectorRegistry((connector,))
 
 
 class FakeConnector:
@@ -76,6 +84,9 @@ class FakeConnector:
         if self.discovery_failure is not None:
             raise self.discovery_failure
         return self.discovery_result
+
+    async def aclose(self) -> None:
+        """Fake connector owns no external resources."""
 
 
 class FakeEvaluator:
@@ -120,13 +131,31 @@ def make_item(source_id: EntityId, connector_id: str = "rss-atom-feed-v1") -> So
 
 
 @pytest.mark.asyncio
+async def test_unconfigured_source_is_rejected_before_governance_or_network() -> None:
+    connector = FakeConnector(new_entity_id())
+    evaluator = FakeEvaluator(allowed=True)
+    recorder = FakeOperationalRecorder()
+    registry = StaticSourceConnectorRegistry()
+
+    with pytest.raises(ApplicationResourceNotFound) as error:
+        await CheckSourceConnectorHealth(registry, evaluator, recorder).execute(
+            CheckSourceConnectorHealthCommand(connector.source_id)
+        )
+
+    assert error.value.resource == "source connector configuration"
+    assert evaluator.commands == []
+    assert connector.health_calls == 0
+    assert recorder.commands == []
+
+
+@pytest.mark.asyncio
 async def test_health_check_works_without_existing_enabled_state_after_preflight() -> None:
     source_id = new_entity_id()
     connector = FakeConnector(source_id)
     evaluator = FakeEvaluator(allowed=True)
     recorder = FakeOperationalRecorder()
 
-    result = await CheckSourceConnectorHealth(connector, evaluator, recorder).execute(
+    result = await CheckSourceConnectorHealth(registry_for(connector), evaluator, recorder).execute(
         CheckSourceConnectorHealthCommand(source_id)
     )
 
@@ -145,7 +174,7 @@ async def test_health_check_denial_prevents_external_request() -> None:
     recorder = FakeOperationalRecorder()
 
     with pytest.raises(SourceUsageDenied):
-        await CheckSourceConnectorHealth(connector, evaluator, recorder).execute(
+        await CheckSourceConnectorHealth(registry_for(connector), evaluator, recorder).execute(
             CheckSourceConnectorHealthCommand(source_id)
         )
 
@@ -164,9 +193,9 @@ async def test_health_check_failure_persists_operational_outcome_then_reraises()
     recorder = FakeOperationalRecorder()
 
     with pytest.raises(SourceConnectorFailure, match="could not be completed"):
-        await CheckSourceConnectorHealth(connector, FakeEvaluator(allowed=True), recorder).execute(
-            CheckSourceConnectorHealthCommand(source_id)
-        )
+        await CheckSourceConnectorHealth(
+            registry_for(connector), FakeEvaluator(allowed=True), recorder
+        ).execute(CheckSourceConnectorHealthCommand(source_id))
 
     assert connector.health_calls == 1
     assert recorder.commands[0].operational_status is OperationalStatus.RATE_LIMITED
@@ -182,7 +211,9 @@ async def test_discovery_denial_prevents_network_and_persistence() -> None:
     persistence = SimpleNamespace(execute=AsyncMock())
 
     with pytest.raises(SourceUsageDenied):
-        await DiscoverSourceItems(connector, evaluator, recorder, persistence).execute(
+        await DiscoverSourceItems(
+            registry_for(connector), evaluator, recorder, persistence
+        ).execute(
             DiscoverSourceItemsCommand(
                 source_id=source_id,
                 purpose="opportunity_discovery",
@@ -211,7 +242,9 @@ async def test_discovery_preflights_then_persists_each_normalized_item() -> None
     persisted_marker = object()
     persistence = SimpleNamespace(execute=AsyncMock(return_value=persisted_marker))
 
-    result = await DiscoverSourceItems(connector, evaluator, recorder, persistence).execute(
+    result = await DiscoverSourceItems(
+        registry_for(connector), evaluator, recorder, persistence
+    ).execute(
         DiscoverSourceItemsCommand(
             source_id=source_id,
             purpose="opportunity_discovery",
@@ -246,7 +279,7 @@ async def test_discovery_rejects_foreign_source_items_before_storage() -> None:
 
     with pytest.raises(InvariantViolation, match="different source"):
         await DiscoverSourceItems(
-            connector, FakeEvaluator(allowed=True), recorder, persistence
+            registry_for(connector), FakeEvaluator(allowed=True), recorder, persistence
         ).execute(
             DiscoverSourceItemsCommand(
                 source_id=source_id,
@@ -271,7 +304,7 @@ async def test_discovery_connector_failure_updates_operational_state() -> None:
 
     with pytest.raises(SourceConnectorFailure):
         await DiscoverSourceItems(
-            connector, FakeEvaluator(allowed=True), recorder, persistence
+            registry_for(connector), FakeEvaluator(allowed=True), recorder, persistence
         ).execute(
             DiscoverSourceItemsCommand(
                 source_id=source_id,

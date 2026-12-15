@@ -14,7 +14,9 @@ from opportunity_agent.application.contracts.results.source_connector_results im
 )
 from opportunity_agent.application.errors import SourceUsageDenied
 from opportunity_agent.application.errors.source_connector_failure import SourceConnectorFailure
-from opportunity_agent.application.ports.connectors.source_connector import SourceConnector
+from opportunity_agent.application.ports.connectors.source_connector_registry import (
+    SourceConnectorRegistry,
+)
 from opportunity_agent.application.use_cases.source_governance import (
     EvaluateSourceUsage,
     RecordSourceOperationalStatus,
@@ -30,11 +32,11 @@ class CheckSourceConnectorHealth:
 
     def __init__(
         self,
-        connector: SourceConnector,
+        connector_registry: SourceConnectorRegistry,
         evaluate_source_usage: EvaluateSourceUsage,
         record_operational_status: RecordSourceOperationalStatus,
     ) -> None:
-        self._connector = connector
+        self._connector_registry = connector_registry
         self._evaluate_source_usage = evaluate_source_usage
         self._record_operational_status = record_operational_status
 
@@ -42,15 +44,14 @@ class CheckSourceConnectorHealth:
         self, command: CheckSourceConnectorHealthCommand
     ) -> CheckSourceConnectorHealthResult:
         """Authorize CHECK_HEALTH before transport, then persist the observed result."""
-        if command.source_id != self._connector.source_id:
-            raise ValueError("Health-check source does not match the configured connector.")
+        connector = self._connector_registry.get(command.source_id)
 
         decision = await self._evaluate_source_usage.execute(
             EvaluateSourceUsageCommand(
                 source_id=command.source_id,
-                access_method=self._connector.access_method,
+                access_method=connector.access_method,
                 operation=SourceOperation.CHECK_HEALTH,
-                content_type=self._connector.content_type,
+                content_type=connector.content_type,
                 purpose=command.purpose,
             )
         )
@@ -59,13 +60,13 @@ class CheckSourceConnectorHealth:
             raise SourceUsageDenied(str(command.source_id), decision.decision.denial_reason)
 
         try:
-            health = await self._connector.check_health()
+            health = await connector.check_health()
         except SourceConnectorFailure as error:
             await self._record_operational_status.execute(
                 RecordSourceOperationalStatusCommand(
                     source_id=command.source_id,
                     operational_status=error.operational_status,
-                    observed_by=self._connector.connector_id,
+                    observed_by=connector.connector_id,
                     change_reason=f"Connector health check failed ({error.code}).",
                 )
             )
@@ -75,7 +76,7 @@ class CheckSourceConnectorHealth:
             RecordSourceOperationalStatusCommand(
                 source_id=command.source_id,
                 operational_status=OperationalStatus.ENABLED,
-                observed_by=self._connector.connector_id,
+                observed_by=connector.connector_id,
                 change_reason="The configured feed endpoint returned a valid feed document.",
             )
         )

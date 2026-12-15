@@ -48,6 +48,9 @@ from opportunity_agent.application.use_cases.source_item_ingestion import (
 from opportunity_agent.application.use_cases.source_item_matching import (
     RecordOpportunityMatchDecision,
 )
+from opportunity_agent.connectors.static_source_connector_registry import (
+    StaticSourceConnectorRegistry,
+)
 from opportunity_agent.domain.matching.entities.cannot_link_constraint import (
     CannotLinkConstraint,
 )
@@ -1242,8 +1245,9 @@ async def test_postgres_rss_connector_checks_health_discovers_and_persists_publi
         )
         evaluator = EvaluateSourceUsage(unit_of_work)
         operational_recorder = RecordSourceOperationalStatus(unit_of_work)
+        connector_registry = StaticSourceConnectorRegistry((connector,))
         health = await CheckSourceConnectorHealth(
-            connector,
+            connector_registry,
             evaluator,
             operational_recorder,
         ).execute(CheckSourceConnectorHealthCommand(source_id))
@@ -1257,7 +1261,7 @@ async def test_postgres_rss_connector_checks_health_discovers_and_persists_publi
         assert healthy_state.version == 1
 
         discovery = await DiscoverSourceItems(
-            connector,
+            connector_registry,
             evaluator,
             operational_recorder,
             PersistNormalizedSourceItem(unit_of_work),

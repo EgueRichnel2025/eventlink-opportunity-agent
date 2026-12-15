@@ -23,7 +23,9 @@ from opportunity_agent.application.contracts.results.source_item_ingestion_resul
 )
 from opportunity_agent.application.errors import SourceUsageDenied
 from opportunity_agent.application.errors.source_connector_failure import SourceConnectorFailure
-from opportunity_agent.application.ports.connectors.source_connector import SourceConnector
+from opportunity_agent.application.ports.connectors.source_connector_registry import (
+    SourceConnectorRegistry,
+)
 from opportunity_agent.application.use_cases.source_governance import (
     EvaluateSourceUsage,
     RecordSourceOperationalStatus,
@@ -43,27 +45,26 @@ class DiscoverSourceItems:
 
     def __init__(
         self,
-        connector: SourceConnector,
+        connector_registry: SourceConnectorRegistry,
         evaluate_source_usage: EvaluateSourceUsage,
         record_operational_status: RecordSourceOperationalStatus,
         persist_normalized_source_item: PersistNormalizedSourceItem,
     ) -> None:
-        self._connector = connector
+        self._connector_registry = connector_registry
         self._evaluate_source_usage = evaluate_source_usage
         self._record_operational_status = record_operational_status
         self._persist_normalized_source_item = persist_normalized_source_item
 
     async def execute(self, command: DiscoverSourceItemsCommand) -> DiscoverSourceItemsResult:
         """Preflight DISCOVER, fetch once, then recheck STORE_CONTENT per publication."""
-        if command.source_id != self._connector.source_id:
-            raise ValueError("Discovery source does not match the configured connector.")
+        connector = self._connector_registry.get(command.source_id)
 
         decision = await self._evaluate_source_usage.execute(
             EvaluateSourceUsageCommand(
                 source_id=command.source_id,
-                access_method=self._connector.access_method,
+                access_method=connector.access_method,
                 operation=SourceOperation.DISCOVER,
-                content_type=self._connector.content_type,
+                content_type=connector.content_type,
                 purpose=command.purpose,
             )
         )
@@ -72,7 +73,7 @@ class DiscoverSourceItems:
             raise SourceUsageDenied(str(command.source_id), decision.decision.denial_reason)
 
         try:
-            discovery = await self._connector.discover(
+            discovery = await connector.discover(
                 ConnectorDiscoveryRequest(
                     query_id=command.query_id,
                     job_id=command.job_id,
@@ -84,7 +85,7 @@ class DiscoverSourceItems:
                 RecordSourceOperationalStatusCommand(
                     source_id=command.source_id,
                     operational_status=error.operational_status,
-                    observed_by=self._connector.connector_id,
+                    observed_by=connector.connector_id,
                     change_reason=f"Connector discovery failed ({error.code}).",
                 )
             )
@@ -95,7 +96,7 @@ class DiscoverSourceItems:
                 "CONNECTOR_SOURCE_MISMATCH",
                 "Connector returned publications for another registered source.",
             )
-        if discovery.content_type != self._connector.content_type:
+        if discovery.content_type != connector.content_type:
             raise InvariantViolation(
                 "CONNECTOR_CONTENT_TYPE_MISMATCH",
                 "Connector returned a feed type different from its preflight contract.",
@@ -104,7 +105,7 @@ class DiscoverSourceItems:
             if (
                 item.identity.source_id != command.source_id
                 or item.provenance.source_id != command.source_id
-                or item.provenance.connector_id != self._connector.connector_id
+                or item.provenance.connector_id != connector.connector_id
             ):
                 raise InvariantViolation(
                     "CONNECTOR_PROVENANCE_MISMATCH",
@@ -115,7 +116,7 @@ class DiscoverSourceItems:
             RecordSourceOperationalStatusCommand(
                 source_id=command.source_id,
                 operational_status=OperationalStatus.ENABLED,
-                observed_by=self._connector.connector_id,
+                observed_by=connector.connector_id,
                 change_reason="The feed endpoint returned a valid discovery response.",
             )
         )
@@ -126,7 +127,7 @@ class DiscoverSourceItems:
                 await self._persist_normalized_source_item.execute(
                     PersistNormalizedSourceItemCommand(
                         source_item=item,
-                        access_method=self._connector.access_method,
+                        access_method=connector.access_method,
                         purpose=command.purpose,
                     )
                 )
