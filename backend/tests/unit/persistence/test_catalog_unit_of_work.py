@@ -30,6 +30,7 @@ async def test_catalog_unit_of_work_shares_one_session_between_repositories() ->
     async with unit_of_work as transaction:
         assert transaction is unit_of_work
         assert transaction.source_authorizations._session is session
+        assert transaction.source_operational_states._session is session
         assert transaction.source_items._session is session
         assert transaction.source_item_observations._session is session
         assert transaction.opportunities._session is session

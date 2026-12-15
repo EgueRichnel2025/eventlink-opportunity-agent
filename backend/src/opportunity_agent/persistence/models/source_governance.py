@@ -111,3 +111,34 @@ class SourceAuthorizationVersionModel(Base):
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     decided_by: Mapped[str] = mapped_column(Text, nullable=False)
     change_reason: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class SourceOperationalStateModel(Base):
+    """Latest mutable technical observation, kept separate from governance history."""
+
+    __tablename__ = "source_operational_states"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('ENABLED', 'DEGRADED', 'RATE_LIMITED', 'AUTH_REQUIRED', "
+            "'UNAVAILABLE', 'DISABLED')",
+            name="ck_source_operational_states_status",
+        ),
+        CheckConstraint("version >= 1", name="ck_source_operational_states_positive_version"),
+        CheckConstraint(
+            "length(btrim(observed_by)) > 0 AND length(btrim(change_reason)) > 0",
+            name="ck_source_operational_states_audit_evidence",
+        ),
+        ForeignKeyConstraint(
+            ["source_id"],
+            ["source_authorizations.source_id"],
+            name="fk_source_operational_states_source",
+            ondelete="RESTRICT",
+        ),
+        Index("ix_source_operational_states_status", "status"),
+    )
+    source_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    observed_by: Mapped[str] = mapped_column(Text, nullable=False)
+    change_reason: Mapped[str] = mapped_column(Text, nullable=False)

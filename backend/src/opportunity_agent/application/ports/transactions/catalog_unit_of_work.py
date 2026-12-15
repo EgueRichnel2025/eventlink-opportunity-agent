@@ -11,6 +11,9 @@ from opportunity_agent.application.ports.repositories.catalog_repositories impor
 from opportunity_agent.application.ports.repositories.source_governance_repositories import (
     SourceAuthorizationRepository,
 )
+from opportunity_agent.application.ports.repositories.source_operational_state_repository import (
+    SourceOperationalStateRepository,
+)
 
 
 class CatalogUnitOfWork(Protocol):
@@ -24,6 +27,11 @@ class CatalogUnitOfWork(Protocol):
     @property
     def source_authorizations(self) -> SourceAuthorizationRepository:
         """Repository for source authorization state and immutable review history."""
+        ...
+
+    @property
+    def source_operational_states(self) -> SourceOperationalStateRepository:
+        """Repository for the latest technical status of each registered source."""
         ...
 
     @property

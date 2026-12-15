@@ -13,6 +13,9 @@ from opportunity_agent.application.ports.repositories.catalog_repositories impor
 from opportunity_agent.application.ports.repositories.source_governance_repositories import (
     SourceAuthorizationRepository,
 )
+from opportunity_agent.application.ports.repositories.source_operational_state_repository import (
+    SourceOperationalStateRepository,
+)
 from opportunity_agent.persistence.repositories.catalog import (
     SqlAlchemyCanonicalOpportunityRepository,
     SqlAlchemySourceItemRepository,
@@ -23,6 +26,9 @@ from opportunity_agent.persistence.repositories.source_authorizations import (
 from opportunity_agent.persistence.repositories.source_item_observations import (
     SqlAlchemySourceItemObservationRepository,
 )
+from opportunity_agent.persistence.repositories.source_operational_states import (
+    SqlAlchemySourceOperationalStateRepository,
+)
 
 
 class SqlAlchemyCatalogUnitOfWork:
@@ -32,6 +38,7 @@ class SqlAlchemyCatalogUnitOfWork:
         self._session_factory = session_factory
         self._session: AsyncSession | None = None
         self._source_authorizations: SourceAuthorizationRepository | None = None
+        self._source_operational_states: SourceOperationalStateRepository | None = None
         self._source_items: SourceItemRepository | None = None
         self._opportunities: CanonicalOpportunityRepository | None = None
         self._source_item_observations: SourceItemObservationRepository | None = None
@@ -43,6 +50,13 @@ class SqlAlchemyCatalogUnitOfWork:
         if self._source_authorizations is None:
             raise RuntimeError("Catalog unit of work has not been entered.")
         return self._source_authorizations
+
+    @property
+    def source_operational_states(self) -> SourceOperationalStateRepository:
+        """Repository for the latest persisted technical status of each source."""
+        if self._source_operational_states is None:
+            raise RuntimeError("Catalog unit of work has not been entered.")
+        return self._source_operational_states
 
     @property
     def source_items(self) -> SourceItemRepository:
@@ -76,6 +90,7 @@ class SqlAlchemyCatalogUnitOfWork:
             raise
         self._session = session
         self._source_authorizations = SqlAlchemySourceAuthorizationRepository(session)
+        self._source_operational_states = SqlAlchemySourceOperationalStateRepository(session)
         self._source_items = SqlAlchemySourceItemRepository(session)
         self._opportunities = SqlAlchemyCanonicalOpportunityRepository(session)
         self._source_item_observations = SqlAlchemySourceItemObservationRepository(session)
@@ -98,6 +113,7 @@ class SqlAlchemyCatalogUnitOfWork:
             await session.close()
             self._session = None
             self._source_authorizations = None
+            self._source_operational_states = None
             self._source_items = None
             self._opportunities = None
             self._source_item_observations = None

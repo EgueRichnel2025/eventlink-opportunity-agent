@@ -3,9 +3,11 @@
 from .evaluate_source_usage import EvaluateSourceUsage
 from .manage_source_governance import ManageSourceGovernance
 from .record_source_authorization_revision import RecordSourceAuthorizationRevision
+from .record_source_operational_status import RecordSourceOperationalStatus
 
 __all__ = [
     "EvaluateSourceUsage",
     "ManageSourceGovernance",
     "RecordSourceAuthorizationRevision",
+    "RecordSourceOperationalStatus",
 ]

@@ -29,10 +29,15 @@ class EvaluateSourceUsage:
         """Load the current governance decision and evaluate it before external I/O."""
         async with self._unit_of_work as transaction:
             revision = await transaction.source_authorizations.get_current(command.source_id)
+            operational_state = await transaction.source_operational_states.get_current(
+                command.source_id
+            )
             decision = SourceUsagePolicy.evaluate(
                 revision.authorization if revision is not None else None,
                 source_id=command.source_id,
-                operational_status=command.operational_status,
+                operational_status=(
+                    operational_state.status if operational_state is not None else None
+                ),
                 method=command.access_method,
                 operation=command.operation,
                 content_type=command.content_type,

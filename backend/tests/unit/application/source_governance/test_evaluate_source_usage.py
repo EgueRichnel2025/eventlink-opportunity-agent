@@ -24,6 +24,9 @@ from opportunity_agent.domain.source_governance.entities.source_authorization im
 from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
     SourceAuthorizationRevision,
 )
+from opportunity_agent.domain.source_governance.entities.source_operational_state import (
+    SourceOperationalState,
+)
 from opportunity_agent.domain.source_governance.value_objects.approved_scope import (
     ApprovedScope,
     ApprovedUse,
@@ -97,12 +100,10 @@ def command(
     source_id: EntityId,
     *,
     operation: SourceOperation = SourceOperation.FETCH_DETAILS,
-    operational_status: OperationalStatus | None = OperationalStatus.ENABLED,
     content_type: str | None = "text/html",
 ) -> EvaluateSourceUsageCommand:
     return EvaluateSourceUsageCommand(
         source_id=source_id,
-        operational_status=operational_status,
         access_method=SourceAccessMethod.PUBLIC_FEED,
         operation=operation,
         content_type=content_type,
@@ -138,11 +139,47 @@ class MemoryAuthorizationRepository:
         self.records[revision.authorization.source_id] = revision
 
 
+class MemoryOperationalStateRepository:
+    """Persisted current operational states for application tests."""
+
+    def __init__(self) -> None:
+        self.records: dict[EntityId, SourceOperationalState] = {}
+
+    async def get_current(self, source_id: EntityId) -> SourceOperationalState | None:
+        return self.records.get(source_id)
+
+    async def add_initial(self, state: SourceOperationalState) -> None:
+        self.records[state.source_id] = state
+
+    async def update(
+        self, state: SourceOperationalState, *, expected_previous_version: int
+    ) -> None:
+        current = self.records[state.source_id]
+        if current.version != expected_previous_version:
+            raise RuntimeError("stale operational state")
+        self.records[state.source_id] = state
+
+
+def operational_state(
+    source_id: EntityId,
+    status: OperationalStatus = OperationalStatus.ENABLED,
+) -> SourceOperationalState:
+    return SourceOperationalState(
+        source_id=source_id,
+        status=status,
+        version=1,
+        observed_at=NOW,
+        observed_by="test-health-monitor",
+        change_reason="Test connector health observation.",
+    )
+
+
 class MemoryGovernanceUnitOfWork:
     """Minimal transaction wrapper around the in-memory authorization repository."""
 
     def __init__(self) -> None:
         self.source_authorizations = MemoryAuthorizationRepository()
+        self.source_operational_states = MemoryOperationalStateRepository()
         self.commit_count = 0
         self.rollback_count = 0
 
@@ -162,6 +199,7 @@ async def test_authorized_fetch_is_allowed_using_current_registry_state() -> Non
     source_id = new_entity_id()
     unit_of_work = MemoryGovernanceUnitOfWork()
     await unit_of_work.source_authorizations.add_initial(authorization_for(source_id))
+    unit_of_work.source_operational_states.records[source_id] = operational_state(source_id)
 
     result = await EvaluateSourceUsage(unit_of_work).execute(command(source_id))
 
@@ -198,10 +236,22 @@ async def test_fetch_is_denied_when_connector_is_not_enabled() -> None:
     source_id = new_entity_id()
     unit_of_work = MemoryGovernanceUnitOfWork()
     await unit_of_work.source_authorizations.add_initial(authorization_for(source_id))
-
-    result = await EvaluateSourceUsage(unit_of_work).execute(
-        command(source_id, operational_status=OperationalStatus.UNAVAILABLE)
+    unit_of_work.source_operational_states.records[source_id] = operational_state(
+        source_id, OperationalStatus.UNAVAILABLE
     )
+
+    result = await EvaluateSourceUsage(unit_of_work).execute(command(source_id))
+
+    assert result.decision.denial_reason.value == "SOURCE_NOT_OPERATIONAL"
+
+
+@pytest.mark.asyncio
+async def test_fetch_is_denied_when_no_operational_observation_exists() -> None:
+    source_id = new_entity_id()
+    unit_of_work = MemoryGovernanceUnitOfWork()
+    await unit_of_work.source_authorizations.add_initial(authorization_for(source_id))
+
+    result = await EvaluateSourceUsage(unit_of_work).execute(command(source_id))
 
     assert result.decision.denial_reason.value == "SOURCE_NOT_OPERATIONAL"
 
@@ -213,13 +263,12 @@ async def test_storage_permission_does_not_depend_on_connector_availability() ->
     await unit_of_work.source_authorizations.add_initial(
         authorization_for(source_id, operation=SourceOperation.STORE_CONTENT)
     )
+    unit_of_work.source_operational_states.records[source_id] = operational_state(
+        source_id, OperationalStatus.UNAVAILABLE
+    )
 
     result = await EvaluateSourceUsage(unit_of_work).execute(
-        command(
-            source_id,
-            operation=SourceOperation.STORE_CONTENT,
-            operational_status=OperationalStatus.UNAVAILABLE,
-        )
+        command(source_id, operation=SourceOperation.STORE_CONTENT)
     )
 
     assert result.decision.allowed

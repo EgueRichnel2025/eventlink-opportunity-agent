@@ -11,6 +11,7 @@ from .matching_repositories import (
     OpportunityMatchDecisionRepository,
 )
 from .source_governance_repositories import SourceAuthorizationRepository
+from .source_operational_state_repository import SourceOperationalStateRepository
 
 __all__ = [
     "CannotLinkConstraintRepository",
@@ -18,6 +19,7 @@ __all__ = [
     "MatchCandidateRepository",
     "OpportunityMatchDecisionRepository",
     "SourceAuthorizationRepository",
+    "SourceOperationalStateRepository",
     "SourceItemObservationRepository",
     "SourceItemRepository",
 ]

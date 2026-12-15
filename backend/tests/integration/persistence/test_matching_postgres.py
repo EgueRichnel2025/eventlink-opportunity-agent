@@ -18,6 +18,7 @@ from opportunity_agent.application.contracts.commands import (
     ApproveSourceCommand,
     EvaluateSourceUsageCommand,
     PersistNormalizedSourceItemCommand,
+    RecordSourceOperationalStatusCommand,
     RegisterSourceCommand,
     SuspendSourceCommand,
 )
@@ -32,6 +33,7 @@ from opportunity_agent.application.security import ProjectOwnerSourceGovernanceA
 from opportunity_agent.application.use_cases.source_governance import (
     EvaluateSourceUsage,
     ManageSourceGovernance,
+    RecordSourceOperationalStatus,
 )
 from opportunity_agent.application.use_cases.source_item_ingestion import (
     PersistNormalizedSourceItem,
@@ -991,10 +993,20 @@ async def test_postgres_source_authorization_registry_preserves_history() -> Non
         approval = approved_result.revision
         assert approval.version == 2
         assert approval.authorization.governance_status is GovernanceStatus.APPROVED
+        health_service = RecordSourceOperationalStatus(unit_of_work)
+        healthy_state = await health_service.execute(
+            RecordSourceOperationalStatusCommand(
+                source_id=registration.source_id,
+                operational_status=OperationalStatus.ENABLED,
+                observed_by="integration-health-monitor",
+                change_reason="The official feed returned a successful health response.",
+            )
+        )
+        assert healthy_state.state.version == 1
+
         fetch_decision = await EvaluateSourceUsage(unit_of_work).execute(
             EvaluateSourceUsageCommand(
                 source_id=registration.source_id,
-                operational_status=OperationalStatus.ENABLED,
                 access_method=SourceAccessMethod.PUBLIC_FEED,
                 operation=SourceOperation.DISCOVER,
                 content_type="application/rss+xml",
@@ -1002,6 +1014,36 @@ async def test_postgres_source_authorization_registry_preserves_history() -> Non
             )
         )
         assert fetch_decision.decision.allowed
+
+        unavailable_state = await health_service.execute(
+            RecordSourceOperationalStatusCommand(
+                source_id=registration.source_id,
+                operational_status=OperationalStatus.UNAVAILABLE,
+                observed_by="integration-health-monitor",
+                change_reason="The feed health check timed out.",
+            )
+        )
+        assert unavailable_state.state.version == 2
+        unavailable_decision = await EvaluateSourceUsage(unit_of_work).execute(
+            EvaluateSourceUsageCommand(
+                source_id=registration.source_id,
+                access_method=SourceAccessMethod.PUBLIC_FEED,
+                operation=SourceOperation.DISCOVER,
+                content_type="application/rss+xml",
+                purpose="opportunity_discovery",
+            )
+        )
+        assert unavailable_decision.decision.denial_reason.value == "SOURCE_NOT_OPERATIONAL"
+
+        healthy_again = await health_service.execute(
+            RecordSourceOperationalStatusCommand(
+                source_id=registration.source_id,
+                operational_status=OperationalStatus.ENABLED,
+                observed_by="integration-health-monitor",
+                change_reason="The official feed recovered and passed its health check.",
+            )
+        )
+        assert healthy_again.state.version == 3
 
         async with unit_of_work as transaction:
             first = await transaction.source_authorizations.get_version(registration.source_id, 1)
@@ -1022,7 +1064,6 @@ async def test_postgres_source_authorization_registry_preserves_history() -> Non
         current = await EvaluateSourceUsage(unit_of_work).execute(
             EvaluateSourceUsageCommand(
                 source_id=registration.source_id,
-                operational_status=OperationalStatus.ENABLED,
                 access_method=SourceAccessMethod.PUBLIC_FEED,
                 operation=SourceOperation.DISCOVER,
                 content_type="application/rss+xml",
@@ -1035,7 +1076,11 @@ async def test_postgres_source_authorization_registry_preserves_history() -> Non
             current_revision = await transaction.source_authorizations.get_current(
                 registration.source_id
             )
+            current_operational_state = await transaction.source_operational_states.get_current(
+                registration.source_id
+            )
             assert current_revision == suspended
+            assert current_operational_state == healthy_again.state
             with pytest.raises(PersistenceConcurrencyConflict):
                 await transaction.source_authorizations.add_revision(
                     suspended,
