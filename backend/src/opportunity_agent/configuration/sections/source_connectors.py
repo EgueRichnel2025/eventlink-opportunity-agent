@@ -1,0 +1,100 @@
+"""Operator-owned configuration for fixed RSS/Atom source endpoints."""
+
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from opportunity_agent.connectors.static_source_connector_registry import (
+    StaticSourceConnectorRegistry,
+)
+from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.integrations.rss_feed_connector import RssFeedConnector
+
+
+class RssFeedSourceSettings(BaseModel):
+    """One feed URL bound to an already-governed source identifier."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_id: UUID
+    feed_url: SecretStr
+    content_type: str = "application/rss+xml"
+    request_timeout_seconds: float = 8.0
+    max_feed_bytes: int = 2 * 1024 * 1024
+
+    @field_validator("feed_url")
+    @classmethod
+    def require_trusted_https_url(cls, value: SecretStr) -> SecretStr:
+        """Validate endpoint security before any HTTP client is constructed."""
+        RssFeedConnector._validate_url(value.get_secret_value(), allow_insecure_http=False)
+        return value
+
+    @field_validator("content_type")
+    @classmethod
+    def normalize_supported_content_type(cls, value: str) -> str:
+        """Match the exact MIME values supported by the RSS/Atom adapter."""
+        normalized = value.strip().lower()
+        if normalized not in {
+            "application/rss+xml",
+            "application/atom+xml",
+            "application/xml",
+            "text/xml",
+        }:
+            raise ValueError("Unsupported feed MIME type.")
+        return normalized
+
+    @field_validator("request_timeout_seconds")
+    @classmethod
+    def validate_request_timeout(cls, value: float) -> float:
+        if not 0 < value <= 30:
+            raise ValueError("Connector timeout must be between 0 and 30 seconds.")
+        return value
+
+    @field_validator("max_feed_bytes")
+    @classmethod
+    def validate_feed_size_limit(cls, value: int) -> int:
+        if not 1024 <= value <= 10 * 1024 * 1024:
+            raise ValueError("Feed response limit must be between 1 KiB and 10 MiB.")
+        return value
+
+
+class SourceConnectorSettings(BaseSettings):
+    """Load the explicit connector allowlist from SOURCE_CONNECTOR_RSS_FEEDS.
+
+    The environment variable is a JSON array of objects matching
+    ``RssFeedSourceSettings``. An absent or empty value configures no connectors.
+    Feed URLs are treated as secrets and are never included in model repr output.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="SOURCE_CONNECTOR_",
+        extra="ignore",
+    )
+
+    rss_feeds: tuple[RssFeedSourceSettings, ...] = ()
+
+    @model_validator(mode="after")
+    def require_unique_source_ids(self) -> SourceConnectorSettings:
+        """Reject ambiguous source bindings before constructing HTTP clients."""
+        source_ids = [feed.source_id for feed in self.rss_feeds]
+        if len(source_ids) != len(set(source_ids)):
+            raise ValueError("A source may have only one configured connector.")
+        return self
+
+    def create_registry(self) -> StaticSourceConnectorRegistry:
+        """Construct a fixed registry; source IDs and endpoints come only from ops config."""
+        connectors = (
+            RssFeedConnector(
+                source_id=EntityId(feed.source_id),
+                feed_url=feed.feed_url.get_secret_value(),
+                content_type=feed.content_type,
+                request_timeout_seconds=feed.request_timeout_seconds,
+                max_feed_bytes=feed.max_feed_bytes,
+            )
+            for feed in self.rss_feeds
+        )
+        return StaticSourceConnectorRegistry(connectors)
+
+
+__all__ = ["RssFeedSourceSettings", "SourceConnectorSettings"]
