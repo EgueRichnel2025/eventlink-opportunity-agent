@@ -1,15 +1,20 @@
 # Local container deployment
 
-This Compose stack runs PostgreSQL, RabbitMQ, the schema migration job, and the
-Dramatiq source-connector worker. The periodic scheduler is opt-in through the
+This Compose stack runs PostgreSQL 18.7 (`postgres:18.7-alpine3.25`), RabbitMQ 4.4.2
+(`rabbitmq:4.4.2-management-alpine`), the schema migration job, and the Dramatiq
+source-connector worker. The application image uses Python 3.14 and pins uv 0.13.15.
+The periodic scheduler is opt-in through the
 `automation` profile because it must not start until at least one operator-owned
 RSS/Atom source is configured. The repository does not yet expose an ASGI application
 entry point, so this stack intentionally does not publish an HTTP API container.
 
 ## Prerequisites
 
-- Docker Engine with the Compose v2 plugin.
+- Docker Engine with the Compose v2 plugin and permission to access its daemon.
 - Outbound image access for the first build and image pulls.
+- A Docker daemon account is highly privileged: membership in the `docker` group is
+  effectively root-equivalent. Prefer rootless Docker where supported, or have an
+  administrator grant only the access appropriate for the workstation.
 - A secure `.env` file; do not commit it.
 
 ## First start

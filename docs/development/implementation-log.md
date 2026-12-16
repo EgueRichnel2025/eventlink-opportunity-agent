@@ -582,3 +582,15 @@ Aucun RabbitMQ réel n'a été configuré/contacté, aucun worker/scheduler de p
 ### Étapes suivantes
 
 Autoriser l'accès Docker de manière contrôlée ou utiliser un runner CI, construire l'image, démarrer PostgreSQL/RabbitMQ, appliquer Alembic, puis vérifier le worker et le scheduler en profil automation avec une configuration de test dédiée. Avant toute source réelle, il faut toujours une source enregistrée/approuvée, un URL HTTPS opérateur et une politique DNS/egress qui interdit les destinations privées et métadonnées.
+
+
+### Vérifications complémentaires et alignement des images — 16 décembre 2026
+
+- La suite complète a été rejouée avec chargement automatique des plugins pytest désactivé (un plugin ROS système cassait l'autoload global) et activation explicite de pytest-asyncio : **434 tests réussis en 6,26 s**. Avec pytest-cov explicitement activé : **434 tests réussis en 7,45 s, couverture 92,41 %**. Les six tests PostgreSQL ont été exécutés sans skip sur `eventlink_test`.
+- Le moteur PostgreSQL local accepte les connexions ; `alembic current` retourne `0005_source_operational_state (head)`. La base contient 13 tables applicatives plus `alembic_version`.
+- `uv lock --check` réussit avec uv 0.13.15 / Python 3.14.4. `uv build --no-sources` reconstruit le sdist et la wheel.
+- Génération SQL Alembic offline : upgrade `base -> head` et downgrade `0005 -> base` réussissent.
+- Compose standard et profil automation restent valides (`docker compose config --quiet`). Les images sont alignées sur les versions vérifiées dans les registres officiels : `postgres:18.7-alpine3.25`, `rabbitmq:4.4.2-management-alpine` et `ghcr.io/astral-sh/uv:0.13.15`. PostgreSQL 18.7 correspond à la version du service local déjà couvert par les tests. (Références de vérification : tags officiels PostgreSQL/RabbitMQ et guide Docker uv.)
+- Le Dockerfile sépare désormais la couche de dépendances tierces de la copie du code, puis installe le projet en non-editable. `--no-default-groups` exclut les groupes `dev` et `test` car les deux sont déclarés comme groupes par défaut du projet ; les dry-runs uv confirment que les outils de développement ne sont pas retenus dans l'environnement runtime.
+- L'accès au daemon est toujours refusé sur `/var/run/docker.sock`. L'utilisateur `richnel` n'appartient pas au groupe `docker` (groupe présent mais sans membres) ; le contexte utilise `unix:///var/run/docker.sock`. Aucun socket rootless n'est présent sous `$XDG_RUNTIME_DIR`, et aucun binaire Podman, Buildah ou nerdctl n'est installé. Aucun `sudo`, changement de groupe ou changement de permission n'a été exécuté. La construction et l'exécution des conteneurs restent donc non validées sur cette machine.
+- La suite pytest a d'abord rencontré un plugin ROS externe via l'autoload global (`osrf_pycommon` manquant). Le mode explicite documenté ci-dessus contourne ce plugin sans modifier l'environnement système.

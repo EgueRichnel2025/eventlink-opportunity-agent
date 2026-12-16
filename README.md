@@ -127,7 +127,7 @@ Le premier script installe le runtime Python 3.14.11 géré par uv et synchronis
 
 ### Déploiement local Docker Compose
 
-Le socle de déploiement (PostgreSQL, RabbitMQ, migrations et worker) est défini dans [`compose.yaml`](compose.yaml). Le scheduler est opt-in via le profil `automation`. Suivre [`docs/deployment-docker-compose.md`](docs/deployment-docker-compose.md) et utiliser `.env.example` comme modèle ; aucune source n’est activée par défaut. Le build et l’exécution de la stack restent à valider sur un daemon Docker accessible.
+Le socle de déploiement (PostgreSQL 18.7, RabbitMQ 4.4.2, migrations et worker) est défini dans [`compose.yaml`](compose.yaml). Le scheduler est opt-in via le profil `automation`. Suivre [`docs/deployment-docker-compose.md`](docs/deployment-docker-compose.md) et utiliser `.env.example` comme modèle ; aucune source n’est activée par défaut. Le build et l’exécution de la stack restent à valider sur un daemon Docker accessible.
 
 ### Socle déjà implémenté
 

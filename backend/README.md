@@ -179,7 +179,7 @@ Validation du 15 décembre 2026 après ajout de l'orchestration des connecteurs 
 The repository root contains `compose.yaml`, `backend/Dockerfile`, and
 `.env.example`. See [`docs/deployment-docker-compose.md`](../docs/deployment-docker-compose.md)
 for first start, migrations, worker lifecycle, and the opt-in scheduler profile. The
-Compose stack currently runs PostgreSQL, RabbitMQ, Alembic migrations, and the Dramatiq
+Compose stack currently runs PostgreSQL 18.7, RabbitMQ 4.4.2, Alembic migrations, and the Dramatiq
 worker; it does not publish an API container because the project has not yet defined an
 ASGI application entry point. Keep the source allowlist empty until governance approval
 and outbound DNS/egress controls are in place.
