@@ -601,3 +601,37 @@ Autoriser l'accès Docker de manière contrôlée ou utiliser un runner CI, cons
 - `dockerd-rootless-setuptool.sh check` échoue uniquement sur l'exigence système `uidmap` : `newuidmap` et `newgidmap` sont absents. Le programme indique l'installation du paquet système `uidmap` comme prérequis. Aucun socket `/run/user/1000/docker.sock` n'existe actuellement.
 - Le groupe `docker` existe mais ne comporte aucun membre ; `richnel` n'appartient pas à ce groupe. La documentation Docker précise que ce groupe accorde des privilèges équivalents à root. Aucun ajout au groupe ni installation système n'a été effectué.
 - Une voie de reprise moins privilégiée est donc possible après installation administrateur du paquet `uidmap`, puis recontrôle et installation du daemon rootless. L'exécution du projet reste bloquée jusqu'à cette étape ; aucun conteneur n'a été démarré.
+
+
+## 16 décembre 2026 — activation Docker rootless et tentative de démarrage
+
+### Daemon Docker rootless
+
+- Après installation manuelle du paquet système `uidmap` par l'utilisateur, `dockerd-rootless-setuptool.sh check` confirme que les prérequis sont satisfaits.
+- `dockerd-rootless-setuptool.sh install` a créé et démarré le service systemd utilisateur `docker.service`. Le contexte Docker CLI `rootless` a été créé et sélectionné.
+- Contrôle réussi : Docker Engine 29.10.0, API 1.57, `DockerRootDir=/home/richnel/.local/share/docker`, socket `/run/user/1000/docker.sock`, options de sécurité `rootless`, `seccomp` et `cgroupns`. Le compte n'a pas été ajouté au groupe `docker`; aucune permission globale de socket n'a été modifiée.
+- Linger systemd n'a pas été activé ; le démarrage automatique du daemon à l'ouverture de session fonctionne, mais sa persistance après déconnexion complète/redémarrage doit être décidée par l'opérateur.
+
+### Configuration locale
+
+- Le fichier `.env` a été créé localement à partir de `.env.example` avec deux secrets hexadécimaux indépendants de 256 bits : un mot de passe PostgreSQL et un mot de passe RabbitMQ. Les URL internes correspondantes sont cohérentes avec ces mots de passe.
+- Le fichier possède les permissions `0600`, reste ignoré par Git et n'a pas été affiché dans les sorties terminal. L'allowlist des sources reste vide (`[]`) ; aucun flux réel n'est autorisé.
+- `docker compose config --quiet` et le même contrôle avec le profil `automation` réussissent avec ce `.env`.
+
+### Tentatives de build et limites réseau
+
+- Le premier build avec `python:3.14-slim` a démarré et a résolu les métadonnées des images. Le téléchargement du frontend BuildKit de 11,98 MiB a pris environ 114 secondes ; les couches Python slim et uv ont progressé très lentement. Le build a été interrompu avant toute étape d'installation applicative.
+- Une variante temporaire Python Alpine a été testée pour réduire les transferts, mais interrompue avant validation de la compatibilité musl de l'ensemble des dépendances. Le Dockerfile du dépôt a été restauré à la variante Debian/glibc portable et validée statiquement ; aucune modification non testée Alpine n'est conservée.
+- Le compte utilisateur a aussi tenté un téléchargement direct du binaire uv musl pour accélérer le build, mais le débit de téléchargement de l'archive était très bas ; aucune archive/binaire n'a été installé dans le dépôt et aucune empreinte non vérifiée n'a été utilisée.
+- Diagnostic réseau : un HEAD sur `registry-1.docker.io` répond, mais les téléchargements de contenu d'image sont lents. Ce point explique le blocage actuel ; aucun échec de syntaxe Dockerfile ni erreur applicative n'a été observé.
+- État après interruption : Docker rootless fonctionne, mais le daemon n'a encore aucune image ni conteneur. Aucun `docker compose up`, aucune migration en conteneur et aucun worker/scheduler n'ont été lancés. Aucun RabbitMQ serveur natif n'est installé sur l'hôte. PostgreSQL natif local reste disponible sur `127.0.0.1:5432`.
+
+### Revalidation non-Docker
+
+- Suite complète relancée le 16 décembre avec autoload pytest désactivé et plugins pytest-asyncio/pytest-cov activés explicitement : **434 tests réussis**, **92,41 % de couverture**, six tests PostgreSQL sans skip.
+- `uv lock --check` : réussi avec uv 0.13.15. `uv build --no-sources` : wheel et sdist construits. Alembic offline upgrade `base -> head` et downgrade `0005 -> base` générés avec succès.
+- Base locale `eventlink_test` : PostgreSQL 18.7, head `0005_source_operational_state`, treize tables applicatives plus `alembic_version`.
+
+### Suite
+
+Le démarrage Compose pourra reprendre lorsque le téléchargement des couches Docker sera suffisamment stable. Après build, démarrer les services PostgreSQL/RabbitMQ, appliquer la migration dans le conteneur, vérifier le worker, puis démarrer un unique scheduler seulement après l'enregistrement et l'approbation d'une vraie source sous egress contrôlé. Le fichier `.env` doit rester privé ; ne jamais le copier dans les messages ou dans Git.
