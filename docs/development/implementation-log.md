@@ -551,3 +551,34 @@ Aucun RabbitMQ réel n'a été configuré/contacté, aucun worker/scheduler de p
 ### Ajustement final du périmètre des ressources worker
 
 `SourceConnectorSettings.create_registry(source_id=...)` peut maintenant matérialiser uniquement l'adaptateur de la source traitée. Les acteurs worker utilisent cette sélection pour ne pas créer les clients HTTP de toutes les autres sources à chaque message. Le filtrage reste effectué exclusivement sur les IDs de l'allowlist opérateur ; aucun endpoint ne provient du message. Tests associés : sélection d'une source et retour d'un registre vide pour un ID absent. La validation globale finale après cet ajustement compte **434 tests réussis** et **92,41 % de couverture**.
+
+
+## 16 décembre 2026 — socle de déploiement Docker Compose
+
+### Artefacts créés
+
+- `backend/Dockerfile` construit une image Python 3.14 slim à partir du lockfile uv, installe uniquement les dépendances runtime, copie le code et les migrations, puis exécute l'application avec un utilisateur non-root. Le cache uv est monté pendant le build et les variables Python évitent les bytecodes et sorties bufferisées.
+- `compose.yaml` définit PostgreSQL 18, RabbitMQ 4.2, un job Alembic ponctuel, les workers Dramatiq et un scheduler APScheduler opt-in via le profil `automation`. Les dépendances de disponibilité empêchent la migration avant PostgreSQL healthy et le worker avant migration réussie/RabbitMQ healthy.
+- Les données PostgreSQL et RabbitMQ utilisent des volumes nommés. Les ports ne sont pas publiés sur l'hôte par défaut. Les services utilisent un réseau Compose privé, `no-new-privileges`, redémarrage contrôlé et délais d'arrêt explicites.
+- `.env.example` documente les variables et URLs internes. Les secrets réels sont ignorés par Git et exclus du contexte Docker. L'allowlist RSS est vide par défaut ; aucune URL, source ou credential réel n'est inventé.
+- `docs/deployment-docker-compose.md` décrit le premier démarrage, les migrations, l'activation conditionnelle du scheduler, les opérations de sauvegarde et les limites de sécurité. `backend/README.md` référence ce guide.
+
+### Vérifications
+
+- `docker compose --env-file .env.example config --quiet` : réussi.
+- `docker compose --env-file .env.example --profile automation config --quiet` : réussi ; les cinq services attendus sont présents lorsque le profil automation est activé.
+- Assertions sur le JSON Compose : aucun port hôte publié ; scheduler isolé derrière le profil automation ; PostgreSQL healthy requis avant migration ; migration terminée avec succès requise avant worker.
+- Ruff lint : réussi (218 fichiers) ; Ruff format check : 218 fichiers déjà formatés.
+- Pyright strict : 0 erreur, 0 avertissement, 0 information.
+- `git diff --check` : réussi.
+
+### Limites vérifiées
+
+- Le build Docker n'a pas pu être exécuté : le compte Linux courant n'a pas l'autorisation d'accéder à `/var/run/docker.sock` (`permission denied`). Aucun changement de groupe/sudo n'a été tenté.
+- La suite pytest n'a pas fourni de résultat exploitable dans cet environnement : le chargement automatique des plugins échoue d'abord sur un plugin ROS externe (`osrf_pycommon` absent). Après désactivation de l'autoload et activation explicite de pytest-asyncio, l'exécution est restée bloquée sans sortie ; elle a été interrompue. Les validations précédemment obtenues pour les 434 tests du code applicatif restent historiques et ne constituent pas un test du packaging Docker.
+- Aucun conteneur n'a été démarré, aucune migration n'a été exécutée dans Compose et aucun service externe n'a été contacté. Le build image et le smoke test de stack restent à faire depuis un compte autorisé au daemon Docker.
+- Le Compose ne publie pas d'API HTTP : le dépôt ne possède pas encore de point d'entrée ASGI applicatif global. L'accès admin actuel ne constitue pas encore un service HTTP autonome déployable.
+
+### Étapes suivantes
+
+Autoriser l'accès Docker de manière contrôlée ou utiliser un runner CI, construire l'image, démarrer PostgreSQL/RabbitMQ, appliquer Alembic, puis vérifier le worker et le scheduler en profil automation avec une configuration de test dédiée. Avant toute source réelle, il faut toujours une source enregistrée/approuvée, un URL HTTPS opérateur et une politique DNS/egress qui interdit les destinations privées et métadonnées.

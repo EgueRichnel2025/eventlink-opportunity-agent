@@ -125,6 +125,10 @@ Depuis la racine du dépôt, avec `uv` installé :
 
 Le premier script installe le runtime Python 3.14.11 géré par uv et synchronise les dépendances verrouillées. Le second exécute Ruff, Pyright, pytest et la mesure de couverture. Les détails et commandes individuelles sont disponibles dans [`docs/development/setup.md`](docs/development/setup.md).
 
+### Déploiement local Docker Compose
+
+Le socle de déploiement (PostgreSQL, RabbitMQ, migrations et worker) est défini dans [`compose.yaml`](compose.yaml). Le scheduler est opt-in via le profil `automation`. Suivre [`docs/deployment-docker-compose.md`](docs/deployment-docker-compose.md) et utiliser `.env.example` comme modèle ; aucune source n’est activée par défaut. Le build et l’exécution de la stack restent à valider sur un daemon Docker accessible.
+
 ### Socle déjà implémenté
 
 - Runtime Python 3.14.11 géré par uv, dépendances déclarées/verrouillées et commandes reproductibles.
@@ -152,11 +156,11 @@ Le premier script installe le runtime Python 3.14.11 géré par uv et synchronis
 
 1. Choisir/configurer le fournisseur OIDC et l'identité propriétaire, renseigner les variables JWT/JWKS, puis valider les vrais access tokens, claims et scopes en environnement contrôlé.
 2. Enregistrer une première source RSS/Atom, faire approuver séparément CHECK_HEALTH, DISCOVER et STORE_CONTENT, fournir son URL par configuration sécurisée et exécuter un healthcheck réel sous une politique réseau d'egress.
-3. Déployer RabbitMQ, un worker Dramatiq et exactement un scheduler APScheduler, puis superviser leur disponibilité, les files d'attente et les tâches échouées.
+3. Exécuter et valider le socle Docker Compose (PostgreSQL, RabbitMQ, migration et worker), puis activer exactement un scheduler après configuration d'une source approuvée ; ajouter ensuite supervision des processus, files et tâches échouées.
 4. Construire l'extraction documentaire, la validation des assertions et la consolidation canonique au-delà des champs disponibles dans RSS/Atom.
-5. Finaliser le contrat d'intégration EventLink et la synchronisation/réconciliation, puis Compose, CI, sécurité, performance et résilience.
+5. Finaliser le contrat d'intégration EventLink et la synchronisation/réconciliation, puis CI/CD, sécurité, performance et résilience.
 
-Le dépôt ne doit pas être présenté comme opérationnel tant que le fournisseur OIDC, des sources et périmètres approuvés, les workers, les politiques réseau de sortie et les intégrations EventLink n'ont pas été configurés et testés en environnement contrôlé. Le détail des tranches construites et de leurs contrôles est suivi dans [`docs/development/implementation-log.md`](docs/development/implementation-log.md).
+Le dépôt ne doit pas être présenté comme opérationnel tant que le fournisseur OIDC, des sources et périmètres approuvés, les workers, les politiques réseau de sortie et les intégrations EventLink n'ont pas été configurés et testés en environnement contrôlé. Le socle Compose est défini, mais son image n'a pas encore été construite ni démarrée sur cette machine. Le détail des tranches construites et de leurs contrôles est suivi dans [`docs/development/implementation-log.md`](docs/development/implementation-log.md).
 
 ## Documentation de référence
 
@@ -185,7 +189,7 @@ Les messages de commit suivent une convention lisible, par exemple `docs:`, `fea
 
 ## État actuel du dépôt
 
-Le registre d'autorisations et le dernier statut opérationnel des sources sont persistés dans PostgreSQL. La façade administrative JWT/JWKS, les workflows RSS/Atom et un registre applicatif d'adaptateurs configurés existent ; aucun fournisseur d'identité, source ou flux réel n'est configuré. Une utilisation réelle nécessite une source enregistrée, une approbation exacte de CHECK_HEALTH, DISCOVER et STORE_CONTENT, une entrée dans SOURCE_CONNECTOR_RSS_FEEDS et une politique réseau d'egress. Les workers et le scheduler sont implémentés, mais aucun RabbitMQ réel ni worker/scheduler de production n'est configuré ou lancé. La supervision, Docker/Compose, la CI de déploiement et l'intégration EventLink réelle restent à construire et valider ; aucun service de production n'est déclaré opérationnel.
+Le registre d'autorisations et le dernier statut opérationnel des sources sont persistés dans PostgreSQL. La façade administrative JWT/JWKS, les workflows RSS/Atom et un registre applicatif d'adaptateurs configurés existent ; aucun fournisseur d'identité, source ou flux réel n'est configuré. Une utilisation réelle nécessite une source enregistrée, une approbation exacte de CHECK_HEALTH, DISCOVER et STORE_CONTENT, une entrée dans SOURCE_CONNECTOR_RSS_FEEDS et une politique réseau d'egress. Les workers et le scheduler sont implémentés, mais aucun RabbitMQ réel ni worker/scheduler de production n'est configuré ou lancé. Un Dockerfile et un Compose de déploiement local sont désormais présents ; leur configuration statique est valide, mais le build d'image et l'exécution réelle restent à valider (l'accès au socket Docker est refusé pour l'utilisateur courant). La supervision, la CI de déploiement et l'intégration EventLink réelle restent à construire et valider ; aucun service de production n'est déclaré opérationnel.
 
 ---
 

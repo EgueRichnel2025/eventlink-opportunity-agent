@@ -1,0 +1,97 @@
+# Local container deployment
+
+This Compose stack runs PostgreSQL, RabbitMQ, the schema migration job, and the
+Dramatiq source-connector worker. The periodic scheduler is opt-in through the
+`automation` profile because it must not start until at least one operator-owned
+RSS/Atom source is configured. The repository does not yet expose an ASGI application
+entry point, so this stack intentionally does not publish an HTTP API container.
+
+## Prerequisites
+
+- Docker Engine with the Compose v2 plugin.
+- Outbound image access for the first build and image pulls.
+- A secure `.env` file; do not commit it.
+
+## First start
+
+```bash
+cp .env.example .env
+# Edit .env. Replace both example passwords with independent random values.
+# Keep passwords URL-safe in the database and AMQP URLs, or percent-encode them.
+docker compose config --quiet
+docker compose build
+docker compose up -d postgres rabbitmq
+docker compose up -d migrate
+docker compose up -d worker
+docker compose ps
+docker compose logs --tail=100 migrate worker
+```
+
+The migration job must exit successfully before the worker starts. PostgreSQL and
+RabbitMQ data are held in named volumes. No database, AMQP, or management ports are
+published on the host by default.
+
+## Enable periodic automation
+
+Leave `SOURCE_CONNECTOR_RSS_FEEDS=[]` until an operator has created and approved a
+source in the source-governance API and established outbound DNS/egress controls.
+Then set it to a JSON array, for example (replace every value with the actual approved
+source and endpoint):
+
+```json
+[
+  {
+    "source_id": "00000000-0000-4000-8000-000000000000",
+    "feed_url": "https://feeds.example.org/opportunities.xml",
+    "content_type": "application/rss+xml",
+    "request_timeout_seconds": 8,
+    "max_feed_bytes": 2097152
+  }
+]
+```
+
+The UUID and URL above are placeholders, not a usable source. The source must already
+be registered and approved with exact `CHECK_HEALTH`, `DISCOVER`, and `STORE_CONTENT`
+scopes and the corresponding MIME type and purposes. The DNS rebinding/private-address
+caveat documented in `backend/README.md` remains: enforce outbound egress policy at the
+host/network layer before enabling arbitrary operator-supplied hostnames.
+
+After changing `.env`, recreate the worker and start the single scheduler instance:
+
+```bash
+docker compose up -d --force-recreate worker
+docker compose --profile automation up -d scheduler
+docker compose logs -f scheduler worker
+```
+
+Run exactly one scheduler per deployment. Multiple workers are supported; scheduler
+replicas are not coordinated and would enqueue duplicate periodic work.
+
+## Operations
+
+```bash
+docker compose ps
+docker compose logs --tail=200 postgres rabbitmq migrate worker scheduler
+docker compose restart worker
+docker compose --profile automation stop scheduler
+docker compose down                 # preserves named data volumes
+docker compose down -v              # DESTRUCTIVE: removes PostgreSQL and RabbitMQ data
+```
+
+Back up PostgreSQL before upgrades and before destructive volume operations. The
+`migrate` service applies Alembic `head`; it does not create a source authorization or
+approve a source. OIDC/JWKS issuer, audience, keys, and source-governance owner identity
+must still be configured separately before protected administration can be used.
+
+## Security boundaries
+
+- `.env` is ignored by Git and excluded from the Docker build context.
+- Containers run as a non-root application user where applicable; `no-new-privileges`
+  is enabled and service containers share only a private Compose network.
+- Database and RabbitMQ ports are not exposed to the host by default.
+- RSS URLs are operator configuration, never task-message input.
+- Health checks only establish process/service readiness; they do not prove a source is
+  approved, reachable, or safe to contact.
+- This is a single-host deployment baseline, not a high-availability or production
+  secrets-management design. Use managed secrets, network egress controls, backups,
+  image scanning, and a coordinated scheduler deployment for production.

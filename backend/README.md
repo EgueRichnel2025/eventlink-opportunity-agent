@@ -173,3 +173,13 @@ EVENTLINK_TEST_DATABASE_URL='postgresql+psycopg://user:password@127.0.0.1/eventl
 Les six tests couvrent le cycle matching/contraintes/candidats, la sérialisation concurrente d'une paire, le versionnement SourceItem/opportunité, l'ingestion idempotente protégée par le registre d'autorisations, l'historique de gouvernance et le parcours complet du connecteur RSS/Atom avec healthcheck, précontrôles, découverte et persistance catalogue sur PostgreSQL réel. Ils sont ignorés automatiquement lorsque EVENTLINK_TEST_DATABASE_URL n'est pas configuré vers une base suffixée _test. Le nettoyage utilise TRUNCATE ... CASCADE uniquement après validation stricte du suffixe _test.
 
 Validation du 15 décembre 2026 après ajout de l'orchestration des connecteurs : 434 tests réussis, 92,41 % de couverture, six tests PostgreSQL réels sans skip, Ruff propre (218 fichiers formatés) et Pyright strict à 0 erreur/0 avertissement/0 information. Les cinq migrations Alembic sont appliquées à PostgreSQL 18.7 sur eventlink_test (13 tables applicatives) ; les générations offline upgrade/downgrade et le build wheel/sdist passent également.
+
+## Docker Compose deployment
+
+The repository root contains `compose.yaml`, `backend/Dockerfile`, and
+`.env.example`. See [`docs/deployment-docker-compose.md`](../docs/deployment-docker-compose.md)
+for first start, migrations, worker lifecycle, and the opt-in scheduler profile. The
+Compose stack currently runs PostgreSQL, RabbitMQ, Alembic migrations, and the Dramatiq
+worker; it does not publish an API container because the project has not yet defined an
+ASGI application entry point. Keep the source allowlist empty until governance approval
+and outbound DNS/egress controls are in place.
