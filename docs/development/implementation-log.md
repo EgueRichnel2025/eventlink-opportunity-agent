@@ -635,3 +635,25 @@ Autoriser l'accès Docker de manière contrôlée ou utiliser un runner CI, cons
 ### Suite
 
 Le démarrage Compose pourra reprendre lorsque le téléchargement des couches Docker sera suffisamment stable. Après build, démarrer les services PostgreSQL/RabbitMQ, appliquer la migration dans le conteneur, vérifier le worker, puis démarrer un unique scheduler seulement après l'enregistrement et l'approbation d'une vraie source sous egress contrôlé. Le fichier `.env` doit rester privé ; ne jamais le copier dans les messages ou dans Git.
+## 17 December 2026 — first rootless Compose deployment
+
+### Verified infrastructure and application image
+
+- Rootless Docker Engine 29.10.0 was activated for the current user; the account was not added to the privileged docker group.
+- The local .env is stored outside the external NTFS project drive in a home-directory configuration folder, with directory mode 0700 and file mode 0600. The repository .env is a symlink and remains ignored by Git. The actual secrets were not printed or committed.
+- PostgreSQL 18.7 and RabbitMQ 4.4.2 images were downloaded and started through Compose. Both containers reported healthy; the PostgreSQL and RabbitMQ named volumes and private Compose network were created.
+- The backend image eventlink-opportunity-agent:local built successfully from Python 3.14 slim and uv 0.13.15. Runtime dependencies installed and the image runs as the dedicated non-root eventlink account.
+- The Compose migration job completed with exit code 0. Alembic applied the full chain from base through 0005_source_operational_state; a direct query of the Compose PostgreSQL database confirmed that revision as the current head.
+
+### Runtime configuration corrections
+
+- The first worker startup exposed an AMQP URI issue: the example ...:5672// was parsed by Pika as an empty virtual-host name, while RabbitMQ provides the default / vhost. The local private .env and .env.example now use the URL-encoded vhost path /%2F. A Pika parse check confirms virtual_host == '/'.
+- After recreating the worker, its container remained running with zero restarts. RabbitMQ reported the source-connectors, source-connectors.DQ, and source-connectors.XQ queues, with two consumers on the main and delayed queues and zero pending messages. The subsequent short log window contained no connection errors.
+- The scheduler correctly refused to start because SOURCE_CONNECTOR_RSS_FEEDS is still empty. No sample source, UUID, authorization or feed URL was fabricated. The scheduler remains stopped until an operator registers and approves a real source with the required scopes and configures its HTTPS feed endpoint.
+- The scheduler restart policy is now bounded to five failures so an invalid empty allowlist cannot produce an endless restart loop. Compose configuration checks pass both with and without the automation profile.
+
+### Current deployment boundary
+
+- PostgreSQL and RabbitMQ are healthy; the Dramatiq worker is running and connected; Alembic is at 0005_source_operational_state.
+- The scheduler is intentionally not running until a governed RSS/Atom source is configured. The repository still has no global ASGI entry point, so this Compose deployment does not expose an HTTP API container.
+- This is a verified local development deployment, not a production-ready release. OIDC administration, a real approved source, outbound DNS/egress policy, operational monitoring and production secret management remain separate tasks.
