@@ -657,3 +657,26 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 - PostgreSQL and RabbitMQ are healthy; the Dramatiq worker is running and connected; Alembic is at 0005_source_operational_state.
 - The scheduler is intentionally not running until a governed RSS/Atom source is configured. The repository still has no global ASGI entry point, so this Compose deployment does not expose an HTTP API container.
 - This is a verified local development deployment, not a production-ready release. OIDC administration, a real approved source, outbound DNS/egress policy, operational monitoring and production secret management remain separate tasks.
+## 17 December 2026 — deployable owner-governance API and source screening
+
+### Administration API
+
+- Added a FastAPI application factory that wires the PostgreSQL-backed source-governance service, the JWT/JWKS verifier and owner-only routes.
+- Added /health/live and /health/ready. Readiness verifies PostgreSQL connectivity; health routes do not expose governance data.
+- Added a Compose api service. Its host binding is loopback-only (127.0.0.1). The local private .env sets EVENTLINK_API_PORT=8100 because an unrelated host Uvicorn process already occupied port 8000; that process was left untouched.
+- The API container is healthy; both health endpoints return HTTP 200. A request with a dummy bearer token receives HTTP 503 while OIDC/JWKS is unconfigured, proving that the API fails closed rather than accepting an unverified identity.
+- The exact ACCESS_TOKEN_ISSUER, ACCESS_TOKEN_AUDIENCE, ACCESS_TOKEN_JWKS_URL, SOURCE_GOVERNANCE_OWNER_ISSUER and stable SOURCE_GOVERNANCE_OWNER_SUBJECT are intentionally unset. The owner subject must come from the real identity provider; no identity was fabricated.
+
+### Candidate source screening
+
+- Opportunity Desk RSS (https://opportunitydesk.org/feed/) was not approved for automatic storage: its published terms prohibit republishing, reproduction and redistribution of its material, notwithstanding the public RSS endpoint.
+- The European Commission Funding & Tenders RSS endpoint responded HTTP 200 with text/xml and 47 items, but its newest publication date was 29 July 2024 and its oldest was 9 June 2024. The feed is stale as of this deployment review and was rejected as the first active source.
+- No RSS endpoint, source UUID or approval was added to the live deployment. SOURCE_CONNECTOR_RSS_FEEDS remains empty and the scheduler stays stopped. A future source must have a current feed, compatible reuse terms, a registered source record, exact CHECK_HEALTH/DISCOVER/STORE_CONTENT approval tuples and an operator-configured HTTPS endpoint.
+
+### Validation and runtime
+
+- Full backend suite: 435 tests passed with 92.52% coverage.
+- Ruff: all checks passed; 227 files formatted. The existing migration 0005 was formatting-only adjusted to satisfy the full-repository lint check; its schema behavior is unchanged.
+- Strict Pyright: 0 errors, 0 warnings, 0 informations; the API application factory was checked explicitly.
+- uv lock --check and uv build --no-sources passed.
+- Compose standard and automation-profile configuration both validate. PostgreSQL and RabbitMQ are healthy; Alembic remains at 0005_source_operational_state; Dramatiq worker is running with no recent error logs; API is healthy; scheduler remains intentionally stopped.
