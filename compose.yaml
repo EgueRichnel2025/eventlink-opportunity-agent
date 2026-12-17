@@ -54,6 +54,52 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  api:
+    image: eventlink-opportunity-agent:local
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command:
+      - uvicorn
+      - --factory
+      - opportunity_agent.api.app:create_app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    restart: unless-stopped
+    init: true
+    environment:
+      EVENTLINK_DATABASE_URL: ${EVENTLINK_DATABASE_URL:?Set EVENTLINK_DATABASE_URL in .env}
+      EVENTLINK_DATABASE_POOL_SIZE: ${EVENTLINK_DATABASE_POOL_SIZE:-2}
+      EVENTLINK_DATABASE_MAX_OVERFLOW: ${EVENTLINK_DATABASE_MAX_OVERFLOW:-2}
+      ACCESS_TOKEN_ISSUER: ${ACCESS_TOKEN_ISSUER:-}
+      ACCESS_TOKEN_AUDIENCE: ${ACCESS_TOKEN_AUDIENCE:-}
+      ACCESS_TOKEN_JWKS_URL: ${ACCESS_TOKEN_JWKS_URL:-}
+      SOURCE_GOVERNANCE_OWNER_ISSUER: ${SOURCE_GOVERNANCE_OWNER_ISSUER:-}
+      SOURCE_GOVERNANCE_OWNER_SUBJECT: ${SOURCE_GOVERNANCE_OWNER_SUBJECT:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${EVENTLINK_API_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).read()"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks: [backend]
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
   worker:
     image: eventlink-opportunity-agent:local
     build:

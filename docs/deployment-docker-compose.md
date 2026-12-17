@@ -1,12 +1,9 @@
-# Local container deployment
-
-This Compose stack runs PostgreSQL 18.7 (`postgres:18.7-alpine3.25`), RabbitMQ 4.4.2
-(`rabbitmq:4.4.2-management-alpine`), the schema migration job, and the Dramatiq
-source-connector worker. The application image uses Python 3.14 and pins uv 0.13.15.
-The periodic scheduler is opt-in through the
-`automation` profile because it must not start until at least one operator-owned
-RSS/Atom source is configured. The repository does not yet expose an ASGI application
-entry point, so this stack intentionally does not publish an HTTP API container.
+This Compose stack runs PostgreSQL 18.7 (postgres:18.7-alpine3.25), RabbitMQ 4.4.2
+(rabbitmq:4.4.2-management-alpine), the FastAPI administration service, the schema
+migration job, and the Dramatiq source-connector worker. The application image uses
+Python 3.14 and pins uv 0.13.15. The API port is bound to loopback only by default.
+The periodic scheduler is opt-in through the automation profile because it must not
+start until at least one operator-owned RSS/Atom source is configured and approved.
 
 ## Prerequisites
 
@@ -32,9 +29,9 @@ docker compose config --quiet
 docker compose build
 docker compose up -d postgres rabbitmq
 docker compose up -d migrate
-docker compose up -d worker
+docker compose up -d api worker
 docker compose ps
-docker compose logs --tail=100 migrate worker
+docker compose logs --tail=100 migrate api worker
 ```
 
 The default RabbitMQ virtual host is /. In RABBITMQ_URL, encode this vhost as
@@ -45,6 +42,25 @@ connection errors. Keep credentials URL-safe or percent-encode reserved characte
 The migration job must exit successfully before the worker starts. PostgreSQL and
 RabbitMQ data are held in named volumes. No database, AMQP, or management ports are
 published on the host by default.
+
+## Administration API and owner authentication
+
+The API is available at http://127.0.0.1:8000 by default. Its liveness endpoint is
+/health/live and its readiness endpoint is /health/ready. Compose binds the port to
+127.0.0.1, not to all host interfaces. Set EVENTLINK_API_PORT to change the host port.
+
+Before using source-governance routes, configure ACCESS_TOKEN_ISSUER,
+ACCESS_TOKEN_AUDIENCE, and ACCESS_TOKEN_JWKS_URL for the real OIDC provider. Also set
+SOURCE_GOVERNANCE_OWNER_ISSUER to the exact issuer and SOURCE_GOVERNANCE_OWNER_SUBJECT
+to the exact sub claim of the project owner. The owner issuer must match the verified
+token issuer. Do not use an email address unless it is actually the stable sub claim.
+With incomplete OIDC settings, the API stays available for health checks but protected
+administration fails closed. With no owner identity, governance changes are forbidden.
+
+The owner-only routes are POST /api/v1/admin/sources to register a source in
+REVIEW_REQUIRED and POST /api/v1/admin/sources/{source_id}/approve to approve exact
+method/operation/MIME/purpose tuples. Registration does not grant collection rights.
+Approval must reflect the publisher terms and the specific intended processing.
 
 ## Enable periodic automation
 

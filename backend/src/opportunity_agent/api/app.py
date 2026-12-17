@@ -1,0 +1,68 @@
+"""Deployable FastAPI application for health checks and owner-only administration."""
+
+from fastapi import FastAPI, HTTPException, status
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from opportunity_agent.bootstrap.access_tokens import install_access_token_verifier
+from opportunity_agent.bootstrap.source_governance import install_source_governance_api
+from opportunity_agent.configuration import (
+    AccessTokenSettings,
+    SourceGovernanceSettings,
+    WorkerRuntimeSettings,
+)
+from opportunity_agent.persistence.database import (
+    create_async_session_factory,
+    create_postgres_async_engine,
+)
+
+
+def create_app() -> FastAPI:
+    """Create the API with fail-closed authentication and PostgreSQL governance storage.
+
+    The database URL is mandatory. OIDC/JWKS and project-owner identity settings may
+    remain unset during local development; in that case protected routes fail closed
+    and health endpoints remain available for deployment diagnostics.
+    """
+    runtime_settings = WorkerRuntimeSettings()
+    engine: AsyncEngine = create_postgres_async_engine(
+        runtime_settings.require_database_url(),
+        pool_settings=runtime_settings.create_pool_settings(),
+    )
+    app = FastAPI(
+        title="EventLink Opportunity Agent API",
+        version="0.1.0",
+    )
+    app.state.database_engine = engine
+
+    install_access_token_verifier(app, AccessTokenSettings())
+    install_source_governance_api(
+        app,
+        session_factory=create_async_session_factory(engine),
+        settings=SourceGovernanceSettings(),
+    )
+    app.router.on_shutdown.append(engine.dispose)
+
+    @app.get("/health/live", tags=["health"])
+    async def live() -> dict[str, str]:
+        """Report that the API process and event loop are responding."""
+        return {"status": "ok"}
+
+    @app.get("/health/ready", tags=["health"])
+    async def ready() -> dict[str, str]:
+        """Verify that the API can reach its PostgreSQL dependency."""
+        try:
+            async with engine.connect() as connection:
+                await connection.execute(text("SELECT 1"))
+        except SQLAlchemyError as error:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Database is not ready.",
+            ) from error
+        return {"status": "ready"}
+
+    return app
+
+
+__all__ = ["create_app"]
