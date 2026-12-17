@@ -25,6 +25,9 @@ class AccessTokenSettings(BaseSettings):
     issuer: str | None = None
     audience: str | None = None
     jwks_url: str | None = None
+    authorization_url: str | None = None
+    token_url: str | None = None
+    client_id: str | None = None
     algorithms: tuple[str, ...] = ("RS256",)
     cache_ttl_seconds: int = Field(default=300, ge=1, le=3600)
     unknown_kid_refresh_interval_seconds: int = Field(default=30, ge=1, le=600)
@@ -34,14 +37,14 @@ class AccessTokenSettings(BaseSettings):
     expected_token_type: str = Field(default="Bearer", min_length=1, max_length=80)
     required_scopes: tuple[str, ...] = ()
 
-    @field_validator("issuer", "audience", "jwks_url")
+    @field_validator("issuer", "audience", "jwks_url", "authorization_url", "token_url")
     @classmethod
     def normalize_optional_string(cls, value: str | None) -> str | None:
         if value is None:
             return None
         return value.strip() or None
 
-    @field_validator("issuer", "jwks_url")
+    @field_validator("issuer", "jwks_url", "authorization_url", "token_url")
     @classmethod
     def validate_trusted_url(cls, value: str | None) -> str | None:
         if value is None:
@@ -63,6 +66,13 @@ class AccessTokenSettings(BaseSettings):
         if parsed.scheme == "http" and parsed.hostname not in local_hosts:
             raise ValueError("Identity issuer and JWKS URLs must use HTTPS.")
         return value
+
+    @field_validator("client_id")
+    @classmethod
+    def normalize_client_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
 
     @field_validator("algorithms")
     @classmethod
@@ -93,6 +103,13 @@ class AccessTokenSettings(BaseSettings):
     def is_configured(self) -> bool:
         """Whether all identity-provider coordinates required for verification exist."""
         return bool(self.issuer and self.audience and self.jwks_url)
+
+    @property
+    def is_oauth_ui_configured(self) -> bool:
+        """Whether Swagger UI can initiate a PKCE authorization-code login."""
+        return bool(
+            self.is_configured and self.authorization_url and self.token_url and self.client_id
+        )
 
     def create_verifier(self) -> JwksJwtAccessTokenVerifier:
         """Create the concrete verifier or fail when provider identity is incomplete."""

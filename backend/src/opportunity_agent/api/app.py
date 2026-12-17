@@ -26,17 +26,31 @@ def create_app() -> FastAPI:
     and health endpoints remain available for deployment diagnostics.
     """
     runtime_settings = WorkerRuntimeSettings()
+    token_settings = AccessTokenSettings()
     engine: AsyncEngine = create_postgres_async_engine(
         runtime_settings.require_database_url(),
         pool_settings=runtime_settings.create_pool_settings(),
     )
+    oauth_ui = None
+    if token_settings.is_oauth_ui_configured:
+        oauth_ui = {
+            "clientId": token_settings.client_id,
+            "usePkceWithAuthorizationCodeGrant": True,
+            "scopes": [
+                "openid",
+                "profile",
+                "email",
+                *token_settings.required_scopes,
+            ],
+        }
     app = FastAPI(
         title="EventLink Opportunity Agent API",
         version="0.1.0",
+        swagger_ui_init_oauth=oauth_ui,
     )
     app.state.database_engine = engine
 
-    install_access_token_verifier(app, AccessTokenSettings())
+    install_access_token_verifier(app, token_settings)
     install_source_governance_api(
         app,
         session_factory=create_async_session_factory(engine),

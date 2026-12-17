@@ -45,6 +45,37 @@ published on the host by default.
 
 ## Administration API and owner authentication
 
+### Configure a no-cost ZITADEL Cloud OIDC instance
+
+The ZITADEL Cloud Free plan currently lists 100 daily active users. Create an account
+and an instance in ZITADEL Cloud, then create one Project named EventLink Opportunity
+Agent. Within that project create an API application (the resource server) and a
+User Agent application for the administrator browser login. Configure the User Agent
+application for Authorization Code with PKCE, set its token type to JWT, and add this
+exact redirect URI: http://127.0.0.1:8100/docs/oauth2-redirect. Enable Development
+Mode only for this local HTTP redirect. Do not enable wildcard redirect URIs.
+
+Open the instance OIDC discovery document at
+https://YOUR-INSTANCE/.well-known/openid-configuration. Copy its exact issuer,
+authorization_endpoint, token_endpoint and jwks_uri into the corresponding
+ACCESS_TOKEN_ISSUER, ACCESS_TOKEN_AUTHORIZATION_URL, ACCESS_TOKEN_TOKEN_URL and
+ACCESS_TOKEN_JWKS_URL settings. Set ACCESS_TOKEN_CLIENT_ID to the public client ID
+of the User Agent application. Set ACCESS_TOKEN_AUDIENCE to the project ID used by
+the API resource server. Add the ZITADEL project-audience scope to
+ACCESS_TOKEN_REQUIRED_SCOPES as a JSON array containing
+urn:zitadel:iam:org:project:id:YOUR-PROJECT-ID:aud. This scope requests that the
+project ID is added to the access-token audience. The API validates signatures via
+the issuer JWKS; do not use opaque access tokens or ID tokens for API calls.
+
+After saving the settings, recreate the API with
+docker compose up -d --force-recreate api. Open /docs, click Authorize and sign in
+with the owner user. Swagger UI uses PKCE and sends the access token as Bearer.
+Read the verified token claims locally and set SOURCE_GOVERNANCE_OWNER_ISSUER to its
+iss claim and SOURCE_GOVERNANCE_OWNER_SUBJECT to its stable sub claim. Do not put an
+email address in the subject field unless it is literally the issuer-provided sub.
+Restart the API again after setting the owner identity. Keep client IDs public, but
+never commit access tokens, private keys, passwords or refresh tokens.
+
 The API is available at http://127.0.0.1:8000 by default. Its liveness endpoint is
 /health/live and its readiness endpoint is /health/ready. Compose binds the port to
 127.0.0.1, not to all host interfaces. Set EVENTLINK_API_PORT to change the host port.
