@@ -680,3 +680,28 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 - Strict Pyright: 0 errors, 0 warnings, 0 informations; the API application factory was checked explicitly.
 - uv lock --check and uv build --no-sources passed.
 - Compose standard and automation-profile configuration both validate. PostgreSQL and RabbitMQ are healthy; Alembic remains at 0005_source_operational_state; Dramatiq worker is running with no recent error logs; API is healthy; scheduler remains intentionally stopped.
+## 17 December 2026 — ZITADEL OIDC / Swagger PKCE preparation
+
+### Authentication integration
+
+- Replaced the manual HTTP Bearer OpenAPI scheme with OAuth2 Authorization Code. Swagger UI can use Authorization Code with PKCE when the real OIDC provider, public client ID, authorization URL and token URL are configured.
+- Added optional ACCESS_TOKEN_AUTHORIZATION_URL, ACCESS_TOKEN_TOKEN_URL, ACCESS_TOKEN_CLIENT_ID and ACCESS_TOKEN_REQUIRED_SCOPES settings and Compose forwarding. Empty placeholders normalize to an unconfigured state and do not crash the API.
+- create_app configures Swagger UI with usePkceWithAuthorizationCodeGrant only when the full verifier and public-client settings are present. JWT signature/JWKS verification, issuer, audience, token time/type and owner-subject checks remain in the backend.
+- Added a ZITADEL Cloud Free setup guide: create a Project, an API resource-server application and a User Agent application using Authorization Code + PKCE; configure JWT access tokens, the exact Swagger callback http://127.0.0.1:8100/docs/oauth2-redirect, and the API project-audience scope. The instance discovery document supplies the exact issuer, authorization endpoint, token endpoint and JWKS URI.
+- No ZITADEL account, owner identity, access token or client configuration was created on behalf of the operator. The real iss and sub must come from the owner’s own verified login. Protected routes remain fail-closed until then.
+
+### Source feed screening
+
+- The European Commission Newsroom funding-opportunities RSS endpoint returned HTTP 200, but contained 15 entries with the newest publication timestamp 20 October 2026. It was rejected as stale at the 17 December 2026 deployment review.
+- The CINEA funding feed returned HTTP 200 but its newest dated item was 15 September 2025; it was also rejected.
+- The Grants.gov feed URL returned an HTML response instead of valid RSS in the local network check. It was not added.
+- No endpoint, UUID or source approval was added to the live allowlist. The scheduler remains stopped and SOURCE_CONNECTOR_RSS_FEEDS=[].
+
+### Validation and deployment
+
+- Full backend suite: 438 tests passed, 92.51% coverage.
+- Ruff lint/format: all checks passed; 227 files already formatted.
+- Strict Pyright: 0 errors, 0 warnings, 0 informations, including an explicit API entrypoint check.
+- uv lock --check and uv build --no-sources passed.
+- Standard and automation-profile Compose configs validate.
+- API rebuilt and redeployed successfully; container healthy, /health/live and /health/ready return HTTP 200, OpenAPI exposes OAuth2 authorizationCode, and a dummy Bearer token receives HTTP 503 while OIDC is unset. PostgreSQL and RabbitMQ remain healthy; Dramatiq worker remains running; Alembic remains at 0005_source_operational_state.
