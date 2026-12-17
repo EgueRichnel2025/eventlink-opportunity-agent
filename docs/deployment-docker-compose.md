@@ -16,6 +16,10 @@ entry point, so this stack intentionally does not publish an HTTP API container.
   effectively root-equivalent. Prefer rootless Docker where supported, or have an
   administrator grant only the access appropriate for the workstation.
 - A secure `.env` file; do not commit it.
+- If the repository is on NTFS/exFAT or another filesystem that does not enforce POSIX
+  modes, keep the actual .env in a private home-directory folder (0700 folder,
+  0600 file) and symlink it from the repository. chmod on the external drive alone
+  may not protect credentials.
 
 ## First start
 
@@ -23,6 +27,7 @@ entry point, so this stack intentionally does not publish an HTTP API container.
 cp .env.example .env
 # Edit .env. Replace both example passwords with independent random values.
 # Keep passwords URL-safe in the database and AMQP URLs, or percent-encode them.
+# The RabbitMQ default vhost / is URL-encoded as %2F in RABBITMQ_URL.
 docker compose config --quiet
 docker compose build
 docker compose up -d postgres rabbitmq
@@ -31,6 +36,11 @@ docker compose up -d worker
 docker compose ps
 docker compose logs --tail=100 migrate worker
 ```
+
+The default RabbitMQ virtual host is /. In RABBITMQ_URL, encode this vhost as
+/%2F (for example, amqp://user:password@rabbitmq:5672/%2F). A trailing //
+is parsed by Pika as an empty virtual-host name and causes broker vhost not found
+connection errors. Keep credentials URL-safe or percent-encode reserved characters.
 
 The migration job must exit successfully before the worker starts. PostgreSQL and
 RabbitMQ data are held in named volumes. No database, AMQP, or management ports are
@@ -68,6 +78,10 @@ docker compose up -d --force-recreate worker
 docker compose --profile automation up -d scheduler
 docker compose logs -f scheduler worker
 ```
+
+The scheduler uses a bounded on-failure:5 restart policy so invalid source
+configuration does not create an endless restart loop. With an empty RSS allowlist,
+keep the scheduler stopped; its fail-closed startup check will reject that state.
 
 Run exactly one scheduler per deployment. Multiple workers are supported; scheduler
 replicas are not coordinated and would enqueue duplicate periodic work.

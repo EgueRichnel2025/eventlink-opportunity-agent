@@ -82,7 +82,7 @@ services:
     image: eventlink-opportunity-agent:local
     profiles: [automation]
     command: ["python", "-m", "opportunity_agent.scheduling.runner"]
-    restart: unless-stopped
+    restart: "on-failure:5"
     init: true
     environment:
       RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL in .env}
