@@ -10185,3 +10185,7 @@ La migration `0007_assertion_evidence_persistence` sépare les évaluations de c
 Le worker exécute désormais le flux `SourceItem → préflight ANALYZE_CONTENT → ExtractedAssertion / FieldAssertionAssessment → persistance Evidence` pour le connecteur Grants.gov. Le préflight utilise le scope exact `OFFICIAL_API / application/json / opportunity_discovery`, déjà approuvé dans le registre ; aucune permission n'est ajoutée automatiquement.
 
 L'extraction est déclenchée après l'ingestion et avant l'avancement du curseur de pagination. Une défaillance n'avance donc pas la page et permet une reprise sans doublons. Le flux actuel reste spécifique à Grants.gov ; d'autres connecteurs ne reçoivent pas par erreur un parseur qui ne correspond pas à leur format.
+
+### Validation runtime réelle du worker (23 décembre 2026)
+
+La validation a été répétée par le vrai message Dramatiq `discover_source_items` publié dans RabbitMQ. Le worker a appelé Grants.gov (`search2` et dix `fetchOpportunity` en HTTP 200), extrait dix publications, sauvegardé 130 évaluations/claims/preuves, puis avancé le curseur de 50 à 60 sur 804 résultats. Le chemin asynchrone complet est ainsi confirmé sur la base locale.

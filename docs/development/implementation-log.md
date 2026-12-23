@@ -805,3 +805,11 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 - Le curseur de découverte n'est avancé qu'après la réussite de toute l'extraction du lot. Une erreur d'analyse laisse le curseur à la page précédente afin que le job puisse reprendre ; l'ingestion et les assertions déjà persistées restent idempotentes.
 - Scope réel vérifié en base pour Grants.gov : `OFFICIAL_API + ANALYZE_CONTENT + application/json + opportunity_discovery` est déjà explicitement approuvé. Aucun élargissement de gouvernance n'a été effectué.
 - Validation de cette tranche : 4 tests unitaires du use case, 5 tests du service worker, 7 tests de l'extracteur et 49 tests de persistance, soit 65 tests ciblés réussis ; Pyright strict sur le worker : 0 erreur ; Ruff : OK.
+
+## 23 décembre 2026 — Validation end-to-end RabbitMQ / Dramatiq / Grants.gov
+
+- Base applicative migrée en `0007_assertion_evidence` ; API ready HTTP 200 ; PostgreSQL, RabbitMQ, scheduler et worker actifs.
+- Un appel direct du chemin métier `_run_task(operation="discover")` a traité 10 publications et fait avancer le curseur de 40 à 50. Compteurs après cette page : 53 publications, 754 observations, 260 évaluations de champs, 256 assertions et 256 preuves.
+- Validation du véritable transport asynchrone : publication d'un message avec l'acteur Dramatiq `discover_source_items` dans RabbitMQ, puis consommation par le worker. Logs observés : `search2` HTTP 200, dix appels `fetchOpportunity` HTTP 200, dix lignes `Completed source item assertion extraction.` et `Advanced source discovery cursor.`.
+- Le curseur a progressé de 50 à 60 pour un total annoncé de 804 résultats. Compteurs après le message Dramatiq : 63 publications, 764 observations, 390 évaluations de champs, 386 assertions et 386 preuves.
+- Ces deux pages prouvent le trajet complet transport → ingestion → contrôle `ANALYZE_CONTENT` → extraction → persistance versionnée → avancement du curseur. Les permissions des autres sources n'ont pas été modifiées.
