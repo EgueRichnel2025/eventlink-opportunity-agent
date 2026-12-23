@@ -10164,3 +10164,12 @@ La migration 0006 est appliquée à la base Compose ; API, worker et scheduler u
 La suite complète compte **467 tests réussis sans skip**, avec **90,35 %** de couverture ; Ruff et format passent (239 fichiers), Pyright strict est à zéro erreur/avertissement/information, `uv lock --check`, build wheel/sdist, génération Alembic offline upgrade/downgrade et les deux profils Compose passent.
 
 Les pages restantes doivent être parcourues et leur couverture/fraîcheur évaluées avant d’affirmer que le catalogue est complet.
+
+
+## Extraction des métadonnées structurées — première tranche (23 décembre 2026)
+
+Le connecteur Grants.gov persiste volontairement une liste blanche de métadonnées et non le texte intégral de la synopsis. `GrantsGovMetadataExtractor` transforme maintenant ce sous-ensemble en évaluations de champs et assertions explicites : titre, identifiant, agence, statut, dates, types de candidats, texte d'éligibilité, instruments/catégories de financement, fourchette de récompense et cost sharing.
+
+Chaque assertion est liée à une version précise du `SourceItem` et à une preuve localisée. Les absences sont explicites ; une date non analysable ne devient pas une date estimée et aucun champ n'est déduit du titre. Les montants sont conservés dans leur représentation textuelle fournisseur jusqu'à ce que la devise et la sémantique soient validées.
+
+Cette brique ne constitue pas encore le pipeline de production : elle n'écrit pas encore les assertions en base et n'est pas encore appelée par le worker. L'intégration doit d'abord vérifier l'autorisation exacte `ANALYZE_CONTENT` dans le registre de gouvernance ; la permission ne doit pas être ajoutée automatiquement à une source approuvée.

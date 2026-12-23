@@ -774,3 +774,15 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 1. Laisser les balayages parcourir les pages restantes et mesurer la fraîcheur/couverture à travers plusieurs cycles.
 2. Qualifier d’autres sources qui couvrent le Bénin et l’Afrique francophone ; Brave Search reste non approuvé.
 3. Construire le pipeline d’extraction d’assertions, de preuves, de matching et de création des opportunités canoniques.
+
+
+## 23 décembre 2026 — Extraction déterministe des métadonnées Grants.gov
+
+- Ajout de `GrantsGovMetadataExtractor`, un extracteur pur pour les publications du connecteur `grants-gov-api-v1`.
+- L'extracteur lit uniquement le titre normalisé et la liste blanche de métadonnées JSON déjà stockée dans `SourceItem.snippet`. Il ne télécharge pas, ne reconstitue pas et ne persiste pas la synopsis intégrale Grants.gov.
+- Champs traités explicitement : titre, numéro de publication, agence, statut, dates d'ouverture et de clôture, types de candidats, description d'éligibilité, instruments et catégories de financement, plancher/plafond de subvention et cost sharing.
+- Chaque assertion référence le `source_item_id` et la version exacte de la publication, avec une preuve localisée (`STRUCTURED_FIELD` ou `JSON_POINTER`). Les valeurs date sont typées ; les montants restent des chaînes fournisseur afin de ne pas inventer de devise ou de précision.
+- Aucune inférence n'est produite. Les champs absents, les dates illisibles, les tableaux mal formés et les métadonnées invalides sont représentés par des évaluations `MISSING` expliquées. Le booléen `false` reste une valeur explicite.
+- Versions actuelles : analyzer `grants-gov-structured-metadata-v1`, schema `grants-gov-assertions-v1`; aucun prompt ou modèle génératif n'est utilisé.
+- Validation ciblée : 7 tests réussis ; Ruff et formatage réussis ; Pyright strict : 0 erreur, 0 avertissement.
+- Limite de cette tranche : le mapping est implémenté et testé, mais les assertions ne sont pas encore persistées et le worker ne déclenche pas encore ce composant. La prochaine tranche doit ajouter la permission de gouvernance `ANALYZE_CONTENT`, la persistance versionnée des assertions/preuves et l'orchestration après ingestion, sans élargir automatiquement le scope d'autorisation d'une source.
