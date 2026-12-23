@@ -14,6 +14,10 @@ from .source_item_ingestion_results import (
     PersistNormalizedSourceItemResult,
     SourceItemPersistenceDisposition,
 )
+from .source_item_opportunity_projection_results import (
+    OpportunityProjectionOutcome,
+    ProjectSourceItemOpportunityResult,
+)
 from .source_operational_status_results import RecordSourceOperationalStatusResult
 from .source_usage_results import EvaluateSourceUsageResult
 
@@ -21,7 +25,9 @@ __all__ = [
     "CheckSourceConnectorHealthResult",
     "DiscoverSourceItemsResult",
     "EvaluateSourceUsageResult",
+    "OpportunityProjectionOutcome",
     "PersistNormalizedSourceItemResult",
+    "ProjectSourceItemOpportunityResult",
     "RecordOpportunityMatchDecisionResult",
     "RecordSourceAuthorizationRevisionResult",
     "RecordSourceOperationalStatusResult",
