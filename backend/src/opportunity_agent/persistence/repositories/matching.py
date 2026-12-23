@@ -1,10 +1,11 @@
 """SQLAlchemy async repositories implementing the matching application ports."""
 
+from datetime import datetime
 from decimal import Decimal
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import and_, exists, func, literal, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,6 +38,11 @@ from opportunity_agent.persistence.errors import (
     ActiveConstraintConflict,
     PersistenceConcurrencyConflict,
     PersistenceMappingError,
+)
+from opportunity_agent.persistence.models.catalog import (
+    CanonicalOpportunityModel,
+    CanonicalOpportunitySourceLinkModel,
+    CanonicalOpportunityVersionModel,
 )
 from opportunity_agent.persistence.models.matching import (
     CannotLinkConstraintModel,
@@ -438,10 +444,114 @@ def _candidate_from_model(model: MatchCandidateModel) -> MatchCandidate:
 
 
 class SqlAlchemyMatchCandidateRepository(MatchCandidateRepository):
-    """Append-only repository for source/version-scoped retrieval observations."""
+    """Append-only storage plus PostgreSQL retrieval for version-scoped candidates."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def retrieve_for_opportunity(
+        self,
+        *,
+        source_item_id: EntityId,
+        source_item_version: int,
+        source_opportunity_id: EntityId,
+        title: str,
+        category: str,
+        organizer: str | None,
+        retrieved_at: datetime,
+        retrieval_version: str,
+        similarity_threshold: Decimal,
+        limit: int,
+    ) -> tuple[MatchCandidate, ...]:
+        """Find title-near or same-organizer records among current canonical snapshots."""
+        source_title = title.strip()
+        source_organizer = organizer.strip().lower() if organizer and organizer.strip() else None
+        if not source_title:
+            return ()
+        if not Decimal(0) <= similarity_threshold <= Decimal(1):
+            raise ValueError("Candidate similarity threshold must be between zero and one.")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Candidate retrieval limit must be between 1 and 100.")
+
+        candidate_title = func.lower(CanonicalOpportunityVersionModel.title)
+        normalized_source_title = func.lower(source_title)
+        similarity = func.similarity(candidate_title, normalized_source_title)
+        trigram_match = and_(
+            candidate_title.op("%")(normalized_source_title),
+            similarity >= float(similarity_threshold),
+        )
+        same_organizer = (
+            func.lower(func.trim(CanonicalOpportunityVersionModel.organizer)) == source_organizer
+            if source_organizer is not None
+            else literal(False)
+        )
+        same_category = (
+            CanonicalOpportunityVersionModel.category == category
+            if category and category != "UNCLASSIFIED"
+            else literal(False)
+        )
+        already_linked = exists(
+            select(1).where(
+                and_(
+                    CanonicalOpportunitySourceLinkModel.opportunity_id
+                    == CanonicalOpportunityModel.opportunity_id,
+                    CanonicalOpportunitySourceLinkModel.source_item_id == _uuid(source_item_id),
+                )
+            )
+        )
+        statement = (
+            select(
+                CanonicalOpportunityVersionModel.opportunity_id.label("opportunity_id"),
+                CanonicalOpportunityVersionModel.version.label("opportunity_version"),
+                similarity.label("retrieval_score"),
+                same_organizer.label("same_organizer"),
+                same_category.label("same_category"),
+            )
+            .join(
+                CanonicalOpportunityModel,
+                and_(
+                    CanonicalOpportunityModel.opportunity_id
+                    == CanonicalOpportunityVersionModel.opportunity_id,
+                    CanonicalOpportunityModel.current_version
+                    == CanonicalOpportunityVersionModel.version,
+                ),
+            )
+            .where(CanonicalOpportunityModel.opportunity_id != _uuid(source_opportunity_id))
+            .where(~already_linked)
+            .where(or_(trigram_match, same_organizer))
+            .order_by(
+                similarity.desc(),
+                CanonicalOpportunityVersionModel.updated_at.desc(),
+                CanonicalOpportunityVersionModel.opportunity_id,
+            )
+            .limit(limit)
+        )
+        result = await self._session.execute(statement)
+        candidates: list[MatchCandidate] = []
+        for row in result.all():
+            methods: set[CandidateRetrievalMethod] = set()
+            score = Decimal(str(row.retrieval_score))
+            if score >= similarity_threshold:
+                methods.add(CandidateRetrievalMethod.TRIGRAM_SIMILARITY)
+            if row.same_organizer or row.same_category:
+                methods.add(CandidateRetrievalMethod.STRUCTURED_FILTER)
+            if not methods:
+                continue
+            candidates.append(
+                MatchCandidate(
+                    source_item_id=source_item_id,
+                    source_item_version=source_item_version,
+                    opportunity_id=EntityId(row.opportunity_id),
+                    opportunity_version=OpportunityVersion(row.opportunity_version),
+                    retrieval_methods=frozenset(methods),
+                    retrieval_version=retrieval_version,
+                    retrieved_at=retrieved_at,
+                    retrieval_score=(
+                        score if CandidateRetrievalMethod.TRIGRAM_SIMILARITY in methods else None
+                    ),
+                )
+            )
+        return tuple(candidates)
 
     async def add(self, candidate: MatchCandidate) -> None:
         self._session.add(_candidate_to_model(candidate))

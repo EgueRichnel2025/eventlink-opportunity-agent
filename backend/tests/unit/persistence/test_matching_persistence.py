@@ -638,3 +638,65 @@ def test_match_candidate_row_rejects_unknown_retrieval_method() -> None:
 
     with pytest.raises(PersistenceMappingError):
         _candidate_from_model(row)
+
+
+@pytest.mark.asyncio
+async def test_candidate_retrieval_maps_trigram_and_structured_signals() -> None:
+    source_item_id = new_entity_id()
+    source_opportunity_id = new_entity_id()
+    candidate_opportunity_id = new_entity_id()
+    rows = [
+        SimpleNamespace(
+            opportunity_id=candidate_opportunity_id,
+            opportunity_version=3,
+            retrieval_score=0.87654321,
+            same_organizer=True,
+            same_category=True,
+        ),
+        SimpleNamespace(
+            opportunity_id=new_entity_id(),
+            opportunity_version=1,
+            retrieval_score=0.31,
+            same_organizer=True,
+            same_category=False,
+        ),
+    ]
+    session = Mock()
+    session.execute = AsyncMock(return_value=SimpleNamespace(all=lambda: rows))
+    repository = SqlAlchemyMatchCandidateRepository(session)
+
+    candidates = await repository.retrieve_for_opportunity(
+        source_item_id=source_item_id,
+        source_item_version=2,
+        source_opportunity_id=source_opportunity_id,
+        title="Research Fellowship for West African Students",
+        category="FELLOWSHIP",
+        organizer="Example Foundation",
+        retrieved_at=NOW,
+        retrieval_version="canonical-title-trigram-v1",
+        similarity_threshold=Decimal("0.35"),
+        limit=25,
+    )
+
+    assert len(candidates) == 2
+    assert candidates[0].source_item_id == source_item_id
+    assert candidates[0].source_item_version == 2
+    assert candidates[0].opportunity_version == OpportunityVersion(3)
+    assert candidates[0].retrieval_methods == frozenset(
+        {
+            CandidateRetrievalMethod.TRIGRAM_SIMILARITY,
+            CandidateRetrievalMethod.STRUCTURED_FILTER,
+        }
+    )
+    assert candidates[0].retrieval_score == Decimal("0.87654321")
+    assert candidates[1].retrieval_methods == frozenset(
+        {CandidateRetrievalMethod.STRUCTURED_FILTER}
+    )
+    assert candidates[1].retrieval_score is None
+
+    statement = session.execute.await_args.args[0]
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    assert "similarity(" in sql
+    assert "gin_trgm_ops" not in sql
+    assert "canonical_opportunity_source_links" in sql
+    assert "canonical_opportunities.current_version" in sql
