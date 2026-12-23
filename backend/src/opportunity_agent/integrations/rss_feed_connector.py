@@ -191,6 +191,10 @@ class RssFeedConnector:
         if self._owns_http_client:
             await self._http_client.aclose()
 
+    def discovery_cursor_key(self, request: ConnectorDiscoveryRequest) -> str | None:
+        """RSS feeds are read as complete bounded documents and need no offset cursor."""
+        return None
+
     async def check_health(self) -> ConnectorHealthResult:
         """GET and validate the feed root without extracting or storing publications."""
         document, media_type, fetched_at, byte_count = await self._fetch(

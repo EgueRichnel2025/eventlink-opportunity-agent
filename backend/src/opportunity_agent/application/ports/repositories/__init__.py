@@ -10,6 +10,7 @@ from .matching_repositories import (
     MatchCandidateRepository,
     OpportunityMatchDecisionRepository,
 )
+from .source_discovery_cursor_repository import SourceDiscoveryCursorRepository
 from .source_governance_repositories import SourceAuthorizationRepository
 from .source_operational_state_repository import SourceOperationalStateRepository
 
@@ -20,6 +21,7 @@ __all__ = [
     "OpportunityMatchDecisionRepository",
     "SourceAuthorizationRepository",
     "SourceOperationalStateRepository",
+    "SourceDiscoveryCursorRepository",
     "SourceItemObservationRepository",
     "SourceItemRepository",
 ]

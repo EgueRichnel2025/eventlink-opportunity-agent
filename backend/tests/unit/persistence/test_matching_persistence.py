@@ -150,6 +150,7 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
         "source_authorizations",
         "source_authorization_versions",
         "source_operational_states",
+        "source_discovery_cursors",
         "canonical_opportunities",
         "canonical_opportunity_versions",
         "canonical_opportunity_source_links",
@@ -161,6 +162,8 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
 
     ddl = {table.name: str(CreateTable(table).compile(dialect=dialect)) for table in tables}
     assert "JSONB" in ddl["opportunity_match_decisions"]
+    assert "FOREIGN KEY(source_id)" in ddl["source_discovery_cursors"]
+    assert "PRIMARY KEY (source_id, query_fingerprint)" in ddl["source_discovery_cursors"]
     assert "NUMERIC(20, 18)" in ddl["opportunity_match_decisions"]
     assert "NUMERIC(20, 18)" in ddl["match_candidates"]
     assert "FOREIGN KEY(source_decision_id)" in ddl["cannot_link_constraint_revisions"]

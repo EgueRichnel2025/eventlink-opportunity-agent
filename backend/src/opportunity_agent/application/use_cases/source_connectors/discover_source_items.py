@@ -95,6 +95,8 @@ class DiscoverSourceItems:
                     job_id=command.job_id,
                     limit=command.limit,
                     keyword=command.keyword,
+                    start_record_num=command.start_record_num,
+                    previous_page_fingerprint=command.previous_page_fingerprint,
                 )
             )
         except SourceConnectorFailure as error:

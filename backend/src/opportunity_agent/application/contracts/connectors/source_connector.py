@@ -1,5 +1,6 @@
 """Stable contracts exchanged between connector adapters and application workflows."""
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -15,15 +16,23 @@ class ConnectorDiscoveryRequest:
     job_id: EntityId | None
     limit: int = 25
     keyword: str | None = None
+    start_record_num: int = 0
+    previous_page_fingerprint: str | None = None
 
     def __post_init__(self) -> None:
         if type(self.limit) is not int or not 1 <= self.limit <= 100:
             raise ValueError("Connector discovery limit must be between 1 and 100.")
+        if type(self.start_record_num) is not int or not 0 <= self.start_record_num <= 1_000_000:
+            raise ValueError("Connector start record must be between 0 and 1000000.")
         if self.keyword is not None:
             normalized = self.keyword.strip()
             if not normalized or len(normalized) > 500:
                 raise ValueError("Connector keyword must contain between 1 and 500 characters.")
             object.__setattr__(self, "keyword", normalized)
+        if self.previous_page_fingerprint is not None and not re.fullmatch(
+            r"[0-9a-f]{64}", self.previous_page_fingerprint
+        ):
+            raise ValueError("Previous page fingerprint must be a lowercase SHA-256 digest.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +45,36 @@ class ConnectorHealthResult:
 
 
 @dataclass(frozen=True, slots=True)
+class ConnectorPagination:
+    """Provider pagination evidence required to advance a durable discovery cursor."""
+
+    query_fingerprint: str
+    expected_start_record_num: int
+    page_start_record_num: int
+    next_start_record_num: int
+    total_results: int
+    page_size: int
+    page_fingerprint: str
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("expected_start_record_num", self.expected_start_record_num),
+            ("page_start_record_num", self.page_start_record_num),
+            ("next_start_record_num", self.next_start_record_num),
+            ("total_results", self.total_results),
+            ("page_size", self.page_size),
+        ):
+            if type(value) is not int or value < 0:
+                raise ValueError(f"Pagination field {name} must be a non-negative integer.")
+        for name, value in (
+            ("query_fingerprint", self.query_fingerprint),
+            ("page_fingerprint", self.page_fingerprint),
+        ):
+            if not re.fullmatch(r"[0-9a-f]{64}", value):
+                raise ValueError(f"Pagination field {name} must be a lowercase SHA-256 digest.")
+
+
+@dataclass(frozen=True, slots=True)
 class ConnectorDiscoveryResult:
     """Normalized publications and bounded transport metadata from one feed response."""
 
@@ -44,3 +83,4 @@ class ConnectorDiscoveryResult:
     content_type: str
     bytes_received: int
     items: tuple[SourceItem, ...]
+    pagination: ConnectorPagination | None = None

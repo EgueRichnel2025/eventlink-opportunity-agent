@@ -56,6 +56,10 @@ class SourceConnector(Protocol):
         """Additional operations that discovery must preflight before any I/O."""
         ...
 
+    def discovery_cursor_key(self, request: ConnectorDiscoveryRequest) -> str | None:
+        """Return a stable cursor key, or None when the source is not paginated."""
+        ...
+
     async def check_health(self) -> ConnectorHealthResult:
         """Probe the endpoint and validate that it serves the expected feed."""
         ...

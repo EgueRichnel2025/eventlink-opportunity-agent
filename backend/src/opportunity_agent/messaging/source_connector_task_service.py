@@ -1,5 +1,8 @@
 """Compose governed source connector workflows for background task execution."""
 
+import logging
+from datetime import UTC, datetime
+
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from opportunity_agent.application.contracts.commands.check_source_connector_health import (
@@ -8,10 +11,14 @@ from opportunity_agent.application.contracts.commands.check_source_connector_hea
 from opportunity_agent.application.contracts.commands.discover_source_items import (
     DiscoverSourceItemsCommand,
 )
+from opportunity_agent.application.contracts.connectors.source_connector import (
+    ConnectorDiscoveryRequest,
+)
 from opportunity_agent.application.contracts.results.source_connector_results import (
     CheckSourceConnectorHealthResult,
     DiscoverSourceItemsResult,
 )
+from opportunity_agent.application.contracts.source_discovery_cursor import SourceDiscoveryCursor
 from opportunity_agent.application.ports.connectors.source_connector_registry import (
     SourceConnectorRegistry,
 )
@@ -27,9 +34,12 @@ from opportunity_agent.application.use_cases.source_item_ingestion import (
     PersistNormalizedSourceItem,
 )
 from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.persistence.errors import PersistenceConcurrencyConflict
 from opportunity_agent.persistence.transactions.catalog_unit_of_work import (
     SqlAlchemyCatalogUnitOfWork,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class SourceConnectorTaskService:
@@ -65,23 +75,91 @@ class SourceConnectorTaskService:
         limit: int,
         keyword: str | None = None,
     ) -> DiscoverSourceItemsResult:
-        """Run bounded discovery and revalidate STORE_CONTENT for every publication."""
-        unit_of_work = self._unit_of_work()
+        """Resume a governed discovery page and persist cursor progress after ingestion."""
+        connector = self._registry.get(source_id)
+        request = ConnectorDiscoveryRequest(
+            query_id=None,
+            job_id=job_id,
+            limit=limit,
+            keyword=keyword,
+        )
+        cursor_key = connector.discovery_cursor_key(request)
+        start_record_num = 0
+        previous_page_fingerprint: str | None = None
+
+        if cursor_key is not None:
+            async with self._unit_of_work() as transaction:
+                cursor = await transaction.source_discovery_cursors.get_current(
+                    source_id, cursor_key
+                )
+            if cursor is not None:
+                start_record_num = cursor.next_start_record_num
+                previous_page_fingerprint = cursor.last_page_fingerprint
+
+        workflow_uow = self._unit_of_work()
         workflow = DiscoverSourceItems(
             self._registry,
-            EvaluateSourceUsage(unit_of_work),
-            RecordSourceOperationalStatus(unit_of_work),
-            PersistNormalizedSourceItem(unit_of_work),
+            EvaluateSourceUsage(workflow_uow),
+            RecordSourceOperationalStatus(workflow_uow),
+            PersistNormalizedSourceItem(workflow_uow),
         )
-        return await workflow.execute(
+        result = await workflow.execute(
             DiscoverSourceItemsCommand(
                 source_id=source_id,
                 purpose=purpose,
                 job_id=job_id,
                 limit=limit,
                 keyword=keyword,
+                start_record_num=start_record_num,
+                previous_page_fingerprint=previous_page_fingerprint,
             )
         )
+
+        pagination = result.discovery.pagination
+        if pagination is not None:
+            if cursor_key is None or pagination.query_fingerprint != cursor_key:
+                raise RuntimeError(
+                    "Connector returned pagination for an unexpected discovery query."
+                )
+            next_cursor = SourceDiscoveryCursor(
+                source_id=source_id,
+                query_fingerprint=pagination.query_fingerprint,
+                next_start_record_num=pagination.next_start_record_num,
+                total_results=pagination.total_results,
+                last_page_start_record_num=pagination.page_start_record_num,
+                last_page_size=pagination.page_size,
+                last_page_fingerprint=pagination.page_fingerprint,
+                updated_at=datetime.now(UTC),
+            )
+            async with self._unit_of_work() as transaction:
+                try:
+                    await transaction.source_discovery_cursors.advance(
+                        next_cursor,
+                        expected_start_record_num=pagination.expected_start_record_num,
+                    )
+                except PersistenceConcurrencyConflict:
+                    logger.warning(
+                        "Source page was persisted, but another task advanced its cursor.",
+                        extra={
+                            "source_id": str(source_id),
+                            "query_fingerprint": cursor_key,
+                            "expected_start_record_num": pagination.expected_start_record_num,
+                        },
+                    )
+                else:
+                    await transaction.commit()
+                    logger.info(
+                        "Advanced source discovery cursor.",
+                        extra={
+                            "source_id": str(source_id),
+                            "query_fingerprint": cursor_key,
+                            "page_start_record_num": pagination.page_start_record_num,
+                            "page_size": pagination.page_size,
+                            "total_results": pagination.total_results,
+                            "next_start_record_num": pagination.next_start_record_num,
+                        },
+                    )
+        return result
 
 
 __all__ = ["SourceConnectorTaskService"]

@@ -10150,3 +10150,17 @@ La version `1.0.0` de `OpportunityRelevancePolicy` calcule à la lecture des sig
 6. Diagnostic RabbitMQ/APScheduler, sauvegardes/restaurations éprouvées, observabilité et alertes, audits sécurité, benchmarks et tests de charge, CI GitHub Actions.
 
 Aucune de ces tâches n’est considérée comme terminée par le seul fait que les services locaux démarrent ou que les tests passent.
+
+## Pagination Grants.gov et curseur durable — 23 décembre 2026
+
+`search2` a été vérifié en direct : la requête publiée renvoie `hitCount=804` pour le filtre `posted` et reflète l’offset fourni dans `startRecord`. Les résultats des offsets 0 et 3 sont distincts.
+
+L’adaptateur `GrantsGovApiConnector` parcourt maintenant le résultat avec `startRecordNum`. La clé de curseur est une empreinte stable de la source/adaptateur et des filtres de recherche ; elle ne dépend pas de l’identifiant du job. PostgreSQL conserve `next_start_record_num`, `total_results`, la dernière page et son empreinte d’identifiants dans `source_discovery_cursors`, introduite par la migration `0006_source_discovery_cursors`. Le worker ne déplace le curseur qu’après la persistance des publications, via une mise à jour compare-and-swap. Une répétition de page est traitée comme un état dégradé ; un offset devenu supérieur à la fin d’un jeu de résultats raccourci repart à zéro ; après la dernière page, le sweep suivant recommence au début. Le RSS/Atom reste non paginé et n’utilise aucun curseur.
+
+La validation runtime du 23 décembre a confirmé le premier cycle : dix publications récupérées et persistées, dix observations supplémentaires (704 → 714), 13 identités source uniques conservées, et curseur avancé à 10 sur 804. La configuration courante limite chaque appel à dix détails et planifie une découverte toutes les 30 minutes ; environ 81 cycles (environ 40 heures) sont nécessaires pour un sweep de 804 résultats stables. Cette estimation n’est pas une garantie de fraîcheur, de stabilité du jeu fournisseur ou de quota.
+
+La migration 0006 est appliquée à la base Compose ; API, worker et scheduler utilisent l’image reconstruite. API liveness/readiness HTTP 200 ; PostgreSQL et RabbitMQ healthy ; zéro redémarrage lors du dernier contrôle.
+
+La suite complète compte **467 tests réussis sans skip**, avec **90,35 %** de couverture ; Ruff et format passent (239 fichiers), Pyright strict est à zéro erreur/avertissement/information, `uv lock --check`, build wheel/sdist, génération Alembic offline upgrade/downgrade et les deux profils Compose passent.
+
+Les pages restantes doivent être parcourues et leur couverture/fraîcheur évaluées avant d’affirmer que le catalogue est complet.

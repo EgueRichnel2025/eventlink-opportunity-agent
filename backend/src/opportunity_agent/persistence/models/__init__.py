@@ -15,6 +15,7 @@ from .matching import (
     MatchCandidateModel,
     OpportunityMatchDecisionModel,
 )
+from .source_discovery import SourceDiscoveryCursorModel
 from .source_governance import (
     SourceAuthorizationModel,
     SourceAuthorizationVersionModel,
@@ -33,6 +34,7 @@ __all__ = [
     "SourceAuthorizationModel",
     "SourceAuthorizationVersionModel",
     "SourceOperationalStateModel",
+    "SourceDiscoveryCursorModel",
     "SourceItemModel",
     "SourceItemObservationModel",
     "SourceItemVersionModel",

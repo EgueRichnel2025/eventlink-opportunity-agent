@@ -25,6 +25,9 @@ class MinimalConnector:
     def __init__(self, source_id) -> None:
         self.source_id = source_id
 
+    def discovery_cursor_key(self, request):
+        return None
+
     async def check_health(self):
         return SimpleNamespace(checked_at=datetime.now(UTC))
 

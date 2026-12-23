@@ -138,6 +138,24 @@ It preflights `DISCOVER` and `FETCH_DETAILS` before network access, then recheck
 dates, applicant eligibility and funding metadata with provenance; full synopsis text and
 attachments are not persisted. A health probe uses a one-result `DISCOVER` request.
 
+Discovery is paginated with the provider's `hitCount`, `startRecord` and `startRecordNum`
+fields. The worker resumes from a durable PostgreSQL cursor keyed by source ID and a
+fingerprint of the search filters; it advances the cursor only after the returned page has
+been persisted. The cursor stores the last page's ID fingerprint and uses a compare-and-swap
+update so concurrent deliveries cannot silently overwrite a newer offset. When the provider
+returns an empty page beyond a shrunken result set, the connector restarts at offset zero.
+A repeated adjacent page is treated as a degraded/stalled connector result rather than
+silently advancing. After the final page, the next cycle wraps to offset zero so newly
+published or changed opportunities can be rediscovered. This is offset pagination, not a
+provider snapshot: insertions/removals during a sweep can shift page boundaries, so source
+identity deduplication and subsequent sweeps remain necessary.
+
+The current operator configuration caps each Grants.gov discovery at 10 details per run.
+With a 30-minute discovery interval and a stable 804-result result set, a full sweep would
+require about 81 successful runs (roughly 40 hours); this is an estimate, not a freshness
+or coverage guarantee. Reassess the cap only after measuring API behaviour and rate limits.
+The cursor table is added by Alembic revision `0006_source_discovery_cursors`.
+
 The read-only agent route `GET /api/v1/opportunities` returns the current structured
 catalog only after a separate `REDISTRIBUTE_CONTENT` approval for the exact tuple
 `OFFICIAL_API` / `application/json` / `opportunity_discovery`. This is a separate
@@ -155,11 +173,14 @@ to HHS, or redistributed outside the approved scope. Verify foreign-candidate el
 against each original notice; the existence of an API listing does not make a grant
 available to applicants outside its stated eligibility rules.
 
-After changing `.env`, recreate the worker and start the single scheduler instance:
+After changing `.env`, rebuild the shared application image, apply migrations, then recreate
+only the services that run application code. Keep exactly one scheduler instance:
 
 ```bash
-docker compose up -d --force-recreate worker
-docker compose --profile automation up -d scheduler
+docker compose build migrate api worker scheduler
+docker compose run --rm migrate
+docker compose up -d --no-deps --force-recreate api worker
+docker compose --profile automation up -d --no-deps --force-recreate scheduler
 docker compose logs -f scheduler worker
 ```
 

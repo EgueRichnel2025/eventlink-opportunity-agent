@@ -741,3 +741,36 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 3. Construire l’extraction d’assertions/preuves, le matching et la création contrôlée des opportunités canoniques.
 4. Construire les workflows personnalisés, les recommandations, la veille et le RAG, puis les contrats sortants EventLink.
 5. Diagnostiquer les interruptions RabbitMQ/occurrences manquées ; valider sauvegardes, restaurations, sécurité, charge, observabilité et CI.
+
+## 23 décembre 2026 — pagination Grants.gov durable
+
+### Contrat fournisseur vérifié
+
+- L’API officielle `search2` a été interrogée directement le 23 décembre 2026 avec `oppStatuses=posted`. La réponse indique `hitCount=804`, et le champ `startRecord` confirme l’offset demandé. Les requêtes commençant aux offsets 0 et 3 ont renvoyé des identifiants distincts.
+- Le connecteur envoie maintenant `startRecordNum` pour parcourir le jeu de résultats et valide les champs `hitCount`/`startRecord` avant d’accepter une page.
+
+### Pagination et persistance
+
+- Nouveau contrat `ConnectorPagination` : empreinte de requête, offset attendu, offset effectivement servi, prochain offset, total fournisseur, taille de page et empreinte des identifiants reçus.
+- Nouveau modèle PostgreSQL `source_discovery_cursors`, migration Alembic `0006_source_discovery_cursors`, port de repository et implémentation SQLAlchemy. La clé composite est `(source_id, query_fingerprint)` ; les offsets avancent par compare-and-swap, pour éviter qu’une livraison concurrente remplace silencieusement un curseur plus récent.
+- Le worker lit le curseur avant la découverte et ne l’avance qu’après la persistance réussie des publications. Une panne avant l’écriture du curseur provoque une reprise de la même page. Les flux RSS/Atom déclarent qu’ils n’ont pas besoin de curseur.
+- Le connecteur détecte une page immédiatement répétée, redémarre à zéro si un offset sauvegardé se trouve après la fin d’un jeu de résultats qui a diminué, puis revient à zéro après le dernier résultat afin de démarrer le balayage suivant. La pagination par offset ne fournit pas un snapshot cohérent si les résultats changent pendant un balayage ; l’identité source et les sweeps suivants restent nécessaires.
+
+### Validation réelle du premier cycle paginé
+
+- Configuration actuelle : maximum Grants.gov 10 fiches par exécution ; intervalle APScheduler de découverte 30 minutes. Le scheduler a lancé le premier cycle et le worker a obtenu HTTP 200 de `search2` puis des dix appels `fetchOpportunity`.
+- Après persistance : 13 publications uniques en base ; observations passées de 704 à 714 ; un curseur créé avec `next_start_record_num=10`, `total_results=804`, `last_page_start_record_num=0`, `last_page_size=10`. Les dix publications traitées étaient déjà connues ; elles ont ajouté des observations, sans créer de nouvelles identités.
+- À 10 fiches par exécution et 804 résultats stables, un balayage complet demande environ 81 cycles, soit environ 40 heures à l’intervalle actuel. Cette estimation n’est ni un engagement de fraîcheur ni une garantie de quota fournisseur.
+- Alembic `0006_source_discovery_cursors` a été appliquée à la base Compose. Les services API, worker et scheduler ont été reconstruits/recréés ; PostgreSQL et RabbitMQ n’ont pas été redémarrés. L’API renvoie encore HTTP 200 sur `/health/live` et `/health/ready`. Le journal du worker confirme l’avancement du curseur.
+
+### Contrôles qualité
+
+- Suite complète avec les tests PostgreSQL activés : **467 réussis, aucun ignoré** ; couverture **90,35 %**.
+- Ruff lint : succès ; Ruff format : 239 fichiers déjà formatés. Pyright strict : 0 erreur, 0 avertissement, 0 information.
+- `uv lock --check`, `uv build --no-sources`, Alembic offline upgrade jusqu’à head et downgrade `0006 -> 0005`, Compose standard et profil `automation` : succès.
+
+### Suite
+
+1. Laisser les balayages parcourir les pages restantes et mesurer la fraîcheur/couverture à travers plusieurs cycles.
+2. Qualifier d’autres sources qui couvrent le Bénin et l’Afrique francophone ; Brave Search reste non approuvé.
+3. Construire le pipeline d’extraction d’assertions, de preuves, de matching et de création des opportunités canoniques.

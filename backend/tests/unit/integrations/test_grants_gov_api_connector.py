@@ -1,5 +1,6 @@
 """Offline contract tests for the public Grants.gov REST API adapter."""
 
+import hashlib
 import json
 from datetime import date
 
@@ -61,6 +62,8 @@ async def test_discovery_searches_then_fetches_details_and_preserves_source_meta
                 headers={"content-type": "application/json; charset=utf-8"},
                 json=response_payload(
                     {
+                        "hitCount": 1,
+                        "startRecord": 0,
                         "oppHits": [
                             {
                                 "id": "365001",
@@ -73,7 +76,7 @@ async def test_discovery_searches_then_fetches_details_and_preserves_source_meta
                                 "oppStatus": "posted",
                                 "docType": "synopsis",
                             }
-                        ]
+                        ],
                     }
                 ),
             )
@@ -226,3 +229,191 @@ def test_connector_declares_detail_fetch_as_a_separate_governed_operation() -> N
     import asyncio
 
     asyncio.run(client.aclose())
+
+
+@pytest.mark.asyncio
+async def test_discovery_uses_persisted_offset_and_returns_next_page_cursor() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path.endswith("/search2"):
+            body = json.loads(request.content)
+            assert body["rows"] == 2
+            assert body["startRecordNum"] == 3
+            return httpx.Response(
+                200,
+                headers={"content-type": "application/json"},
+                json=response_payload(
+                    {
+                        "hitCount": 10,
+                        "startRecord": 3,
+                        "oppHits": [
+                            {"id": "510001", "title": "First page-three item"},
+                            {"id": "510002", "title": "Second page-three item"},
+                        ],
+                    }
+                ),
+            )
+        opportunity_id = json.loads(request.content)["opportunityId"]
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            json=response_payload(
+                {
+                    "id": opportunity_id,
+                    "opportunityTitle": f"Opportunity {opportunity_id}",
+                    "synopsis": {"agencyName": "Test Agency"},
+                }
+            ),
+        )
+
+    connector, client = connector_for(handler)
+    try:
+        result = await connector.discover(
+            ConnectorDiscoveryRequest(
+                query_id=None,
+                job_id=None,
+                limit=2,
+                start_record_num=3,
+            )
+        )
+    finally:
+        await client.aclose()
+
+    assert len(requests) == 3
+    page = result.pagination
+    assert page is not None
+    assert page.expected_start_record_num == 3
+    assert page.page_start_record_num == 3
+    assert page.next_start_record_num == 5
+    assert page.total_results == 10
+    assert page.page_size == 2
+    assert page.query_fingerprint == connector.discovery_cursor_key(
+        ConnectorDiscoveryRequest(query_id=None, job_id=None, limit=2, start_record_num=3)
+    )
+    assert page.page_fingerprint == hashlib.sha256(b"[510001,510002]").hexdigest()
+    assert [item.identity.external_item_id for item in result.items] == ["510001", "510002"]
+
+
+@pytest.mark.asyncio
+async def test_discovery_wraps_cursor_after_last_page() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/search2"):
+            assert json.loads(request.content)["startRecordNum"] == 8
+            return httpx.Response(
+                200,
+                headers={"content-type": "application/json"},
+                json=response_payload(
+                    {
+                        "hitCount": 10,
+                        "startRecord": 8,
+                        "oppHits": [{"id": "510009"}, {"id": "510010"}],
+                    }
+                ),
+            )
+        opportunity_id = json.loads(request.content)["opportunityId"]
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            json=response_payload({"id": opportunity_id, "opportunityTitle": "Last page"}),
+        )
+
+    connector, client = connector_for(handler)
+    try:
+        result = await connector.discover(
+            ConnectorDiscoveryRequest(query_id=None, job_id=None, limit=2, start_record_num=8)
+        )
+    finally:
+        await client.aclose()
+
+    assert result.pagination is not None
+    assert result.pagination.next_start_record_num == 0
+    assert result.pagination.page_size == 2
+
+
+@pytest.mark.asyncio
+async def test_discovery_restarts_at_zero_when_saved_offset_is_past_shrunk_result_set() -> None:
+    search_offsets: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/search2"):
+            offset = json.loads(request.content)["startRecordNum"]
+            search_offsets.append(offset)
+            if offset > 0:
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "application/json"},
+                    json=response_payload({"hitCount": 2, "startRecord": offset, "oppHits": []}),
+                )
+            return httpx.Response(
+                200,
+                headers={"content-type": "application/json"},
+                json=response_payload(
+                    {"hitCount": 2, "startRecord": 0, "oppHits": [{"id": "510001"}]}
+                ),
+            )
+        opportunity_id = json.loads(request.content)["opportunityId"]
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            json=response_payload({"id": opportunity_id, "opportunityTitle": "Restarted page"}),
+        )
+
+    connector, client = connector_for(handler)
+    try:
+        result = await connector.discover(
+            ConnectorDiscoveryRequest(query_id=None, job_id=None, limit=1, start_record_num=50)
+        )
+    finally:
+        await client.aclose()
+
+    assert search_offsets == [50, 0]
+    assert result.pagination is not None
+    assert result.pagination.expected_start_record_num == 50
+    assert result.pagination.page_start_record_num == 0
+    assert result.pagination.next_start_record_num == 1
+
+
+@pytest.mark.asyncio
+async def test_discovery_rejects_a_repeated_page_before_fetching_details() -> None:
+    requests: list[httpx.Request] = []
+    repeated_fingerprint = hashlib.sha256(b"[510001]").hexdigest()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            json=response_payload(
+                {"hitCount": 10, "startRecord": 5, "oppHits": [{"id": "510001"}]}
+            ),
+        )
+
+    connector, client = connector_for(handler)
+    try:
+        with pytest.raises(SourceConnectorFailure) as captured:
+            await connector.discover(
+                ConnectorDiscoveryRequest(
+                    query_id=None,
+                    job_id=None,
+                    limit=1,
+                    start_record_num=5,
+                    previous_page_fingerprint=repeated_fingerprint,
+                )
+            )
+    finally:
+        await client.aclose()
+
+    assert captured.value.code == "GRANTS_GOV_PAGINATION_STALLED"
+    assert captured.value.operational_status is OperationalStatus.DEGRADED
+    assert len(requests) == 1
+
+
+def test_discovery_rejects_invalid_or_negative_pagination_state() -> None:
+    with pytest.raises(ValueError):
+        ConnectorDiscoveryRequest(query_id=None, job_id=None, start_record_num=-1)
+    with pytest.raises(ValueError):
+        ConnectorDiscoveryRequest(
+            query_id=None, job_id=None, previous_page_fingerprint="not-a-digest"
+        )

@@ -15,6 +15,7 @@ from opportunity_agent.application.contracts.connectors.source_connector import 
     ConnectorDiscoveryRequest,
     ConnectorDiscoveryResult,
     ConnectorHealthResult,
+    ConnectorPagination,
 )
 from opportunity_agent.application.errors.source_connector_failure import SourceConnectorFailure
 from opportunity_agent.domain.shared.identifiers import EntityId
@@ -148,26 +149,80 @@ class GrantsGovApiConnector:
             bytes_received=byte_count,
         )
 
-    async def discover(self, request: ConnectorDiscoveryRequest) -> ConnectorDiscoveryResult:
-        """Search posted opportunities and fetch a bounded set of detail records."""
-        result_limit = min(request.limit, self._max_results)
-        search_body: dict[str, object] = {
-            "rows": result_limit,
-            "oppStatuses": "posted",
-            "startRecordNum": 0,
+    def discovery_cursor_key(self, request: ConnectorDiscoveryRequest) -> str:
+        """Fingerprint the stable search filters, excluding per-run execution IDs."""
+        query = {
+            "connector": self.connector_id,
+            "query_version": 1,
+            "opp_statuses": "posted",
+            "keyword": request.keyword,
         }
-        if request.keyword is not None:
-            search_body["keyword"] = request.keyword
+        return hashlib.sha256(
+            json.dumps(query, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
 
-        search_data, search_bytes = await self._post_json(_SEARCH_URL, search_body)
-        raw_hits = search_data.get("oppHits", [])
-        if not isinstance(raw_hits, list):
-            raise self._invalid_response("GRANTS_GOV_SEARCH_SHAPE_INVALID")
+    async def discover(self, request: ConnectorDiscoveryRequest) -> ConnectorDiscoveryResult:
+        """Fetch one bounded page, then retrieve details for its valid opportunity IDs."""
+        result_limit = min(request.limit, self._max_results)
+        query_fingerprint = self.discovery_cursor_key(request)
+
+        async def search_page(start_record_num: int) -> tuple[dict[str, object], int]:
+            body: dict[str, object] = {
+                "rows": result_limit,
+                "oppStatuses": "posted",
+                "startRecordNum": start_record_num,
+            }
+            if request.keyword is not None:
+                body["keyword"] = request.keyword
+            data, byte_count = await self._post_json(_SEARCH_URL, body)
+            hit_count = self._nonnegative_integer(data.get("hitCount"))
+            returned_start = self._nonnegative_integer(data.get("startRecord"))
+            raw_page = data.get("oppHits")
+            if hit_count is None:
+                raise self._invalid_response("GRANTS_GOV_HIT_COUNT_INVALID")
+            if returned_start is None or returned_start != start_record_num:
+                raise self._invalid_response("GRANTS_GOV_START_RECORD_MISMATCH")
+            if not isinstance(raw_page, list):
+                raise self._invalid_response("GRANTS_GOV_SEARCH_SHAPE_INVALID")
+            return data, byte_count
+
+        effective_start = request.start_record_num
+        search_data, total_bytes = await search_page(effective_start)
+        hit_count = self._nonnegative_integer(search_data.get("hitCount"))
+        assert hit_count is not None
+        raw_hits = cast(list[object], search_data["oppHits"])
+
+        # The result set may shrink between scheduled pages. Restart from page zero
+        # instead of repeatedly returning an empty page at an obsolete offset.
+        if not raw_hits and effective_start > 0 and hit_count > 0:
+            effective_start = 0
+            search_data, page_bytes = await search_page(effective_start)
+            total_bytes += page_bytes
+            hit_count = self._nonnegative_integer(search_data.get("hitCount"))
+            assert hit_count is not None
+            raw_hits = cast(list[object], search_data["oppHits"])
+
+        page_ids: list[int] = []
+        for raw_hit in raw_hits:
+            hit = _mapping(raw_hit)
+            if hit is None:
+                continue
+            opportunity_id = self._opportunity_id(hit.get("id"))
+            if opportunity_id is not None:
+                page_ids.append(opportunity_id)
+
+        page_fingerprint = hashlib.sha256(
+            json.dumps(page_ids, separators=(",", ":")).encode("ascii")
+        ).hexdigest()
+        if page_ids and page_fingerprint == request.previous_page_fingerprint:
+            raise SourceConnectorFailure(
+                code="GRANTS_GOV_PAGINATION_STALLED",
+                operational_status=OperationalStatus.DEGRADED,
+            )
 
         retrieved_at = datetime.now(UTC)
         items: list[SourceItem] = []
-        total_bytes = search_bytes
-        for raw_hit in cast(list[object], raw_hits)[:result_limit]:
+        for raw_hit in raw_hits[:result_limit]:
             hit = _mapping(raw_hit)
             if hit is None:
                 continue
@@ -190,13 +245,36 @@ class GrantsGovApiConnector:
                 )
             )
 
+        page_end = effective_start + len(raw_hits)
+        next_start = 0 if not raw_hits or page_end >= hit_count else page_end
+        pagination = ConnectorPagination(
+            query_fingerprint=query_fingerprint,
+            expected_start_record_num=request.start_record_num,
+            page_start_record_num=effective_start,
+            next_start_record_num=next_start,
+            total_results=hit_count,
+            page_size=len(raw_hits),
+            page_fingerprint=page_fingerprint,
+        )
         return ConnectorDiscoveryResult(
             source_id=self._source_id,
             retrieved_at=retrieved_at,
             content_type=self.content_type,
             bytes_received=total_bytes,
             items=tuple(items),
+            pagination=pagination,
         )
+
+    @staticmethod
+    def _nonnegative_integer(value: object) -> int | None:
+        """Parse a non-negative provider count without accepting booleans or floats."""
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            return value if value >= 0 else None
+        if isinstance(value, str) and value.isdigit():
+            return int(value)
+        return None
 
     async def _post_json(
         self,

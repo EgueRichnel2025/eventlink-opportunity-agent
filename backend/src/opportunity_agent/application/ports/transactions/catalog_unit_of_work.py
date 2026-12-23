@@ -8,6 +8,9 @@ from opportunity_agent.application.ports.repositories.catalog_repositories impor
     SourceItemObservationRepository,
     SourceItemRepository,
 )
+from opportunity_agent.application.ports.repositories.source_discovery_cursor_repository import (
+    SourceDiscoveryCursorRepository,
+)
 from opportunity_agent.application.ports.repositories.source_governance_repositories import (
     SourceAuthorizationRepository,
 )
@@ -32,6 +35,11 @@ class CatalogUnitOfWork(Protocol):
     @property
     def source_operational_states(self) -> SourceOperationalStateRepository:
         """Repository for the latest technical status of each registered source."""
+        ...
+
+    @property
+    def source_discovery_cursors(self) -> SourceDiscoveryCursorRepository:
+        """Repository for resumable provider pagination, keyed by source and query."""
         ...
 
     @property

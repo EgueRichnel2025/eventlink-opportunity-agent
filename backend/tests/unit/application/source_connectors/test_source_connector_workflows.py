@@ -75,6 +75,9 @@ class FakeConnector:
         self.health_failure: SourceConnectorFailure | None = None
         self.discovery_failure: SourceConnectorFailure | None = None
 
+    def discovery_cursor_key(self, request) -> str | None:
+        return None
+
     async def check_health(self) -> ConnectorHealthResult:
         self.health_calls += 1
         if self.health_failure is not None:

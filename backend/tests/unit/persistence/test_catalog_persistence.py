@@ -133,6 +133,7 @@ def test_catalog_tables_compile_with_versioned_parent_pointers_and_source_links(
         "source_authorizations",
         "source_authorization_versions",
         "source_operational_states",
+        "source_discovery_cursors",
         "canonical_opportunities",
         "canonical_opportunity_versions",
         "canonical_opportunity_source_links",
@@ -150,6 +151,9 @@ def test_catalog_tables_compile_with_versioned_parent_pointers_and_source_links(
     assert "TIMESTAMP WITH TIME ZONE" in ddl["source_item_versions"]
     assert "DATE" in ddl["source_item_versions"]
     assert "JSONB" in ddl["source_item_versions"]
+    assert "FOREIGN KEY(source_id)" in ddl["source_discovery_cursors"]
+    assert "PRIMARY KEY (source_id, query_fingerprint)" in ddl["source_discovery_cursors"]
+    assert "CHECK (next_start_record_num >= 0)" in ddl["source_discovery_cursors"]
     source_pointer = next(
         constraint
         for constraint in Base.metadata.tables["source_items"].constraints

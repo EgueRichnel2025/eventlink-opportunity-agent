@@ -1,5 +1,6 @@
 """Command for one governance-controlled connector discovery run."""
 
+import re
 from dataclasses import dataclass
 
 from opportunity_agent.domain.shared.identifiers import EntityId
@@ -15,6 +16,8 @@ class DiscoverSourceItemsCommand:
     job_id: EntityId | None = None
     limit: int = 25
     keyword: str | None = None
+    start_record_num: int = 0
+    previous_page_fingerprint: str | None = None
 
     def __post_init__(self) -> None:
         normalized = self.purpose.strip()
@@ -27,4 +30,10 @@ class DiscoverSourceItemsCommand:
             if not keyword or len(keyword) > 500:
                 raise ValueError("Discovery keyword must contain between 1 and 500 characters.")
             object.__setattr__(self, "keyword", keyword)
+        if type(self.start_record_num) is not int or not 0 <= self.start_record_num <= 1_000_000:
+            raise ValueError("Discovery start record must be between 0 and 1000000.")
+        if self.previous_page_fingerprint is not None and not re.fullmatch(
+            r"[0-9a-f]{64}", self.previous_page_fingerprint
+        ):
+            raise ValueError("Previous page fingerprint must be a lowercase SHA-256 digest.")
         object.__setattr__(self, "purpose", normalized)
