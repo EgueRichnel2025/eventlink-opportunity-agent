@@ -211,7 +211,15 @@ def _classification_to_json(
         "funding_coverage": value.funding_coverage,
         "confidence": value.confidence,
         "evidence": [
-            {"field": item.field, "explanation": item.explanation} for item in value.evidence
+            {
+                "field": item.field,
+                "explanation": item.explanation,
+                "source_item_id": str(item.source_item_id) if item.source_item_id else None,
+                "source_item_version": item.source_item_version,
+                "assertion_ids": [str(identifier) for identifier in item.assertion_ids],
+                "evidence_ids": [str(identifier) for identifier in item.evidence_ids],
+            }
+            for item in value.evidence
         ],
     }
 
@@ -272,13 +280,77 @@ def _classification_from_json(value: object) -> OpportunityClassification | None
         item = cast(dict[str, object], raw_item)
         field = item.get("field")
         explanation = item.get("explanation")
+        legacy_fields = {"field", "explanation"}
+        provenance_fields = {
+            "field",
+            "explanation",
+            "source_item_id",
+            "source_item_version",
+            "assertion_ids",
+            "evidence_ids",
+        }
         if (
-            set(item) != {"field", "explanation"}
+            frozenset(item) not in {frozenset(legacy_fields), frozenset(provenance_fields)}
             or not isinstance(field, str)
             or not isinstance(explanation, str)
         ):
             raise PersistenceMappingError("Stored opportunity classification evidence is invalid.")
-        typed_evidence.append(ClassificationEvidence(field=field, explanation=explanation))
+        source_item_id: EntityId | None = None
+        source_item_version: int | None = None
+        assertion_ids: tuple[EntityId, ...] = ()
+        evidence_ids: tuple[EntityId, ...] = ()
+        if set(item) == provenance_fields:
+            raw_source_id = item.get("source_item_id")
+            raw_source_version = item.get("source_item_version")
+            raw_assertion_ids = item.get("assertion_ids")
+            raw_evidence_ids = item.get("evidence_ids")
+            assertion_id_items = (
+                cast(list[object], raw_assertion_ids) if isinstance(raw_assertion_ids, list) else []
+            )
+            evidence_id_items = (
+                cast(list[object], raw_evidence_ids) if isinstance(raw_evidence_ids, list) else []
+            )
+            if (
+                (raw_source_id is not None and not isinstance(raw_source_id, str))
+                or (raw_source_version is not None and type(raw_source_version) is not int)
+                or not isinstance(raw_assertion_ids, list)
+                or not all(isinstance(identifier, str) for identifier in assertion_id_items)
+                or not isinstance(raw_evidence_ids, list)
+                or not all(isinstance(identifier, str) for identifier in evidence_id_items)
+            ):
+                raise PersistenceMappingError(
+                    "Stored opportunity classification evidence provenance is invalid."
+                )
+            try:
+                source_item_id = (
+                    EntityId(UUID(raw_source_id)) if raw_source_id is not None else None
+                )
+                source_item_version = raw_source_version
+                assertion_ids = tuple(
+                    EntityId(UUID(cast(str, identifier))) for identifier in assertion_id_items
+                )
+                evidence_ids = tuple(
+                    EntityId(UUID(cast(str, identifier))) for identifier in evidence_id_items
+                )
+            except ValueError as error:
+                raise PersistenceMappingError(
+                    "Stored opportunity classification evidence identifiers are invalid."
+                ) from error
+        try:
+            typed_evidence.append(
+                ClassificationEvidence(
+                    field=field,
+                    explanation=explanation,
+                    source_item_id=source_item_id,
+                    source_item_version=source_item_version,
+                    assertion_ids=assertion_ids,
+                    evidence_ids=evidence_ids,
+                )
+            )
+        except (DomainError, TypeError, ValueError) as error:
+            raise PersistenceMappingError(
+                "Stored opportunity classification evidence cannot be reconstructed."
+            ) from error
     try:
         return OpportunityClassification(
             classifier_version=cast(str, payload["classifier_version"]),

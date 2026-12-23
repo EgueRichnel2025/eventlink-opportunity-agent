@@ -2,6 +2,7 @@
 
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -704,3 +705,75 @@ async def test_list_current_opportunities_for_unknown_source_item_returns_empty(
 
     assert opportunities == ()
     session.execute.assert_awaited_once()
+
+
+def test_canonical_classification_snapshot_round_trip_preserves_exact_evidence_references() -> None:
+    source_item_id = new_entity_id()
+    assertion_id = new_entity_id()
+    evidence_id = new_entity_id()
+    classification = OpportunityClassification(
+        classifier_version="1.0.0",
+        opportunity_type="SCHOLARSHIP",
+        target_audience="STUDENTS",
+        audience_segments=("undergraduate",),
+        student_relevance="DIRECT",
+        student_relevance_score=90,
+        international_individual_eligibility="NOT_STATED",
+        international_organization_eligibility="NOT_STATED",
+        foreign_components_allowed=None,
+        funding_coverage="NOT_SPECIFIED",
+        confidence="HIGH",
+        evidence=(
+            ClassificationEvidence(
+                field="title",
+                explanation="The title names a scholarship.",
+                source_item_id=source_item_id,
+                source_item_version=2,
+                assertion_ids=(assertion_id,),
+                evidence_ids=(evidence_id,),
+            ),
+        ),
+    )
+    opportunity = make_opportunity({source_item_id}, classification=classification)
+    aggregate = CanonicalOpportunityModel(
+        opportunity_id=opportunity.opportunity_id,
+        current_version=1,
+        current_status=opportunity.status.value,
+        created_at=opportunity.created_at,
+    )
+    version = _opportunity_version_to_model(opportunity)
+
+    restored = canonical_opportunity_from_models(aggregate, version, (source_item_id,))
+
+    assert restored.classification == classification
+    reference = restored.classification.evidence[0] if restored.classification else None
+    assert reference is not None
+    assert reference.source_item_id == source_item_id
+    assert reference.source_item_version == 2
+    assert reference.assertion_ids == (assertion_id,)
+    assert reference.evidence_ids == (evidence_id,)
+
+
+def test_canonical_classification_snapshot_reads_legacy_explanation_only_evidence() -> None:
+    opportunity = make_opportunity(classification=make_classification())
+    aggregate = CanonicalOpportunityModel(
+        opportunity_id=opportunity.opportunity_id,
+        current_version=1,
+        current_status=opportunity.status.value,
+        created_at=opportunity.created_at,
+    )
+    version = _opportunity_version_to_model(opportunity)
+    assert version.classification is not None
+    legacy = dict(version.classification)
+    evidence = cast(list[dict[str, object]], legacy["evidence"])
+    legacy["evidence"] = [
+        {"field": item["field"], "explanation": item["explanation"]} for item in evidence
+    ]
+    version.classification = legacy
+
+    restored = canonical_opportunity_from_models(
+        aggregate, version, tuple(opportunity.source_item_ids)
+    )
+
+    assert restored.classification is not None
+    assert all(item.source_item_id is None for item in restored.classification.evidence)
