@@ -10218,3 +10218,9 @@ Cette étape ne crée encore aucun `MatchCandidate` et ne fusionne aucune opport
 ### État de validation
 
 La migration `0008_canonical_classification` est appliquée à la base Compose locale et les contrôles ciblés (91 tests, Ruff, Pyright strict) sont réussis. Le nouveau code du worker est pour l'instant validé en tests unitaires seulement ; son déploiement dans l'image Compose et son essai runtime contrôlé par RabbitMQ/Dramatiq restent à effectuer.
+
+### Validation runtime de la projection — 23 décembre 2026
+
+Après correction de la corrélation SQL dans le repository, une page réelle Grants.gov a été consommée par Dramatiq. Dix publications ont reçu leurs assertions et preuves ; dix projections ont terminé ; dix opportunités canoniques et dix snapshots classifiés ont été écrits. Le curseur a progressé de 90 à 100 sur 804 résultats. Un contrôle PostgreSQL vérifie les références d'assertions/preuves dans la classification et les versions source associées.
+
+Le premier essai avait mis au jour une régression de compilation SQL malgré des tests unitaires mockés ; un test de compilation PostgreSQL est désormais ajouté pour la requête `EXISTS`. Une entrée reste visible dans `source-connectors.XQ` et n'a pas été purgée ; elle doit être inspectée séparément.

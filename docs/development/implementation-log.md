@@ -860,3 +860,12 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 1. Reconstruire l'image applicative puis exécuter un essai contrôlé RabbitMQ/Dramatiq d'une page Grants.gov pour vérifier les compteurs canoniques, les liens vers preuves, le résultat de projection et l'avancement du curseur.
 2. Générer des `MatchCandidate` versionnés à partir des publications/opportunités candidates sans fusion automatique ; appliquer ensuite `MatchDecisionPolicy`, les preuves d'identité et les contraintes `cannot-link`.
 3. Ajouter une voie de revue pour les publications ambiguës et les opportunités qui manquent de titre explicite ou de preuves suffisantes.
+
+## 23 décembre 2026 — validation runtime réelle de la projection canonique
+
+- Le premier essai contrôlé a révélé un défaut SQL dans `list_current_for_source_item` : SQLAlchemy auto-corrélait la sous-requête `EXISTS` et supprimait sa clause `FROM`. Le worker a bien persisté les assertions, mais la projection échouait avant toute création canonique ; le curseur n'a pas avancé sur cette exécution.
+- Correctif `da6936e` : la sous-requête déclare explicitement `.correlate(CanonicalOpportunityModel)`. Un test compile maintenant la requête avec le dialecte PostgreSQL pour détecter ce type de régression. Suite du repository : 29 tests réussis ; Ruff et Pyright strict : aucune erreur.
+- Après reconstruction de l'image et redémarrage du seul worker, un message Dramatiq contrôlé a parcouru la page Grants.gov dont l'offset attendu était 90. Observations worker : `search2` HTTP 200, dix appels `fetchOpportunity` HTTP 200, dix extractions terminées, dix projections canoniques terminées, puis `Advanced source discovery cursor.`
+- Résultat PostgreSQL après le message : 10 `canonical_opportunities`, 10 `canonical_opportunity_versions`, 10 snapshots avec classification JSONB, 932 assertions, 932 preuves ; curseur `100/804`. Le contrôle SQL complémentaire vérifie les références de classification vers les assertions/preuves et la cohérence des liens de version source.
+- État Compose après l'essai : API, PostgreSQL, RabbitMQ, scheduler et worker actifs ; PostgreSQL et RabbitMQ n'ont pas été redémarrés pendant cette séquence. API `/health/live` et `/health/ready` répondent toujours correctement.
+- Observation à traiter séparément : la file RabbitMQ `source-connectors.XQ` affichait un message prêt et aucun message non acquitté. Il n'a pas été consommé ni purgé pendant cette validation ; son origine doit être examinée avant de considérer la file de quarantaine comme vide.
