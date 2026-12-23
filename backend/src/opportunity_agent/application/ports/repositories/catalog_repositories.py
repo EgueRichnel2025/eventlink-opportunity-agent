@@ -79,6 +79,14 @@ class CanonicalOpportunityRepository(Protocol):
         """Return every current canonical opportunity linked to this source item."""
         ...
 
+    async def get_linked_source_item_version(
+        self,
+        opportunity_id: EntityId,
+        source_item_id: EntityId,
+    ) -> int | None:
+        """Return the exact source version linked in this opportunity's current snapshot."""
+        ...
+
     async def add_initial(self, opportunity: CanonicalOpportunity) -> None:
         """Persist a new candidate aggregate, version one, and all initial source links."""
 

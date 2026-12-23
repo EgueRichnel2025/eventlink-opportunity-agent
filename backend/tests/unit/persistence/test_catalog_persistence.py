@@ -777,3 +777,29 @@ def test_canonical_classification_snapshot_reads_legacy_explanation_only_evidenc
 
     assert restored.classification is not None
     assert all(item.source_item_id is None for item in restored.classification.evidence)
+
+
+@pytest.mark.asyncio
+async def test_get_linked_source_item_version_reads_current_snapshot_version() -> None:
+    opportunity_id = new_entity_id()
+    source_item_id = new_entity_id()
+    result = SimpleNamespace(scalar_one_or_none=Mock(return_value=7))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+    repository = SqlAlchemyCanonicalOpportunityRepository(session)
+
+    version = await repository.get_linked_source_item_version(opportunity_id, source_item_id)
+
+    assert version == 7
+    session.execute.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_get_linked_source_item_version_returns_none_when_not_in_current_snapshot() -> None:
+    result = SimpleNamespace(scalar_one_or_none=Mock(return_value=None))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+    repository = SqlAlchemyCanonicalOpportunityRepository(session)
+
+    version = await repository.get_linked_source_item_version(new_entity_id(), new_entity_id())
+
+    assert version is None
+    session.execute.assert_awaited_once()

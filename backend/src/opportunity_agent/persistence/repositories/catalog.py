@@ -793,6 +793,29 @@ class SqlAlchemyCanonicalOpportunityRepository:
             for _, (aggregate, version, source_ids) in sorted(grouped.items())
         )
 
+    async def get_linked_source_item_version(
+        self,
+        opportunity_id: EntityId,
+        source_item_id: EntityId,
+    ) -> int | None:
+        """Read the source publication version captured by the current canonical snapshot."""
+        statement = (
+            select(CanonicalOpportunitySourceLinkModel.source_item_version)
+            .join(
+                CanonicalOpportunityModel,
+                CanonicalOpportunityModel.opportunity_id
+                == CanonicalOpportunitySourceLinkModel.opportunity_id,
+            )
+            .where(
+                CanonicalOpportunityModel.opportunity_id == _uuid(opportunity_id),
+                CanonicalOpportunitySourceLinkModel.source_item_id == _uuid(source_item_id),
+                CanonicalOpportunitySourceLinkModel.attached_in_version
+                == CanonicalOpportunityModel.current_version,
+            )
+        )
+        result = await self._session.execute(statement)
+        return result.scalar_one_or_none()
+
     async def get_version(
         self,
         opportunity_id: EntityId,
