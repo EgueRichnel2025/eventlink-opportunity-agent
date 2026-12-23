@@ -172,6 +172,30 @@ class CanonicalOpportunity:
             version=self.version.next(),
         )
 
+    def refresh_source_item_revision(
+        self,
+        source_item_id: EntityId,
+        *,
+        at: datetime,
+    ) -> CanonicalOpportunity:
+        """Append a snapshot when an already-linked source item gains a new version."""
+        _require_aware(at, "at")
+        if source_item_id not in self.source_item_ids:
+            raise InvariantViolation(
+                "OPPORTUNITY_SOURCE_ITEM_NOT_LINKED",
+                "Only an already-linked source item can refresh canonical provenance.",
+            )
+        if at < self.updated_at:
+            raise InvariantViolation(
+                "OPPORTUNITY_UPDATE_OUT_OF_ORDER",
+                "An older source revision cannot replace a newer canonical version.",
+            )
+        return replace(
+            self,
+            updated_at=at,
+            version=self.version.next(),
+        )
+
     def transition_to(
         self,
         target: OpportunityStatus,

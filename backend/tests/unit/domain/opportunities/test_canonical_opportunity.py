@@ -331,3 +331,36 @@ def test_details_revision_keeps_existing_classification_when_omitted() -> None:
 
     assert revised.version == OpportunityVersion(2)
     assert revised.classification is classification
+
+
+def test_refreshing_linked_source_revision_advances_version_without_changing_details() -> None:
+    opportunity = make_opportunity()
+    source_item_id = next(iter(opportunity.source_item_ids))
+
+    refreshed = opportunity.refresh_source_item_revision(
+        source_item_id,
+        at=NOW + timedelta(minutes=1),
+    )
+
+    assert refreshed.version == OpportunityVersion(2)
+    assert refreshed.source_item_ids == opportunity.source_item_ids
+    assert refreshed.title == opportunity.title
+    assert refreshed.classification == opportunity.classification
+    assert refreshed.updated_at == NOW + timedelta(minutes=1)
+
+
+def test_refreshing_unlinked_source_revision_is_rejected() -> None:
+    opportunity = make_opportunity()
+
+    with pytest.raises(InvariantViolation, match="already-linked"):
+        opportunity.refresh_source_item_revision(new_entity_id(), at=NOW + timedelta(minutes=1))
+
+
+def test_classification_evidence_requires_complete_versioned_provenance() -> None:
+    with pytest.raises(InvariantViolation, match="Source provenance"):
+        ClassificationEvidence(
+            field="title",
+            explanation="Explicit title evidence.",
+            source_item_id=new_entity_id(),
+            source_item_version=1,
+        )
