@@ -10193,3 +10193,28 @@ La validation a été répétée par le vrai message Dramatiq `discover_source_i
 ### Contrats retenus pour la passerelle canonique (23 décembre 2026)
 
 La création d'un candidat canonique partira exclusivement des assertions explicites et d'une classification déterministe traçable. Les facettes de classification devront être conservées dans chaque snapshot canonique. Le rattachement à un `source_item_id` doit être recherché sans ambiguïté et les liens devront pointer vers les versions exactes des publications ; une nouvelle version source déclenchera une nouvelle version canonique même sans changement des champs affichés. Enfin, les scores de similarité ne pourront ordonner les candidats que : la politique `MatchDecisionPolicy` et ses ancres d'identité/cannot-link demeurent seules responsables des décisions de rapprochement.
+
+
+## Projection canonique depuis les assertions explicites — 23 décembre 2026
+
+### Contrat implémenté
+
+La passerelle `ProjectSourceItemOpportunity` lit un lot d'assertions par identifiant de publication, version source et versions d'extracteur exactes. Les seuls faits projetables sont ceux dont l'évaluation de champ et l'assertion individuelle sont toutes deux `EXPLICIT`. Les états `INFERRED`, `MISSING` et `CONFLICTING` ne sont jamais traités comme une valeur fiable. Sans titre explicite, aucune opportunité canonique n'est créée.
+
+La classification déterministe conserve ses facettes dans `canonical_opportunity_versions.classification` (JSONB). Chaque justification peut référencer l'identifiant de publication, sa version, les identifiants d'assertion et les identifiants de preuve. Les mappings acceptent encore les anciennes justifications sans ces champs pour préserver les snapshots déjà écrits.
+
+Les chemins structurés retenus sont `opportunity.title`, `opportunity.organizer`, `eligibility.applicant_types`, `eligibility.description`, `funding.instruments`, `funding.categories`, `funding.cost_sharing`, `funding.award_floor` et `funding.award_ceiling`. Les valeurs alimentent `OpportunityRelevancePolicy` uniquement lorsqu'elles sont explicites et correctement typées. Une classification ne constitue pas une décision d'éligibilité.
+
+### Idempotence et mises à jour
+
+Le repository recherche tous les agrégats courants liés à un `source_item_id` et lit la version source exacte capturée dans le snapshot courant. Une répétition du même lot reste `UNCHANGED`. Une nouvelle version source actualise les liens et produit un nouveau snapshot canonique même si le titre, la catégorie et l'organisateur ne changent pas. Une version périmée est ignorée. Plusieurs agrégats déjà liés à la même publication produisent un résultat `AMBIGUOUS` ; aucun n'est choisi automatiquement.
+
+Le worker réserve la projection au connecteur `grants-gov-api-v1`. Il appelle l'extraction gouvernée, puis le projecteur, avant de faire avancer le curseur Grants.gov. Une exception de projection bloque donc l'avancement de la page et permet la reprise. Les autres connecteurs ne sont pas redirigés vers ce parseur spécifique.
+
+### Frontière restante : rapprochement
+
+Cette étape ne crée encore aucun `MatchCandidate` et ne fusionne aucune opportunité. Le prochain composant devra produire des candidats de matching versionnés, conserver les scores comme signaux de classement seulement, et laisser `MatchDecisionPolicy` statuer avec ses ancres d'identité fiables et ses contraintes `cannot-link`. Une similarité textuelle ou sémantique ne prouve jamais à elle seule que deux publications représentent la même opportunité.
+
+### État de validation
+
+La migration `0008_canonical_classification` est appliquée à la base Compose locale et les contrôles ciblés (91 tests, Ruff, Pyright strict) sont réussis. Le nouveau code du worker est pour l'instant validé en tests unitaires seulement ; son déploiement dans l'image Compose et son essai runtime contrôlé par RabbitMQ/Dramatiq restent à effectuer.

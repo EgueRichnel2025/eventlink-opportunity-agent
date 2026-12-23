@@ -822,3 +822,41 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 - La table `canonical_opportunity_source_links` conserve les liens par version et leur `source_item_version`. À chaque révision canonique, le repository résout les versions courantes de toutes les publications liées et écrit les nouveaux liens dans le snapshot ; la passerelle devra déclencher une révision même lorsque les champs descriptifs sont inchangés mais que la version source a évolué.
 - `MatchCandidate` est déjà versionné des deux côtés et documente explicitement que le score de récupération n'est pas une décision d'identité. La politique n'autorise `SAME_OPPORTUNITY` qu'avec un identifiant d'événement fiable, une URL canonique commune, ou la combinaison organisateur + fenêtre d'occurrence ; les contraintes `cannot-link` restent prioritaires.
 - Découpage retenu pour la suite : (1) persister la classification dans les snapshots canoniques, (2) retrouver de manière non ambiguë un agrégat par publication source et actualiser les liens de version, (3) projeter les assertions explicites en candidat canonique, (4) générer des candidats de matching sans fusion automatique sur score seul.
+
+## 23 décembre 2026 — projection explicite des assertions vers le catalogue canonique
+
+### Classification et provenance versionnées
+
+- `CanonicalOpportunity` conserve désormais une `OpportunityClassification` structurée dans chaque snapshot. Une différence réelle de classification incrémente la version canonique ; une révision descriptive sans nouvelle classification conserve la classification précédente.
+- Migration Alembic `0008_canonical_classification` : colonne JSONB nullable `canonical_opportunity_versions.classification`. Le mapping valide strictement les clés et types du payload, et continue de lire les anciens snapshots dont les justifications ne contiennent que `field` et `explanation`.
+- `ClassificationEvidence` peut référencer le `source_item_id`, la version source, les identifiants d'assertion et les identifiants de preuve. La validation refuse une provenance partielle ou des identifiants répétés. Le mapping JSONB écrit et relit ces identifiants exactement.
+- Le repository canonique expose `list_current_for_source_item` (tous les agrégats courants liés à une publication, associations complètes en une requête) et `get_linked_source_item_version` (version exacte capturée dans le snapshot courant).
+- L'agrégat expose `refresh_source_item_revision` : une nouvelle version de publication déjà liée peut produire une nouvelle version canonique même si les champs visibles n'ont pas changé.
+
+### Cas d'usage de projection
+
+- Nouveau cas d'usage `ProjectSourceItemOpportunity`. Il lit exclusivement le lot d'assertions correspondant à la version exacte du SourceItem et aux versions exactes analyzer/prompt/schema.
+- Seules les évaluations `EXPLICIT` contenant une assertion individuelle `EXPLICIT` alimentent la projection. Les états `MISSING`, `INFERRED` et `CONFLICTING` ne sont pas convertis en faits canoniques. Un titre explicite est obligatoire ; un lot absent ou un titre manquant ne crée rien.
+- Les chemins Grants.gov sont traduits vers les champs consommés par `OpportunityRelevancePolicy` : `eligibility.applicant_types`, `eligibility.description`, `funding.instruments`, `funding.categories`, `funding.cost_sharing`, `funding.award_floor` et `funding.award_ceiling`. Le titre vient de `opportunity.title`; l'organisateur explicite vient de `opportunity.organizer`.
+- Chaque justification de classification est reliée aux assertions et preuves exactes de la version source. Les entrées utilisées par le classifieur mais non restituées comme justification narrative par la politique reçoivent également une référence de preuve. Les données absentes restent inconnues ; aucune éligibilité finale n'est décidée.
+- Le cas d'usage crée un candidat `CANDIDATE`, met à jour l'unique opportunité courante trouvée, renvoie `AMBIGUOUS` sans choisir lorsqu'une publication est liée à plusieurs opportunités, et renvoie `STALE_SOURCE_VERSION` pour une version source périmée. Une répétition de la même projection est `UNCHANGED` et ne crée pas de version inutile.
+- Le texte d'éligibilité est utilisé comme entrée de classification, pas comme description générale affichée. Les synopsis complètes ne sont toujours ni récupérées ni persistées par cette passerelle.
+
+### Worker Grants.gov et curseur
+
+- `SourceConnectorTaskService` enchaîne maintenant ingestion → extraction gouvernée → projection canonique pour `grants-gov-api-v1` uniquement. Aucun autre connecteur, notamment RSS, n'est envoyé à ce projecteur spécifique.
+- La projection s'exécute après la validation et la persistance du lot d'assertions, et avant l'avancement du curseur. Une exception pendant l'extraction ou la projection empêche donc l'avancement et laisse la page réessayable.
+- La migration `0008_canonical_classification` est appliquée à la base Compose locale ; la colonne JSONB a été vérifiée dans PostgreSQL. Lors de cette application, API, worker et scheduler ont été recréés sans redémarrer PostgreSQL ni RabbitMQ. L'API a ensuite répondu `live` et `ready`.
+- Le dernier code de projection worker (`d1cdef6`) est testé en unité, mais n'a pas encore été reconstruit/déployé dans l'image Compose ni validé par un nouveau message RabbitMQ/Dramatiq. Ne pas confondre les anciens essais runtime de l'extraction avec une preuve runtime de la projection canonique.
+
+### Validation de cette tranche
+
+- Suite ciblée combinée : **91 tests réussis** couvrant projection, extraction gouvernée, politique de pertinence, agrégat canonique, repository et worker.
+- Ruff : succès. Pyright strict sur les composants de production touchés (use case projection, worker service et repository) : **0 erreur, 0 avertissement, 0 information**.
+- Commits de cette séquence : `b41c1d3`, `f3fed28`, `35385d6`, `f1eb3bb`, `a3b1f39`, `86f3dd3`, `7001486`, `d1cdef6`. Le dépôt est propre après le commit worker ; aucun push n'a été effectué.
+
+### Suite nécessaire
+
+1. Reconstruire l'image applicative puis exécuter un essai contrôlé RabbitMQ/Dramatiq d'une page Grants.gov pour vérifier les compteurs canoniques, les liens vers preuves, le résultat de projection et l'avancement du curseur.
+2. Générer des `MatchCandidate` versionnés à partir des publications/opportunités candidates sans fusion automatique ; appliquer ensuite `MatchDecisionPolicy`, les preuves d'identité et les contraintes `cannot-link`.
+3. Ajouter une voie de revue pour les publications ambiguës et les opportunités qui manquent de titre explicite ou de preuves suffisantes.
