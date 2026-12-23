@@ -11,11 +11,17 @@ from .repositories import (
     SqlAlchemyCanonicalOpportunityRepository,
     SqlAlchemyMatchCandidateRepository,
     SqlAlchemyOpportunityMatchDecisionRepository,
+    SqlAlchemySourceAssertionRepository,
     SqlAlchemySourceAuthorizationRepository,
+    SqlAlchemySourceDiscoveryCursorRepository,
     SqlAlchemySourceItemObservationRepository,
     SqlAlchemySourceItemRepository,
 )
-from .transactions import SqlAlchemyCatalogUnitOfWork, SqlAlchemyMatchingUnitOfWork
+from .transactions import (
+    SqlAlchemyCatalogUnitOfWork,
+    SqlAlchemyMatchingUnitOfWork,
+    SqlAlchemySourceAssertionUnitOfWork,
+)
 
 __all__ = [
     "Base",
@@ -26,7 +32,10 @@ __all__ = [
     "SqlAlchemyMatchCandidateRepository",
     "SqlAlchemyMatchingUnitOfWork",
     "SqlAlchemyOpportunityMatchDecisionRepository",
+    "SqlAlchemySourceAssertionRepository",
+    "SqlAlchemySourceAssertionUnitOfWork",
     "SqlAlchemySourceAuthorizationRepository",
+    "SqlAlchemySourceDiscoveryCursorRepository",
     "SqlAlchemySourceItemObservationRepository",
     "SqlAlchemySourceItemRepository",
     "create_async_session_factory",
