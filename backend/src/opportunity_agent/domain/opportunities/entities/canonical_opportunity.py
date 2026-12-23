@@ -76,12 +76,6 @@ class CanonicalOpportunity:
             raise InvalidValueObject("Opportunity status must be an OpportunityStatus.")
         if not _is_opportunity_version(self.version):
             raise InvalidValueObject("Opportunity version must be an OpportunityVersion.")
-        if self.classification is not None and not isinstance(
-            self.classification, OpportunityClassification
-        ):
-            raise InvalidValueObject(
-                "Opportunity classification must be an OpportunityClassification."
-            )
         if self.status_evidence_reference is not None:
             reference = self.status_evidence_reference.strip()
             object.__setattr__(self, "status_evidence_reference", reference or None)

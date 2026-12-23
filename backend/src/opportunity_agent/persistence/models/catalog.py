@@ -210,6 +210,7 @@ class CanonicalOpportunityVersionModel(Base):
     organizer: Mapped[str | None] = mapped_column(Text, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status_evidence_reference: Mapped[str | None] = mapped_column(Text, nullable=True)
+    classification: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 

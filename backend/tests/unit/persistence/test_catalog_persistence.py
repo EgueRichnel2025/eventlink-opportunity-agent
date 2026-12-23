@@ -11,6 +11,10 @@ from sqlalchemy.schema import AddConstraint
 from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
     CanonicalOpportunity,
 )
+from opportunity_agent.domain.opportunities.value_objects.opportunity_classification import (
+    ClassificationEvidence,
+    OpportunityClassification,
+)
 from opportunity_agent.domain.opportunities.value_objects.opportunity_status import (
     OpportunityStatus,
 )
@@ -100,7 +104,29 @@ def make_source_item(
     )
 
 
-def make_opportunity(source_item_ids=None) -> CanonicalOpportunity:
+def make_classification() -> OpportunityClassification:
+    return OpportunityClassification(
+        classifier_version="1.0.0",
+        opportunity_type="SCHOLARSHIP",
+        target_audience="STUDENTS",
+        audience_segments=("undergraduate", "graduate"),
+        student_relevance="HIGH",
+        student_relevance_score=92,
+        international_individual_eligibility="ELIGIBLE",
+        international_organization_eligibility="UNKNOWN",
+        foreign_components_allowed=False,
+        funding_coverage="FULL",
+        confidence="HIGH",
+        evidence=(
+            ClassificationEvidence("funding.instruments", "Official source lists a grant."),
+            ClassificationEvidence("eligibility.applicant_types", "Students may apply."),
+        ),
+    )
+
+
+def make_opportunity(
+    source_item_ids=None, *, classification: OpportunityClassification | None = None
+) -> CanonicalOpportunity:
     return CanonicalOpportunity.create(
         title="Opportunity 2027",
         category="scholarship",
@@ -108,6 +134,7 @@ def make_opportunity(source_item_ids=None) -> CanonicalOpportunity:
         at=NOW,
         organizer="Organizer",
         description="Applications open.",
+        classification=classification,
     )
 
 
@@ -155,6 +182,7 @@ def test_catalog_tables_compile_with_versioned_parent_pointers_and_source_links(
     assert "TIMESTAMP WITH TIME ZONE" in ddl["source_item_versions"]
     assert "DATE" in ddl["source_item_versions"]
     assert "JSONB" in ddl["source_item_versions"]
+    assert "classification JSONB" in ddl["canonical_opportunity_versions"]
     assert "FOREIGN KEY(source_id)" in ddl["source_discovery_cursors"]
     assert "PRIMARY KEY (source_id, query_fingerprint)" in ddl["source_discovery_cursors"]
     assert "CHECK (next_start_record_num >= 0)" in ddl["source_discovery_cursors"]
@@ -404,9 +432,10 @@ async def test_source_item_revision_rejects_stale_version_and_missing_item() -> 
         await repository.add_revision(original, expected_previous_version=1)
 
 
-def test_canonical_opportunity_snapshot_round_trip_preserves_status_and_source_membership() -> None:
+def test_canonical_opportunity_snapshot_round_trip_with_classification() -> None:
     source_ids = {new_entity_id(), new_entity_id()}
-    opportunity = make_opportunity(source_ids)
+    classification = make_classification()
+    opportunity = make_opportunity(source_ids, classification=classification)
     aggregate = CanonicalOpportunityModel(
         opportunity_id=opportunity.opportunity_id,
         current_version=opportunity.version.value,
@@ -424,6 +453,7 @@ def test_canonical_opportunity_snapshot_round_trip_preserves_status_and_source_m
     assert restored == opportunity
     assert restored.source_item_ids == frozenset(source_ids)
     assert restored.status is OpportunityStatus.CANDIDATE
+    assert restored.classification == classification
 
 
 def test_canonical_opportunity_snapshot_rejects_corrupt_pair_or_missing_sources() -> None:
@@ -609,3 +639,19 @@ def test_catalog_uow_protocol_exports() -> None:
     assert SourceItemRepository is not None
     assert CatalogUnitOfWork is not None
     assert SqlAlchemyCatalogUnitOfWork is not None
+
+
+def test_canonical_opportunity_snapshot_rejects_invalid_classification_payload() -> None:
+    opportunity = make_opportunity(classification=make_classification())
+    aggregate = CanonicalOpportunityModel(
+        opportunity_id=opportunity.opportunity_id,
+        current_version=1,
+        current_status=opportunity.status.value,
+        created_at=opportunity.created_at,
+    )
+    version = _opportunity_version_to_model(opportunity)
+    assert version.classification is not None
+    version.classification["student_relevance_score"] = True
+
+    with pytest.raises(PersistenceMappingError, match="typed fields"):
+        canonical_opportunity_from_models(aggregate, version, tuple(opportunity.source_item_ids))

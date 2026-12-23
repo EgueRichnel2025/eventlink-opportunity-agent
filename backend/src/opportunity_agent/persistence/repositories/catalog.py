@@ -10,6 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
     CanonicalOpportunity,
 )
+from opportunity_agent.domain.opportunities.value_objects.opportunity_classification import (
+    ClassificationEvidence,
+    OpportunityClassification,
+)
 from opportunity_agent.domain.opportunities.value_objects.opportunity_status import (
     OpportunityStatus,
 )
@@ -189,6 +193,117 @@ def source_item_from_models(
         raise PersistenceMappingError("Stored source item cannot be reconstructed.") from error
 
 
+def _classification_to_json(
+    value: OpportunityClassification | None,
+) -> dict[str, object] | None:
+    if value is None:
+        return None
+    return {
+        "classifier_version": value.classifier_version,
+        "opportunity_type": value.opportunity_type,
+        "target_audience": value.target_audience,
+        "audience_segments": list(value.audience_segments),
+        "student_relevance": value.student_relevance,
+        "student_relevance_score": value.student_relevance_score,
+        "international_individual_eligibility": value.international_individual_eligibility,
+        "international_organization_eligibility": value.international_organization_eligibility,
+        "foreign_components_allowed": value.foreign_components_allowed,
+        "funding_coverage": value.funding_coverage,
+        "confidence": value.confidence,
+        "evidence": [
+            {"field": item.field, "explanation": item.explanation} for item in value.evidence
+        ],
+    }
+
+
+def _classification_from_json(value: object) -> OpportunityClassification | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise PersistenceMappingError("Stored opportunity classification must be a JSON object.")
+    payload = cast(dict[str, object], value)
+    expected_fields = {
+        "classifier_version",
+        "opportunity_type",
+        "target_audience",
+        "audience_segments",
+        "student_relevance",
+        "student_relevance_score",
+        "international_individual_eligibility",
+        "international_organization_eligibility",
+        "foreign_components_allowed",
+        "funding_coverage",
+        "confidence",
+        "evidence",
+    }
+    if set(payload) != expected_fields:
+        raise PersistenceMappingError("Stored opportunity classification has an invalid field set.")
+    text_fields = (
+        "classifier_version",
+        "opportunity_type",
+        "target_audience",
+        "student_relevance",
+        "international_individual_eligibility",
+        "international_organization_eligibility",
+        "funding_coverage",
+        "confidence",
+    )
+    if not all(isinstance(payload.get(field), str) for field in text_fields):
+        raise PersistenceMappingError("Stored opportunity classification has invalid text fields.")
+    audience_segments = payload.get("audience_segments")
+    evidence = payload.get("evidence")
+    score = payload.get("student_relevance_score")
+    foreign_components_allowed = payload.get("foreign_components_allowed")
+    if (
+        not isinstance(audience_segments, list)
+        or not all(isinstance(item, str) for item in cast(list[object], audience_segments))
+        or (score is not None and (type(score) is not int or not 0 <= score <= 100))
+        or (foreign_components_allowed is not None and type(foreign_components_allowed) is not bool)
+        or not isinstance(evidence, list)
+    ):
+        raise PersistenceMappingError("Stored opportunity classification has invalid typed fields.")
+    typed_audience_segments = tuple(
+        cast(str, item) for item in cast(list[object], audience_segments)
+    )
+    typed_evidence: list[ClassificationEvidence] = []
+    for raw_item in cast(list[object], evidence):
+        if not isinstance(raw_item, dict):
+            raise PersistenceMappingError("Stored opportunity classification evidence is invalid.")
+        item = cast(dict[str, object], raw_item)
+        field = item.get("field")
+        explanation = item.get("explanation")
+        if (
+            set(item) != {"field", "explanation"}
+            or not isinstance(field, str)
+            or not isinstance(explanation, str)
+        ):
+            raise PersistenceMappingError("Stored opportunity classification evidence is invalid.")
+        typed_evidence.append(ClassificationEvidence(field=field, explanation=explanation))
+    try:
+        return OpportunityClassification(
+            classifier_version=cast(str, payload["classifier_version"]),
+            opportunity_type=cast(str, payload["opportunity_type"]),
+            target_audience=cast(str, payload["target_audience"]),
+            audience_segments=typed_audience_segments,
+            student_relevance=cast(str, payload["student_relevance"]),
+            student_relevance_score=score,
+            international_individual_eligibility=cast(
+                str, payload["international_individual_eligibility"]
+            ),
+            international_organization_eligibility=cast(
+                str, payload["international_organization_eligibility"]
+            ),
+            foreign_components_allowed=foreign_components_allowed,
+            funding_coverage=cast(str, payload["funding_coverage"]),
+            confidence=cast(str, payload["confidence"]),
+            evidence=tuple(typed_evidence),
+        )
+    except (TypeError, ValueError) as error:
+        raise PersistenceMappingError(
+            "Stored opportunity classification cannot be reconstructed."
+        ) from error
+
+
 def _opportunity_version_to_model(
     opportunity: CanonicalOpportunity,
 ) -> CanonicalOpportunityVersionModel:
@@ -201,6 +316,7 @@ def _opportunity_version_to_model(
         organizer=opportunity.organizer,
         description=opportunity.description,
         status_evidence_reference=opportunity.status_evidence_reference,
+        classification=_classification_to_json(opportunity.classification),
         updated_at=opportunity.updated_at,
     )
 
@@ -232,6 +348,7 @@ def canonical_opportunity_from_models(
             organizer=version.organizer,
             description=version.description,
             status_evidence_reference=version.status_evidence_reference,
+            classification=_classification_from_json(version.classification),
         )
     except (DomainError, TypeError, ValueError) as error:
         raise PersistenceMappingError(
