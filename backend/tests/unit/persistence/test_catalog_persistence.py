@@ -655,3 +655,52 @@ def test_canonical_opportunity_snapshot_rejects_invalid_classification_payload()
 
     with pytest.raises(PersistenceMappingError, match="typed fields"):
         canonical_opportunity_from_models(aggregate, version, tuple(opportunity.source_item_ids))
+
+
+@pytest.mark.asyncio
+async def test_list_current_opportunities_for_source_item_returns_complete_groups() -> None:
+    shared_source_id = new_entity_id()
+    companion_source_id = new_entity_id()
+    first = make_opportunity({shared_source_id, companion_source_id})
+    second = make_opportunity({shared_source_id})
+
+    def aggregate_for(opportunity: CanonicalOpportunity) -> CanonicalOpportunityModel:
+        return CanonicalOpportunityModel(
+            opportunity_id=opportunity.opportunity_id,
+            current_version=opportunity.version.value,
+            current_status=opportunity.status.value,
+            created_at=opportunity.created_at,
+        )
+
+    first_aggregate = aggregate_for(first)
+    second_aggregate = aggregate_for(second)
+    rows = [
+        (first_aggregate, _opportunity_version_to_model(first), shared_source_id),
+        (first_aggregate, _opportunity_version_to_model(first), companion_source_id),
+        (second_aggregate, _opportunity_version_to_model(second), shared_source_id),
+    ]
+    result = SimpleNamespace(all=Mock(return_value=rows))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+    repository = SqlAlchemyCanonicalOpportunityRepository(session)
+
+    opportunities = await repository.list_current_for_source_item(shared_source_id)
+
+    assert session.execute.await_count == 1
+    assert len(opportunities) == 2
+    by_id = {item.opportunity_id: item for item in opportunities}
+    assert by_id[first.opportunity_id].source_item_ids == frozenset(
+        {shared_source_id, companion_source_id}
+    )
+    assert by_id[second.opportunity_id].source_item_ids == frozenset({shared_source_id})
+
+
+@pytest.mark.asyncio
+async def test_list_current_opportunities_for_unknown_source_item_returns_empty() -> None:
+    result = SimpleNamespace(all=Mock(return_value=[]))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+    repository = SqlAlchemyCanonicalOpportunityRepository(session)
+
+    opportunities = await repository.list_current_for_source_item(new_entity_id())
+
+    assert opportunities == ()
+    session.execute.assert_awaited_once()

@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import and_, exists, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
@@ -651,6 +651,75 @@ class SqlAlchemyCanonicalOpportunityRepository:
             version.version,
         )
         return canonical_opportunity_from_models(aggregate, version, source_item_ids)
+
+    async def list_current_for_source_item(
+        self,
+        source_item_id: EntityId,
+    ) -> tuple[CanonicalOpportunity, ...]:
+        """Return all current opportunity snapshots linked to one source publication.
+
+        The EXISTS predicate selects aggregates containing the requested source item.
+        The outer join loads every source link at each aggregate's current version,
+        so each returned object has complete current provenance without an N+1 query.
+        """
+        matching_source_link = exists(
+            select(1).where(
+                CanonicalOpportunitySourceLinkModel.opportunity_id
+                == CanonicalOpportunityModel.opportunity_id,
+                CanonicalOpportunitySourceLinkModel.attached_in_version
+                == CanonicalOpportunityModel.current_version,
+                CanonicalOpportunitySourceLinkModel.source_item_id == _uuid(source_item_id),
+            )
+        )
+        statement = (
+            select(
+                CanonicalOpportunityModel,
+                CanonicalOpportunityVersionModel,
+                CanonicalOpportunitySourceLinkModel.source_item_id,
+            )
+            .join(
+                CanonicalOpportunityVersionModel,
+                and_(
+                    CanonicalOpportunityVersionModel.opportunity_id
+                    == CanonicalOpportunityModel.opportunity_id,
+                    CanonicalOpportunityVersionModel.version
+                    == CanonicalOpportunityModel.current_version,
+                ),
+            )
+            .join(
+                CanonicalOpportunitySourceLinkModel,
+                and_(
+                    CanonicalOpportunitySourceLinkModel.opportunity_id
+                    == CanonicalOpportunityModel.opportunity_id,
+                    CanonicalOpportunitySourceLinkModel.attached_in_version
+                    == CanonicalOpportunityModel.current_version,
+                ),
+            )
+            .where(matching_source_link)
+            .order_by(
+                CanonicalOpportunityModel.opportunity_id,
+                CanonicalOpportunitySourceLinkModel.source_item_id,
+            )
+        )
+        result = await self._session.execute(statement)
+        grouped: dict[
+            UUID,
+            tuple[CanonicalOpportunityModel, CanonicalOpportunityVersionModel, list[UUID]],
+        ] = {}
+        for aggregate, version, linked_source_item_id in result.all():
+            group = grouped.get(aggregate.opportunity_id)
+            if group is None:
+                grouped[aggregate.opportunity_id] = (
+                    aggregate,
+                    version,
+                    [linked_source_item_id],
+                )
+            else:
+                group[2].append(linked_source_item_id)
+        return tuple(
+            canonical_opportunity_from_models(aggregate, version, tuple(source_ids))
+            for _, (aggregate, version, source_ids) in sorted(grouped.items())
+        )
 
     async def get_version(
         self,
