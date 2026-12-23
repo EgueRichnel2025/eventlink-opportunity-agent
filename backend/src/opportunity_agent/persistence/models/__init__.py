@@ -1,5 +1,11 @@
 """SQLAlchemy mappings and declarative metadata."""
 
+from .assertions import (
+    ExtractedAssertionEvidenceModel,
+    ExtractedAssertionModel,
+    SourceEvidenceModel,
+    SourceFieldAssessmentModel,
+)
 from .base import Base
 from .catalog import (
     CanonicalOpportunityModel,
@@ -29,10 +35,14 @@ __all__ = [
     "CanonicalOpportunityVersionModel",
     "CannotLinkConstraintModel",
     "CannotLinkConstraintRevisionModel",
+    "ExtractedAssertionEvidenceModel",
+    "ExtractedAssertionModel",
     "MatchCandidateModel",
     "OpportunityMatchDecisionModel",
     "SourceAuthorizationModel",
     "SourceAuthorizationVersionModel",
+    "SourceEvidenceModel",
+    "SourceFieldAssessmentModel",
     "SourceOperationalStateModel",
     "SourceDiscoveryCursorModel",
     "SourceItemModel",

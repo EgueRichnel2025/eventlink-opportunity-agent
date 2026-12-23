@@ -786,3 +786,12 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 - Versions actuelles : analyzer `grants-gov-structured-metadata-v1`, schema `grants-gov-assertions-v1`; aucun prompt ou modèle génératif n'est utilisé.
 - Validation ciblée : 7 tests réussis ; Ruff et formatage réussis ; Pyright strict : 0 erreur, 0 avertissement.
 - Limite de cette tranche : le mapping est implémenté et testé, mais les assertions ne sont pas encore persistées et le worker ne déclenche pas encore ce composant. La prochaine tranche doit ajouter la permission de gouvernance `ANALYZE_CONTENT`, la persistance versionnée des assertions/preuves et l'orchestration après ingestion, sans élargir automatiquement le scope d'autorisation d'une source.
+
+
+## 23 décembre 2026 — Schéma de persistance des assertions et preuves
+
+- Migration `0007_assertion_evidence_persistence` : création de `source_field_assessments`, `extracted_assertions`, `source_evidence` et `extracted_assertion_evidence`.
+- Les évaluations incluent explicitement les statuts `EXPLICIT`, `INFERRED`, `MISSING` et `CONFLICTING`, avec raison obligatoire pour un champ manquant.
+- Les assertions stockent la valeur typée séparément de son payload JSONB afin de préserver les différences entre chaîne, entier, Decimal, booléen, date, datetime et tuple de chaînes.
+- Les FK composites interdisent de relier une assertion ou une preuve à une autre version de publication. La jointure preuve/assertion impose le même `source_item_id` et le même `source_item_version`.
+- Validations : 49 tests de persistance (catalogue et matching), Ruff, formatage, Pyright strict et SQL Alembic offline upgrade/downgrade réussis.

@@ -10173,3 +10173,8 @@ Le connecteur Grants.gov persiste volontairement une liste blanche de métadonn�
 Chaque assertion est liée à une version précise du `SourceItem` et à une preuve localisée. Les absences sont explicites ; une date non analysable ne devient pas une date estimée et aucun champ n'est déduit du titre. Les montants sont conservés dans leur représentation textuelle fournisseur jusqu'à ce que la devise et la sémantique soient validées.
 
 Cette brique ne constitue pas encore le pipeline de production : elle n'écrit pas encore les assertions en base et n'est pas encore appelée par le worker. L'intégration doit d'abord vérifier l'autorisation exacte `ANALYZE_CONTENT` dans le registre de gouvernance ; la permission ne doit pas être ajoutée automatiquement à une source approuvée.
+
+
+### Schéma de persistance des assertions (23 décembre 2026)
+
+La migration `0007_assertion_evidence_persistence` sépare les évaluations de champs, les assertions typées et les observations de preuve. Les évaluations conservent les états manquants ou contradictoires, et chaque assertion/preuve référence une version immuable de publication. Une contrainte composite empêche de relier des éléments de versions différentes ; le payload JSONB est accompagné d'un discriminant de type pour préserver les valeurs date, datetime, Decimal, booléen et tuple.
