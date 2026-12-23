@@ -735,13 +735,15 @@ class SqlAlchemyCanonicalOpportunityRepository:
         so each returned object has complete current provenance without an N+1 query.
         """
         matching_source_link = exists(
-            select(1).where(
+            select(1)
+            .where(
                 CanonicalOpportunitySourceLinkModel.opportunity_id
                 == CanonicalOpportunityModel.opportunity_id,
                 CanonicalOpportunitySourceLinkModel.attached_in_version
                 == CanonicalOpportunityModel.current_version,
                 CanonicalOpportunitySourceLinkModel.source_item_id == _uuid(source_item_id),
             )
+            .correlate(CanonicalOpportunityModel)
         )
         statement = (
             select(

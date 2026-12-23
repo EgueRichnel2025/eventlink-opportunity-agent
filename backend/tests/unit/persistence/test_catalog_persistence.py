@@ -803,3 +803,20 @@ async def test_get_linked_source_item_version_returns_none_when_not_in_current_s
 
     assert version is None
     session.execute.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_list_current_opportunities_for_source_item_query_compiles_correlated_exists() -> (
+    None
+):
+    result = SimpleNamespace(all=Mock(return_value=[]))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+    repository = SqlAlchemyCanonicalOpportunityRepository(session)
+
+    await repository.list_current_for_source_item(new_entity_id())
+
+    statement = session.execute.call_args.args[0]
+    compiled = str(statement.compile(dialect=postgresql.dialect()))
+    assert "EXISTS" in compiled
+    assert "canonical_opportunity_source_links" in compiled
+    assert "canonical_opportunities.current_version" in compiled
