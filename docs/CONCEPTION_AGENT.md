@@ -10189,3 +10189,7 @@ L'extraction est déclenchée après l'ingestion et avant l'avancement du curseu
 ### Validation runtime réelle du worker (23 décembre 2026)
 
 La validation a été répétée par le vrai message Dramatiq `discover_source_items` publié dans RabbitMQ. Le worker a appelé Grants.gov (`search2` et dix `fetchOpportunity` en HTTP 200), extrait dix publications, sauvegardé 130 évaluations/claims/preuves, puis avancé le curseur de 50 à 60 sur 804 résultats. Le chemin asynchrone complet est ainsi confirmé sur la base locale.
+
+### Contrats retenus pour la passerelle canonique (23 décembre 2026)
+
+La création d'un candidat canonique partira exclusivement des assertions explicites et d'une classification déterministe traçable. Les facettes de classification devront être conservées dans chaque snapshot canonique. Le rattachement à un `source_item_id` doit être recherché sans ambiguïté et les liens devront pointer vers les versions exactes des publications ; une nouvelle version source déclenchera une nouvelle version canonique même sans changement des champs affichés. Enfin, les scores de similarité ne pourront ordonner les candidats que : la politique `MatchDecisionPolicy` et ses ancres d'identité/cannot-link demeurent seules responsables des décisions de rapprochement.
