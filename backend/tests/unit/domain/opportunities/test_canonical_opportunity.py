@@ -10,6 +10,10 @@ from opportunity_agent.domain.opportunities.entities.canonical_opportunity impor
 from opportunity_agent.domain.opportunities.policies.opportunity_lifecycle_policy import (
     OpportunityLifecyclePolicy,
 )
+from opportunity_agent.domain.opportunities.value_objects.opportunity_classification import (
+    ClassificationEvidence,
+    OpportunityClassification,
+)
 from opportunity_agent.domain.opportunities.value_objects.opportunity_status import (
     OpportunityStatus,
 )
@@ -30,6 +34,25 @@ def make_opportunity() -> CanonicalOpportunity:
         description=" Description ",
         source_item_ids=frozenset({new_entity_id()}),
         at=NOW,
+    )
+
+
+def make_classification(
+    *, opportunity_type: str = "SCHOLARSHIP", evidence_field: str = "funding.instruments"
+) -> OpportunityClassification:
+    return OpportunityClassification(
+        classifier_version="1.0.0",
+        opportunity_type=opportunity_type,
+        target_audience="STUDENTS",
+        audience_segments=("undergraduate", "graduate"),
+        student_relevance="HIGH",
+        student_relevance_score=90,
+        international_individual_eligibility="ELIGIBLE",
+        international_organization_eligibility="UNKNOWN",
+        foreign_components_allowed=None,
+        funding_coverage="FULL",
+        confidence="HIGH",
+        evidence=(ClassificationEvidence(evidence_field, "Explicit source metadata."),),
     )
 
 
@@ -254,3 +277,57 @@ def test_activation_rejects_blank_confirmation_reference() -> None:
             at=NOW + timedelta(minutes=2),
             evidence_reference="   ",
         )
+
+
+def test_classification_is_preserved_and_versions_only_when_changed() -> None:
+    classification = make_classification()
+    opportunity = CanonicalOpportunity.create(
+        title="Opportunity",
+        category="SCHOLARSHIP",
+        source_item_ids=frozenset({new_entity_id()}),
+        at=NOW,
+        classification=classification,
+    )
+
+    unchanged = opportunity.revise_details(
+        title=opportunity.title,
+        category=opportunity.category,
+        organizer=opportunity.organizer,
+        description=opportunity.description,
+        at=NOW + timedelta(minutes=1),
+    )
+    revised = opportunity.revise_details(
+        title=opportunity.title,
+        category=opportunity.category,
+        organizer=opportunity.organizer,
+        description=opportunity.description,
+        at=NOW + timedelta(minutes=2),
+        classification=make_classification(opportunity_type="FELLOWSHIP"),
+    )
+
+    assert unchanged is opportunity
+    assert revised.version == OpportunityVersion(2)
+    assert revised.classification == make_classification(opportunity_type="FELLOWSHIP")
+    assert opportunity.classification == classification
+
+
+def test_details_revision_keeps_existing_classification_when_omitted() -> None:
+    classification = make_classification()
+    opportunity = CanonicalOpportunity.create(
+        title="Opportunity",
+        category="SCHOLARSHIP",
+        source_item_ids=frozenset({new_entity_id()}),
+        at=NOW,
+        classification=classification,
+    )
+
+    revised = opportunity.revise_details(
+        title="Updated opportunity",
+        category=opportunity.category,
+        organizer=None,
+        description=None,
+        at=NOW + timedelta(minutes=1),
+    )
+
+    assert revised.version == OpportunityVersion(2)
+    assert revised.classification is classification

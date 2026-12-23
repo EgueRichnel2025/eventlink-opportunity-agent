@@ -8,6 +8,9 @@ from datetime import datetime
 from opportunity_agent.domain.opportunities.policies.opportunity_lifecycle_policy import (
     OpportunityLifecyclePolicy,
 )
+from opportunity_agent.domain.opportunities.value_objects.opportunity_classification import (
+    OpportunityClassification,
+)
 from opportunity_agent.domain.opportunities.value_objects.opportunity_status import (
     OpportunityStatus,
 )
@@ -49,6 +52,7 @@ class CanonicalOpportunity:
     organizer: str | None = None
     description: str | None = None
     status_evidence_reference: str | None = None
+    classification: OpportunityClassification | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "title", _required_text(self.title, "Opportunity title"))
@@ -72,6 +76,12 @@ class CanonicalOpportunity:
             raise InvalidValueObject("Opportunity status must be an OpportunityStatus.")
         if not _is_opportunity_version(self.version):
             raise InvalidValueObject("Opportunity version must be an OpportunityVersion.")
+        if self.classification is not None and not isinstance(
+            self.classification, OpportunityClassification
+        ):
+            raise InvalidValueObject(
+                "Opportunity classification must be an OpportunityClassification."
+            )
         if self.status_evidence_reference is not None:
             reference = self.status_evidence_reference.strip()
             object.__setattr__(self, "status_evidence_reference", reference or None)
@@ -86,6 +96,7 @@ class CanonicalOpportunity:
         at: datetime,
         organizer: str | None = None,
         description: str | None = None,
+        classification: OpportunityClassification | None = None,
     ) -> CanonicalOpportunity:
         """Create an unvalidated candidate; publication is a separate transition."""
         _require_aware(at, "at")
@@ -98,6 +109,7 @@ class CanonicalOpportunity:
             updated_at=at,
             organizer=organizer,
             description=description,
+            classification=classification,
         )
 
     def revise_details(
@@ -108,6 +120,7 @@ class CanonicalOpportunity:
         organizer: str | None,
         description: str | None,
         at: datetime,
+        classification: OpportunityClassification | None = None,
     ) -> CanonicalOpportunity:
         """Update canonical descriptive fields and increment only on real change."""
         _require_aware(at, "at")
@@ -120,13 +133,21 @@ class CanonicalOpportunity:
         normalized_category = _required_text(category, "Opportunity category")
         normalized_organizer = organizer.strip() or None if organizer is not None else None
         normalized_description = description.strip() or None if description is not None else None
+        effective_classification = classification or self.classification
         values = (
             normalized_title,
             normalized_category,
             normalized_organizer,
             normalized_description,
+            effective_classification,
         )
-        current = (self.title, self.category, self.organizer, self.description)
+        current = (
+            self.title,
+            self.category,
+            self.organizer,
+            self.description,
+            self.classification,
+        )
         if values == current:
             return self
         return replace(
@@ -135,6 +156,7 @@ class CanonicalOpportunity:
             category=normalized_category,
             organizer=normalized_organizer,
             description=normalized_description,
+            classification=effective_classification,
             updated_at=at,
             version=self.version.next(),
         )
