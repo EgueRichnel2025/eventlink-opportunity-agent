@@ -10224,3 +10224,9 @@ La migration `0008_canonical_classification` est appliquée à la base Compose l
 Après correction de la corrélation SQL dans le repository, une page réelle Grants.gov a été consommée par Dramatiq. Dix publications ont reçu leurs assertions et preuves ; dix projections ont terminé ; dix opportunités canoniques et dix snapshots classifiés ont été écrits. Le curseur a progressé de 90 à 100 sur 804 résultats. Un contrôle PostgreSQL vérifie les références d'assertions/preuves dans la classification et les versions source associées.
 
 Le premier essai avait mis au jour une régression de compilation SQL malgré des tests unitaires mockés ; un test de compilation PostgreSQL est désormais ajouté pour la requête `EXISTS`. Une entrée reste visible dans `source-connectors.XQ` et n'a pas été purgée ; elle doit être inspectée séparément.
+
+## Retrieval-only candidate generation
+
+After a source publication has been projected into a canonical opportunity, EventLink can retrieve possible counterparts for manual or policy-based comparison. Retrieval v1 uses PostgreSQL `pg_trgm` title similarity (threshold 0.35) and exact organizer equality; category agreement is kept as a structured retrieval signal. It searches current canonical versions and excludes the source opportunity and any canonical opportunity already linked to that source publication.
+
+Each `MatchCandidate` is tied to the exact source-item version and canonical-opportunity version. Repeated retrievals are deduplicated by pair/version plus retrieval algorithm version. Scores only rank the review queue. Candidate generation never merges opportunities and never creates a `SAME_OPPORTUNITY`, `DISTINCT_OPPORTUNITY`, or cannot-link decision. Those outcomes remain governed by `MatchDecisionPolicy` and require independent, traceable identity evidence.
