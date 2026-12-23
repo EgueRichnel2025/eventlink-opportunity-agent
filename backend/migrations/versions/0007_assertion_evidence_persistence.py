@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0007_assertion_evidence_persistence"
+revision: str = "0007_assertion_evidence"
 down_revision: str | None = "0006_source_discovery_cursors"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -79,7 +79,7 @@ def upgrade() -> None:
         sa.Column("value_type", sa.Text(), nullable=False),
         sa.Column("value_json", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("status", sa.Text(), nullable=False),
-        sa.Column("confidence", sa.Numeric(6, 5), nullable=False),
+        sa.Column("confidence", sa.Numeric(20, 18), nullable=False),
         sa.Column("inference_rule", sa.Text(), nullable=True),
         sa.Column("extracted_at", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint(

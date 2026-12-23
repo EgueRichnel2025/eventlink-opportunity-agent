@@ -136,7 +136,7 @@ class ExtractedAssertionModel(Base):
     value_type: Mapped[str] = mapped_column(Text, nullable=False)
     value_json: Mapped[object] = mapped_column(JSONB, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
-    confidence: Mapped[Decimal] = mapped_column(Numeric(6, 5), nullable=False)
+    confidence: Mapped[Decimal] = mapped_column(Numeric(20, 18), nullable=False)
     inference_rule: Mapped[str | None] = mapped_column(Text, nullable=True)
     extracted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
