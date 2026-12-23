@@ -3,7 +3,8 @@ This Compose stack runs PostgreSQL 18.7 (postgres:18.7-alpine3.25), RabbitMQ 4.4
 migration job, and the Dramatiq source-connector worker. The application image uses
 Python 3.14 and pins uv 0.13.15. The API port is bound to loopback only by default.
 The periodic scheduler is opt-in through the automation profile because it must not
-start until at least one operator-owned RSS/Atom source is configured and approved.
+start until at least one operator-owned RSS/Atom or Grants.gov source is configured
+and approved.
 
 ## Prerequisites
 
@@ -118,6 +119,42 @@ scopes and the corresponding MIME type and purposes. The DNS rebinding/private-a
 caveat documented in `backend/README.md` remains: enforce outbound egress policy at the
 host/network layer before enabling arbitrary operator-supplied hostnames.
 
+### Grants.gov public API adapter
+
+For the approved Grants.gov source, set `SOURCE_CONNECTOR_GRANTS_GOV` to one JSON object
+in `.env`. Use the source UUID returned by the source-governance API:
+
+```json
+{
+  "source_id": "01a29239-ab13-711b-80ca-3e70db600b5a",
+  "max_results_per_discovery": 10,
+  "request_timeout_seconds": 12
+}
+```
+
+The adapter calls only the documented public `search2` and `fetchOpportunity` endpoints.
+It preflights `DISCOVER` and `FETCH_DETAILS` before network access, then rechecks
+`STORE_CONTENT` before each persistence operation. It stores source IDs, titles, agency,
+dates, applicant eligibility and funding metadata with provenance; full synopsis text and
+attachments are not persisted. A health probe uses a one-result `DISCOVER` request.
+
+The read-only agent route `GET /api/v1/opportunities` returns the current structured
+catalog only after a separate `REDISTRIBUTE_CONTENT` approval for the exact tuple
+`OFFICIAL_API` / `application/json` / `opportunity_discovery`. This is a separate
+governance decision from permission to store or analyze source metadata. Without it the
+route returns HTTP 403. The route is intended for the authenticated EventLink backend
+proxy; do not expose the agent service port beyond the local host/private service network.
+The EventLink client must never call Grants.gov directly or receive the full synopsis
+text or attachments through this catalog route.
+
+Any EventLink user-facing screen that displays content obtained through this API must
+prominently show this exact notice: “This product uses the Grants.gov API but is not
+endorsed or certified by the U.S. Department of Health and Human Services.” Grants.gov
+content must not be presented as endorsed by HHS, materially modified while attributed
+to HHS, or redistributed outside the approved scope. Verify foreign-candidate eligibility
+against each original notice; the existence of an API listing does not make a grant
+available to applicants outside its stated eligibility rules.
+
 After changing `.env`, recreate the worker and start the single scheduler instance:
 
 ```bash
@@ -127,8 +164,8 @@ docker compose logs -f scheduler worker
 ```
 
 The scheduler uses a bounded on-failure:5 restart policy so invalid source
-configuration does not create an endless restart loop. With an empty RSS allowlist,
-keep the scheduler stopped; its fail-closed startup check will reject that state.
+configuration does not create an endless restart loop. With an empty source-connector
+allowlist, keep the scheduler stopped; its fail-closed startup check will reject that state.
 
 Run exactly one scheduler per deployment. Multiple workers are supported; scheduler
 replicas are not coordinated and would enqueue duplicate periodic work.
@@ -161,3 +198,7 @@ must still be configured separately before protected administration can be used.
 - This is a single-host deployment baseline, not a high-availability or production
   secrets-management design. Use managed secrets, network egress controls, backups,
   image scanning, and a coordinated scheduler deployment for production.
+
+## Classification de pertinence
+
+La route `GET /api/v1/opportunities` calcule à la lecture une classification déterministe versionnée à partir des seules métadonnées Grants.gov mises en cache. Aucun changement de schéma PostgreSQL n'est requis. Le résultat sépare les candidats individuels des organisations, l'éligibilité internationale des personnes de celle des organisations, et les composantes étrangères des organisations étrangères. Le champ `funding_coverage` ne déclare un financement intégral ou partiel que si le texte source l'annonce explicitement ; un montant ou l'absence de partage des coûts ne suffit pas. Les états inconnus restent `NOT_STATED`.

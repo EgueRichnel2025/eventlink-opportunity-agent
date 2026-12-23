@@ -9978,3 +9978,175 @@ Aucun code, dossier applicatif, migration, endpoint opérationnel, secret, médi
 - **Validation de l’arrêt coordonné :** SIGTERM déclenche le drainage ; readiness retirée avant arrêt ; API cesse les nouvelles requêtes ; workers arrêtent la consommation et ne confirment un message qu’après ses effets durables ; Scheduler suspend les déclenchements et reste unique ; ressources fermées après drainage ; reprise idempotente des messages interrompus ; SIGKILL uniquement après délai borné.
 - **Validation de la traçabilité distribuée :** distinguer correlation ID métier, request ID HTTP, trace ID et span ID ; utiliser OpenTelemetry API/SDK et W3C Trace Context/Baggage ; instrumenter FastAPI, SQLAlchemy et HTTPX ; ajouter des spans et une propagation explicites entre Dramatiq/RabbitMQ, reprises et appels IA ; corréler avec les logs JSON sans secrets/PII ; conserver l’audit métier minimal dans PostgreSQL ; ne jamais utiliser les identifiants à forte cardinalité comme labels Prometheus.
 - **Validation de la classification des erreurs :** distinguer validation/contrat, refus métier, erreurs techniques temporaires, erreurs permanentes/configuration et erreurs inattendues/indéterminées ; seules les erreurs temporaires explicitement réessayables sont reprises ; ne pas alimenter le circuit breaker avec les refus métier ou erreurs permanentes ; vérifier/réconcilier tout effet distant incertain ; conserver des codes stables et des états distincts pour échec, partiel, annulation et quarantaine.
+
+
+## État de l’intégration ZITADEL — 2026-12-17
+
+Enregistrement de la première application créée dans ZITADEL Cloud pour le projet `EventLink` :
+
+- Organisation : `Ai-nomads`.
+- Offre et région choisies : `FREE`, `European Union`.
+- Projet ZITADEL : `EventLink`.
+- Application créée : `EventLink Backend`.
+- **Client ID public : `404376685555838328`**.
+- Type affiché dans le récapitulatif : `Web`.
+- Grant type : `Authorization Code` ; response type : `Code`.
+- Authentication Method affichée dans le récapitulatif : `None`. PKCE a été choisi pendant l’assistant de création ; ce réglage devra être confirmé dans la fiche de l’application après création.
+- Redirect URI enregistrée : `http://127.0.0.1:8100/docs/oauth2-redirect`.
+- Development Mode : activé pour le développement local HTTP.
+
+Le Client ID est un identifiant public, pas un secret. Il pourra alimenter `ACCESS_TOKEN_CLIENT_ID` après validation du rôle exact de cette application. **Ne pas l’utiliser comme audience** : `ACCESS_TOKEN_AUDIENCE` doit recevoir l’identifiant du projet attendu par l’API. L’Issuer, les endpoints OIDC (`authorization_endpoint`, `token_endpoint`, `jwks_uri`), le Project ID et la configuration du client API restent à récupérer. Le guide `docs/deployment-docker-compose.md` prévoit un client de navigateur `User Agent` et une application `API` resource-server ; vérifier si l’application `Web` déjà créée remplit bien le rôle attendu ou si ces deux applications doivent être créées séparément avant d’activer l’authentification.
+
+
+### Coordonnées OIDC de l’instance — valeurs vérifiées le 2026-12-17
+
+- **Instance / Issuer :** `https://eventlink-opportunity-agent-is5r2a.eu1.zitadel.cloud`
+- **Project ID EventLink :** `404371001636384120`
+- **Authorization endpoint :** `https://eventlink-opportunity-agent-is5r2a.eu1.zitadel.cloud/oauth/v2/authorize`
+- **Token endpoint :** `https://eventlink-opportunity-agent-is5r2a.eu1.zitadel.cloud/oauth/v2/token`
+- **JWKS URI :** `https://eventlink-opportunity-agent-is5r2a.eu1.zitadel.cloud/oauth/v2/keys`
+- **Discovery document :** `https://eventlink-opportunity-agent-is5r2a.eu1.zitadel.cloud/.well-known/openid-configuration`
+- Le document Discovery annonce le code challenge PKCE `S256` et les signatures ID Token `RS256` notamment.
+
+Ces coordonnées identifient l’instance et le projet ; elles ne suffisent pas encore à activer l’API. Avant de renseigner `.env`, vérifier dans Token Settings que le type de jeton d’accès est JWT (pas opaque), puis confirmer le montage client/resource-server. Le Client ID de `EventLink Backend` reste `404376685555838328`. Le Project ID attendu pour `ACCESS_TOKEN_AUDIENCE` est `404371001636384120` ; la portée d’audience correspondante est `urn:zitadel:iam:org:project:id:404371001636384120:aud`. Ne jamais confondre Project ID, Application ID et Client ID.
+
+
+### Décision de configuration du client Swagger/FastAPI — 2026-12-17
+
+La documentation officielle ZITADEL pour l’intégration FastAPI demande une application de type `Web` configurée en PKCE et autorise les redirections HTTP locales avec Development Mode. L’application `EventLink Backend` (Application ID `404376685555772792`, Client ID `404376685555838328`) est donc le client retenu pour le flux Authorization Code + PKCE de Swagger UI/FastAPI. Son Token Type a été réglé sur `JWT` et l’Issuer/JWKS de l’instance sont confirmés.
+
+Une seconde application `EventLink Swagger` de type `User Agent` a été créée (Application ID `404381389652251794`, Client ID `404381389652317330`). ZITADEL affiche pour elle un avertissement OIDC indiquant que le flux `code` n’autorise pas les Redirect URIs HTTP pour `User Agent`. Ne pas utiliser son Client ID ni sa configuration pour le callback HTTP local `http://127.0.0.1:8100/docs/oauth2-redirect`. La conserver inactive du point de vue de l’intégration (ne pas la supprimer à ce stade) ; le client retenu reste `EventLink Backend` de type `Web` avec PKCE.
+
+
+## Validation locale OIDC — 17 décembre 2026
+
+Configuration locale ajoutée dans `.env` pour l’application ZITADEL `EventLink Backend` (Web + Authorization Code + PKCE) :
+
+- `ACCESS_TOKEN_ISSUER=https://eventlink-opportunity-agent-is5r2a.eu1.zitadel.cloud`
+- `ACCESS_TOKEN_AUDIENCE=404371001636384120` (Project ID du projet EventLink)
+- `ACCESS_TOKEN_JWKS_URL=https://eventlink-opportunity-agent-is5r2a.eu1.zitadel.cloud/oauth/v2/keys`
+- `ACCESS_TOKEN_AUTHORIZATION_URL=https://eventlink-opportunity-agent-is5r2a.eu1.zitadel.cloud/oauth/v2/authorize`
+- `ACCESS_TOKEN_TOKEN_URL=https://eventlink-opportunity-agent-is5r2a.eu1.zitadel.cloud/oauth/v2/token`
+- `ACCESS_TOKEN_CLIENT_ID=404376685555838328` (Client ID de EventLink Backend)
+- `ACCESS_TOKEN_REQUIRED_SCOPES=["urn:zitadel:iam:org:project:id:404371001636384120:aud"]`
+- `SOURCE_GOVERNANCE_OWNER_ISSUER` et `SOURCE_GOVERNANCE_OWNER_SUBJECT` restent vides jusqu’au premier login autorisé et à la récupération vérifiée de `sub`.
+
+Vérifications réalisées sur la machine locale :
+
+- Découverte OIDC HTTP 200 ; issuer, JWKS, authorization et token endpoints correspondent aux valeurs configurées.
+- Le discovery document annonce le flow `code` et PKCE `S256`.
+- `.env` est ignoré par Git.
+- Seul le service Compose `api` a été recréé pour recharger l’environnement ; `api` répond sur `127.0.0.1:8100`.
+- `/health/ready`, `/openapi.json` et `/docs` répondent HTTP 200.
+- Swagger initialise le Client ID, PKCE et les scopes `openid`, `profile`, `email` et le scope d’audience du projet.
+
+Prochaine étape : effectuer le login depuis Swagger à `http://127.0.0.1:8100/docs`, puis vérifier les claims réels du JWT et l’acceptation par le backend. Aucun login réel n’a encore été effectué.
+
+
+## Correction de la validation JWT ZITADEL — 20 décembre 2026
+
+Le premier appel protégé depuis Swagger a renvoyé HTTP 401. L’inspection du JWT a montré que ZITADEL place `typ: JWT` dans l’en-tête JOSE signé (et non dans les claims du payload). Le scope réservé d’audience du projet est matérialisé par l’ajout du Project ID dans le claim `aud`, qui peut être une liste contenant plusieurs Client IDs et le Project ID.
+
+Correction appliquée localement :
+
+- `backend/src/opportunity_agent/integrations/security/jwks_jwt_access_token_verifier.py` : vérification de `typ` dans l’en-tête protégé du JWT ; traitement du scope `urn:zitadel:iam:org:project:id:<Project ID>:aud` à partir du claim signé `aud`, avec correspondance obligatoire au `ACCESS_TOKEN_AUDIENCE` configuré ; maintien des contrôles de signature JWKS, RS256/ES256 autorisés, issuer, audience, expiration, not-before, subject et des scopes ordinaires `scope`/`scp`.
+- `backend/src/opportunity_agent/configuration/sections/access_tokens.py` : renommage du paramètre en `token_type_header` et valeur attendue par défaut `JWT`.
+- `backend/tests/unit/integrations/security/test_jwks_jwt_access_token_verifier.py` : fixtures adaptées aux en-têtes JOSE et tests de non-régression pour le scope d’audience ZITADEL valide et un autre projet.
+
+Validation locale après correction : 432 tests unitaires réussis ; Ruff sans erreur ; Pyright sans erreur ni avertissement. Image Docker `eventlink-opportunity-agent:local` reconstruite et service `api` recréé seul. Les endpoints `/health/live` et `/health/ready` répondent HTTP 200. Les paramètres chargés dans le conteneur sont bien `expected_token_type=JWT` et le scope d’audience du Project ID EventLink.
+
+État restant : `SOURCE_GOVERNANCE_OWNER_ISSUER` et `SOURCE_GOVERNANCE_OWNER_SUBJECT` restent volontairement vides. L’autorisation métier du propriétaire est donc encore fail-closed ; un jeton accepté par la couche JWT ne suffira pas encore à autoriser une opération administrative (403 attendu tant que l’identité propriétaire n’est pas configurée). Prochaine étape : refaire un login Swagger avec un jeton frais, confirmer le passage de 401 à 403, puis configurer l’émetteur et le `sub` exacts du propriétaire avant toute opération de gouvernance réelle.
+
+
+## Intégration effective de Grants.gov — 20 décembre 2026
+
+La source `Grants.gov Public Opportunities API` a été enregistrée puis approuvée dans le registre de gouvernance :
+
+- Source ID : `01a29239-ab13-711b-80ca-3e70db600b5a` ; gouvernance `APPROVED`, version 2.
+- Périmètre autorisé : `OFFICIAL_API` / `application/json` / `opportunity_discovery` pour `DISCOVER`, `FETCH_DETAILS`, `STORE_CONTENT` et `ANALYZE_CONTENT`.
+- Référence de politique : `https://www.grants.gov/api/terms-conditions` ; réévaluation prévue le 20 mars 2027.
+- Le connecteur `grants-gov-api-v1` appelle uniquement les endpoints publics documentés `search2` et `fetchOpportunity`, sans identifiants, et conserve la provenance officielle.
+- Les publications stockées contiennent des métadonnées structurées (identifiants, titres, organisme, dates, éligibilités, catégories et montants lorsqu'ils existent). Le texte intégral des synopsis et les pièces jointes ne sont pas persistés. Le texte d'attribution officiel obligatoire est conservé dans `required_attribution` avec les métadonnées.
+- Avant toute requête, le workflow vérifie le droit `DISCOVER`, puis `FETCH_DETAILS` ; chaque écriture revalide `STORE_CONTENT`. Un contrôle de santé initial minimal est permis sous le périmètre `DISCOVER` déjà approuvé ; il ne lève l'exigence d'état `ENABLED` que pour cette sonde bornée.
+- Une réponse HTTP 429 est classée `RATE_LIMITED` et bloque les nouvelles découvertes. Les conditions publiques réservent à HHS le droit d'imposer des limites, sans publier de quota numérique garanti pour ces endpoints ; l'exploitation reste donc bornée à 10 fiches par exécution et une découverte planifiée toutes les 30 minutes, avec contrôle de santé horaire. Ces paramètres sont conservateurs et ne constituent pas une garantie de quota fournisseur.
+
+Validation locale : contrôle de santé réel Grants.gov réussi (`search2`, HTTP 200) ; collecte pilote de trois résultats effectuée ; premier cycle planifié exécuté avec `search2` et les récupérations de détail ; 13 publications uniques présentes en base à la vérification ; statut opérationnel `ENABLED`. Le scheduler unique est actif dans le profil Compose `automation`.
+
+Le résultat de recherche reste un ensemble de publications candidates, pas une confirmation d'éligibilité. L'éligibilité d'un candidat non américain doit être vérifiée annonce par annonce auprès du texte officiel. Aucun statut de candidature ou financement possible ne doit être inféré de la seule présence d'une fiche dans l'API.
+
+Contrôles qualité du backend après intégration : 440 tests unitaires réussis ; Ruff sans erreur ; Pyright strict sans erreur ni avertissement. Aucun commit ni push n'a été effectué.
+
+
+## Lecture du catalogue par EventLink — 20 décembre 2026
+
+Le dépôt Flutter `eventlink` est séparé du backend `eventlink-opportunity-agent`. Le catalogue ne doit pas être lu directement depuis le mobile ni par un appel direct à Grants.gov depuis le client.
+
+- `GET /api/v1/opportunities` côté agent expose uniquement les métadonnées déjà collectées pour la source Grants.gov configurée ; pagination bornée (1–50), décalage borné et filtre textuel facultatif.
+- Cette lecture revalide la politique de gouvernance à chaque requête. Elle exige le tuple exact `OFFICIAL_API` / `REDISTRIBUTE_CONTENT` / `application/json` / `opportunity_discovery`. L'absence de ce droit renvoie HTTP 403 ; aucune réponse n'est construite depuis le dépôt avant validation.
+- Le texte intégral des synopsis et les pièces jointes ne sont pas transmis. Seuls les champs structurés enregistrés sont renvoyés, avec le lien vers l'annonce originale, la provenance, les dates et la mention HHS obligatoire.
+- Le backend EventLink expose un proxy `GET /opportunities`, protégé par la session JWT EventLink, qui appelle le service agent à travers `OPPORTUNITY_AGENT_BASE_URL` (par défaut `http://127.0.0.1:8100`). Les erreurs et refus de gouvernance du service amont sont traduits en indisponibilité contrôlée ; aucun détail technique ou identifiant interne n'est exposé au client.
+- Le client Flutter consomme uniquement `/opportunities` via `ApiService`, affiche le bandeau exact de non-approbation HHS, les métadonnées et un bouton vers la fiche Grants.gov. Les champs d'éligibilité absents restent absents ; l'interface ne conclut pas qu'un financement est ouvert aux candidats étrangers.
+
+Tests agent après ajout de la lecture : 443 tests unitaires réussis ; Ruff sans erreur ; Pyright sans erreur. La requête SQL de lecture réelle retourne correctement les pages triées depuis PostgreSQL. La route HTTP a été déployée et vérifiée : elle renvoie 403 en attendant la permission explicite `REDISTRIBUTE_CONTENT`.
+
+## Classification de pertinence — version 1.0.0 — 21 décembre 2026
+
+Le catalogue enrichit désormais chaque publication à la lecture par une classification déterministe, sans écrire de données dérivées dans le stockage source et sans appel à un modèle de langage. Le module pur `domain/opportunities/policies/opportunity_relevance_policy.py` utilise uniquement le titre et les champs structurés déjà collectés (`applicant_types`, `eligibility_text`, `funding_instruments`, `funding_categories`, fourchettes de financement et `cost_sharing`).
+
+La réponse expose :
+
+- le type de programme (bourse, fellowship, stage, formation, financement de recherche, soutien aux entreprises ou non classé) ;
+- le public déclaré (individus, organisations, les deux, types d'entités non restreints ou non précisé) et les segments identifiés ;
+- un indice indicatif de pertinence étudiante, accompagné d'un niveau de confiance et d'explications rattachées aux champs source ;
+- séparément, l'éligibilité internationale des personnes et celle des organisations ;
+- les modalités de financement explicitement établies : financement intégral/partiel uniquement si la source le dit, cofinancement requis, montant publié, absence de partage des coûts indiquée ou modalités non précisées.
+
+Règles de prudence : une institution hôte ou partenaire n'est pas automatiquement le demandeur ; les composantes étrangères autorisées ne rendent pas une organisation étrangère admissible ; un montant publié ou `cost_sharing=false` ne prouve pas un financement intégral ; l'absence de restriction américaine ne signifie pas que les candidatures internationales sont acceptées. Les états `NOT_STATED` sont conservés comme tels. Chaque classification contient une version de règles, une confiance et des explications courtes pour permettre l'audit.
+
+Cette classification facilite le tri mais ne rend pas de décision juridique ou administrative d'éligibilité. Elle ne remplace pas la lecture de l'annonce officielle. Le proxy EventLink transmet le contrat structuré et Flutter affiche les statuts distincts ainsi que les éléments qui expliquent le classement.
+
+## Validation consolidée de l’étape 5 — 23 décembre 2026
+
+Cet état complète les instantanés historiques du 14 au 21 décembre. Il décrit l’environnement local observé le 23 décembre et ne constitue pas une validation de production.
+
+### Gouvernance et source active
+
+- `Grants.gov Public Opportunities API` est `APPROVED` en version 3 et `ENABLED`. Le périmètre vérifié comprend `DISCOVER`, `FETCH_DETAILS`, `ANALYZE_CONTENT`, `STORE_CONTENT` et `REDISTRIBUTE_CONTENT` sous `OFFICIAL_API` / `application/json` / `opportunity_discovery`.
+- La configuration locale du connecteur est présente. La sonde de santé utilise une requête `search2` bornée à un résultat ; la découverte vérifie `DISCOVER` puis `FETCH_DETAILS` avant les appels, et `STORE_CONTENT` avant chaque écriture.
+- La lecture du catalogue vérifie séparément `REDISTRIBUTE_CONTENT`. `GET /api/v1/opportunities?limit=13` a renvoyé HTTP 200 et 13 éléments avec les métadonnées, la classification et la mention d’attribution officielle.
+
+### État des données et limites de collecte
+
+- PostgreSQL contient 13 `SourceItems` et 684 observations. Aucune `CanonicalOpportunity` et aucune décision de matching ne sont encore présentes.
+- Les publications observées sont principalement anciennes (2019–2025 ; une publication de février 2026 au moment du contrôle du 23 décembre). Le connecteur démarre encore chaque requête avec `startRecordNum=0` ; les exécutions récurrentes réobservent largement le premier lot. La pagination, la fraîcheur et la couverture sont donc prioritaires.
+- Les synopsis complets et les pièces jointes ne sont pas persistés ni exposés par la route du catalogue. Le message d’attribution Grants.gov/HHS est renvoyé avec chaque entrée.
+- Brave Search reste `REVIEW_REQUIRED` et n’est pas activé comme source. La couverture du Bénin et de l’Afrique francophone n’est pas encore mesurée.
+
+### Classification de pertinence
+
+La version `1.0.0` de `OpportunityRelevancePolicy` calcule à la lecture des signaux déterministes à partir du titre et des champs structurés : type de programme, audience, pertinence étudiante, éligibilité internationale des personnes et organisations, composantes étrangères et informations de financement. Les absences restent explicites ; un montant publié ou l’absence de cost sharing ne prouve pas un financement intégral. Il s’agit d’un outil de tri explicable, pas d’une décision administrative ou juridique.
+
+### Authentification et runtime Compose
+
+- Les paramètres locaux ZITADEL (issuer, audience, JWKS, client et scopes) sont configurés. `SOURCE_GOVERNANCE_OWNER_ISSUER` correspond à l’issuer du vérificateur et `SOURCE_GOVERNANCE_OWNER_SUBJECT` est renseigné. Aucune valeur de secret ou de sujet n’est consignée ici ; la réussite d’une opération administrative avec un jeton frais reste à confirmer comme test distinct.
+- Les cinq services Compose (`api`, `postgres`, `rabbitmq`, `worker`, `scheduler`) étaient `running` avec zéro redémarrage à l’inspection. API, PostgreSQL et RabbitMQ étaient `healthy`. `/health/live` et `/health/ready` répondaient HTTP 200.
+- Alembic était à `0005_source_operational_state`, avec 13 tables applicatives et la table `alembic_version`. La file RabbitMQ `source-connectors` et sa file différée avaient chacune deux consommateurs ; zéro message prêt ou non acquitté au moment du relevé.
+- Les journaux des 24 dernières heures contenaient des pertes de connexion RabbitMQ et des jobs APScheduler manqués. Aucune erreur de cette catégorie n’apparaissait dans les journaux des dix dernières minutes ; cette anomalie reste à diagnostiquer avant production.
+
+### Validation qualité consolidée
+
+- La base d’intégration `eventlink_test` a été vérifiée comme dédiée (suffixe `_test`), possédée par `richnel`, à la migration `0005_source_operational_state` et vide sur les tables métier avant le test. Elle est distincte de la base Compose qui contient les données de collecte.
+- Suite complète exécutée avec les six tests d’intégration PostgreSQL actifs : **460 réussis, aucun skip**.
+- Couverture globale : **90,43 %**, supérieure au seuil de 85 %.
+- Ruff lint et format : succès, 234 fichiers déjà formatés. Pyright strict : 0 erreur, 0 avertissement, 0 information. `uv lock --check`, `uv build --no-sources` et `git diff --check` : succès. Les configurations Compose standard et `automation` sont valides.
+
+### Éléments restant à réaliser ou à mesurer
+
+1. Pagination du connecteur Grants.gov, fraîcheur des publications et couverture au-delà du premier lot.
+2. Qualification et benchmark de sources pour le Bénin/l’Afrique francophone ; validation explicite de Brave avant activation.
+3. Pipeline d’extraction des assertions et preuves, gestion des contradictions, matching et création des opportunités canoniques.
+4. Recherche personnalisée, recommandations, veilles persistantes, Knowledge Retrieval/RAG et assistance conversationnelle.
+5. Contrats sortants EventLink, outbox, webhooks, confirmation métier et réconciliation E2E.
+6. Diagnostic RabbitMQ/APScheduler, sauvegardes/restaurations éprouvées, observabilité et alertes, audits sécurité, benchmarks et tests de charge, CI GitHub Actions.
+
+Aucune de ces tâches n’est considérée comme terminée par le seul fait que les services locaux démarrent ou que les tests passent.

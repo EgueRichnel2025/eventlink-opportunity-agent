@@ -705,3 +705,39 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 - uv lock --check and uv build --no-sources passed.
 - Standard and automation-profile Compose configs validate.
 - API rebuilt and redeployed successfully; container healthy, /health/live and /health/ready return HTTP 200, OpenAPI exposes OAuth2 authorizationCode, and a dummy Bearer token receives HTTP 503 while OIDC is unset. PostgreSQL and RabbitMQ remain healthy; Dramatiq worker remains running; Alembic remains at 0005_source_operational_state.
+
+## 23 décembre 2026 — validation consolidée du connecteur, du catalogue et de l’environnement local
+
+### Source Grants.gov et catalogue
+
+- `Grants.gov Public Opportunities API` est au statut `APPROVED` version 3 et à l’état opérationnel `ENABLED`. Le périmètre comprend `DISCOVER`, `FETCH_DETAILS`, `ANALYZE_CONTENT`, `STORE_CONTENT` et `REDISTRIBUTE_CONTENT` pour `OFFICIAL_API` / `application/json` / `opportunity_discovery`.
+- Le connecteur `grants-gov-api-v1` est câblé dans `SOURCE_CONNECTOR_GRANTS_GOV`. Il interroge les endpoints fixes `search2` et `fetchOpportunity`, sans URL fournie par les messages de tâches. La découverte accepte un mot-clé borné ; le lot actuel est limité à 10 résultats.
+- PostgreSQL contient 13 publications sources, 684 observations, aucune opportunité canonique et aucune décision de matching. Les 13 publications sont lisibles par `GET /api/v1/opportunities` (HTTP 200) après validation de `REDISTRIBUTE_CONTENT`.
+- Les publications actuellement observées sont principalement datées de 2019 à 2025, avec une publication de février 2026. Le connecteur demande actuellement `startRecordNum=0` à chaque exécution : pagination et élargissement de couverture restent prioritaires.
+- Les synopsis complets et pièces jointes ne sont ni persistés ni exposés. L’attribution HHS exigée par Grants.gov est incluse dans chaque réponse.
+
+### Classification déterministe
+
+- `OpportunityRelevancePolicy` version `1.0.0` classe le type de programme, le public demandeur, les segments d’audience, la pertinence étudiante, les signaux d’éligibilité internationale des personnes et des organisations et les informations de financement.
+- Les signaux sont calculés à la lecture depuis les métadonnées structurées ; aucune décision d’éligibilité ou de financement n’est prise. Les données inconnues restent explicitement inconnues.
+
+### Authentification et déploiement local
+
+- La configuration locale ZITADEL contient l’issuer, l’audience, le JWKS, le client Swagger et les paramètres d’identité propriétaire. L’issuer du propriétaire correspond à celui du vérificateur ; le sujet est renseigné. Aucune valeur de secret ou de sujet n’est consignée dans ce journal. La validation d’une opération administrative avec un jeton frais reste un contrôle distinct.
+- Les cinq services Compose observés sont actifs : `api`, `postgres`, `rabbitmq`, `worker` et `scheduler`. Les cinq affichent zéro redémarrage à l’inspection ; API, PostgreSQL et RabbitMQ sont healthy. `/health/live` et `/health/ready` répondent HTTP 200. Alembic est à `0005_source_operational_state` ; la base contient 13 tables applicatives et `alembic_version`.
+- RabbitMQ expose `source-connectors`, `.DQ` et `.XQ` ; les files principale et différée avaient deux consommateurs chacune et aucune tâche prête ou non acquittée lors du relevé.
+- Les journaux des dernières 24 heures contenaient des déconnexions/réinitialisations RabbitMQ et des occurrences APScheduler manquées. Aucune erreur correspondante n’apparaissait dans la fenêtre récente de dix minutes. Leur cause doit être identifiée avant production.
+
+### Validation qualité
+
+- La base d’intégration `eventlink_test` est dédiée (suffixe `_test`), possédée par `richnel`, à la migration `0005_source_operational_state` et vide sur les tables métier avant le lancement. Les six tests PostgreSQL réels y ont été exécutés sans toucher à la base Compose.
+- Suite complète : **460 tests réussis, aucun skip**. Couverture : **90,43 %** (seuil configuré : 85 %).
+- Ruff lint : succès ; Ruff format : 234 fichiers déjà formatés. Pyright strict : 0 erreur, 0 avertissement, 0 information. `uv lock --check` et `uv build --no-sources` réussissent. Compose standard et profil `automation` sont valides.
+
+### Suite prioritaire
+
+1. Ajouter la pagination Grants.gov et des critères de fraîcheur/déduplication, puis mesurer la couverture réelle.
+2. Qualifier des sources pertinentes pour le Bénin et l’Afrique francophone ; Brave reste `REVIEW_REQUIRED`.
+3. Construire l’extraction d’assertions/preuves, le matching et la création contrôlée des opportunités canoniques.
+4. Construire les workflows personnalisés, les recommandations, la veille et le RAG, puis les contrats sortants EventLink.
+5. Diagnostiquer les interruptions RabbitMQ/occurrences manquées ; valider sauvegardes, restaurations, sécurité, charge, observabilité et CI.

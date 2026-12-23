@@ -2,7 +2,7 @@
 
 Agent autonome de découverte, de vérification et de recommandation d'opportunités, conçu pour fonctionner comme un service indépendant connecté à **EventLink**.
 
-> **État du projet — 15 décembre 2026 :** l'étape 5 (implémentation et validation d'exécution) est en cours. Le backend Python, les migrations PostgreSQL, la gouvernance versionnée des sources, les API administratives JWT/JWKS, les workflows de connecteurs et un premier adaptateur RSS/Atom sont implémentés et testés. Aucun fournisseur OIDC, flux public, endpoint EventLink ou worker de production n'est configuré ; cette base ne doit donc pas encore être considérée comme un service opérationnel déployé.
+> **État du projet — 23 décembre 2026 :** l’étape 5 (implémentation et validation d’exécution) est en cours. Le backend Python, PostgreSQL/Alembic, la gouvernance des sources, l’authentification ZITADEL/JWT, le connecteur Grants.gov, l’API du catalogue et une première classification déterministe sont implémentés. La suite complète passe avec **460 tests et 90,43 % de couverture**, dont les six tests PostgreSQL réels. La stack locale Compose (API, PostgreSQL, RabbitMQ, worker et scheduler) est démarrée. Il s’agit d’un environnement de développement ; les workflows métier centraux et les garanties de production restent incomplets.
 
 ## Pourquoi ce projet ?
 
@@ -68,21 +68,24 @@ Opportunity Agent
        └── Scheduler / APScheduler
 ```
 
-La structure cible du dépôt sépare explicitement les stacks :
+La séparation effective du dépôt est actuellement :
 
 ```text
-backend/          Application Python et tests du backend
-infrastructure/   Docker, Compose, PostgreSQL, RabbitMQ et observabilité
-docs/             Conception et documentation du projet
-scripts/          Commandes de qualité et opérations explicites
-.github/          Workflows GitHub Actions
+backend/
+  migrations/             Migrations Alembic
+  src/opportunity_agent/  Domaine, application, API, intégrations, persistance et messaging
+  tests/                  Tests unitaires, architecture et intégration PostgreSQL
+  Dockerfile              Image du backend
+compose.yaml              API, PostgreSQL, RabbitMQ, worker et scheduler
+docs/                     Conception, déploiement et journal d’implémentation
+scripts/                  Installation et contrôles qualité
 ```
 
-Cette arborescence est en cours de matérialisation : le backend, les tests, les migrations et les scripts de qualité existent déjà. Les modules d'infrastructure, workers, observabilité et les workflows de déploiement restent à compléter. Les responsabilités détaillées et les règles d'import figurent dans le document de conception.
+Les responsabilités détaillées sont décrites dans `docs/CONCEPTION_AGENT.md`. Les stacks racine `infrastructure/`, les workflows GitHub Actions et les suites dédiées E2E/sécurité/performance ne sont pas encore matérialisés dans ce dépôt.
 
 ## Technologies retenues en conception
 
-Les choix ci-dessous constituent la cible technologique initiale. Ils ne signifient pas que les dépendances sont déjà installées, que leurs versions sont verrouillées ou que les services ont été testés dans ce dépôt.
+Les choix ci-dessous combinent des composants déjà installés et testés (Python 3.14, uv, FastAPI, PostgreSQL, SQLAlchemy, Alembic, Dramatiq, RabbitMQ, APScheduler) et des capacités encore prévues ou à qualifier (recherche Web, extraction documentaire avancée, RAG, synchronisation complète EventLink). La présence d’un choix dans cette table ne signifie pas que le workflow correspondant est terminé.
 
 | Domaine | Choix de conception |
 |---|---|
@@ -112,7 +115,7 @@ Les versions exactes, la compatibilité réelle, les paramètres et les performa
 | 2 | Choix technologiques — 84 décisions | **Terminée** |
 | 3 | Arborescence et responsabilités — 23 décisions | **Terminée** |
 | 4 | Scénarios et workflows — 15 décisions, 275 critères d'acceptation | **Terminée** |
-| 5 | Implémentation, tests et validation d'exécution | **EN COURS — domaine, catalogue/matching, gouvernance PostgreSQL, auth JWT/JWKS, API admin, contrat connecteur, adaptateur RSS/Atom, registre opérateur et orchestration Dramatiq/APScheduler codés et testés** |
+| 5 | Implémentation, tests et validation d’exécution | **EN COURS — socle PostgreSQL/Compose, OIDC/JWT, gouvernance, connecteur Grants.gov, API du catalogue et classification déterministe validés ; pipeline vers les opportunités canoniques et les workflows personnalisés à construire** |
 
 ### Démarrage de l'environnement de développement
 
@@ -127,7 +130,7 @@ Le premier script installe le runtime Python 3.14.11 géré par uv et synchronis
 
 ### Déploiement local Docker Compose
 
-Le socle de déploiement (PostgreSQL 18.7, RabbitMQ 4.4.2, migrations et worker) est défini dans [`compose.yaml`](compose.yaml). Le scheduler est opt-in via le profil `automation`. Suivre [`docs/deployment-docker-compose.md`](docs/deployment-docker-compose.md) et utiliser `.env.example` comme modèle ; aucune source n’est activée par défaut. Le build et l’exécution de la stack restent à valider sur un daemon Docker accessible.
+Le socle local Compose (API, PostgreSQL 18.7, RabbitMQ 4.4.2, migration, worker et scheduler sous le profil `automation`) a été construit et démarré. Au 23 décembre 2026, les cinq conteneurs sont `running`, l’API répond HTTP 200 sur `/health/live` et `/health/ready`, et PostgreSQL est à `0005_source_operational_state`. La source Grants.gov est configurée et approuvée localement. Consulter [`docs/deployment-docker-compose.md`](docs/deployment-docker-compose.md) ; ne pas réutiliser les valeurs locales ni considérer cette stack comme prête pour la production.
 
 ### Socle déjà implémenté
 
@@ -144,23 +147,27 @@ Le socle de déploiement (PostgreSQL 18.7, RabbitMQ 4.4.2, migrations et worker)
 - Persistance PostgreSQL du matching : modèles SQLAlchemy pour les candidats, les décisions append-only, les agrégats de contraintes et leurs révisions immuables ; repositories asynchrones ; MatchingUnitOfWork avec commit/rollback ; moteur Psycopg 3 et session factory ; migration Alembic initiale.
 - Persistance du catalogue : SourceItems avec identité contextualisée par source et versions de contenu immuables ; opportunités canoniques avec versions de détail/statut et rattachements datés à la version exacte de chaque SourceItem ; repositories asynchrones et CatalogUnitOfWork. Les écritures de versions utilisent des verrous de ligne et des versions attendues.
 - Schéma PostgreSQL : treize tables applicatives, cinq migrations Alembic en chaîne, pointeurs de version différés, contraintes d'unicité source-scopées et clés étrangères reliant candidats/décisions/contraintes au catalogue canonique et les autorisations à leurs versions immuables.
-- Authentification HTTP : JwksJwtAccessTokenVerifier vérifie les JWT via un JWKS configuré (RS256 par défaut, ES256 en option) et les claims requis avant de construire un AuthenticatedActor. Un vérificateur absent ou indisponible échoue en 503 ; un jeton invalide est rejeté en 401. Aucun fournisseur, issuer, audience, endpoint JWKS ni identité propriétaire réelle n'est encore configuré.
-- Contrat commun des connecteurs : SourceConnector déclare l'identité de la source, la méthode d'accès, le type MIME attendu et les opérations de santé/découverte. CheckSourceConnectorHealth précontrôle un droit exact CHECK_HEALTH avant le réseau, puis persiste le résultat technique ; cette opération n'exige pas que la source soit déjà ENABLED, mais elle doit être explicitement approuvée. DiscoverSourceItems exige DISCOVER approuvé et un état technique ENABLED, vérifie la provenance des publications, puis délègue chaque stockage à PersistNormalizedSourceItem, qui revalide séparément STORE_CONTENT.
-- Registre de connecteurs fermé par défaut : `SourceConnectorRegistry` résout une source vers un adaptateur uniquement à partir de son `source_id`. `StaticSourceConnectorRegistry` est immuable, refuse les doublons et ne possède aucun mécanisme de repli vers une URL fournie par une requête. `SourceConnectorSettings` lit l'allowlist opérateur `SOURCE_CONNECTOR_RSS_FEEDS` (JSON), associe les identifiants UUID existants à des endpoints RSS/Atom fixes et masque les URL comme secrets dans la configuration ; aucun flux n'est préconfiguré. Les workflows résolvent désormais l'adaptateur par la source demandée et renvoient une ressource non trouvée si elle n'est pas configurée. Le registre expose `aclose()` pour fermer les transports au shutdown ; `install_source_connector_registry` l’installe dans `app.state`, l’enregistre au shutdown et `get_source_connector_registry` échoue en 503 si le bootstrap est absent.
-- Premier adaptateur RSS 2.0 / Atom : RssFeedConnector normalise les titres, descriptions, liens, auteurs, dates, langues et empreintes de contenu tout en conservant la provenance. Les requêtes sont bornées en temps et en taille, HTTPS est obligatoire dans la configuration opérateur, les redirections et proxies hérités sont désactivés, les réponses MIME sont vérifiées et les DTD/entités XML sont refusées. Aucun flux public réel n'est choisi ou contacté dans les tests.
-- Orchestration des sources : deux acteurs Dramatiq (healthcheck et découverte bornée) consomment la queue RabbitMQ `source-connectors`. Un processus APScheduler indépendant envoie un healthcheck immédiat et programme la découverte après un délai, puis selon des intervalles configurables. Les acteurs utilisent les workflows gouvernés existants, des pools PostgreSQL par worker et des ressources asynchrones créées/fermées par message. Le scheduler et les workers sont des processus séparés ; le scheduler doit être lancé en un seul exemplaire.
-- Garde-fous architecturaux : tests AST interdisant à l'application de dépendre des frameworks et adaptateurs externes.
-- Contrôles exécutés le 15 décembre 2026 après l'orchestration des connecteurs : 434 tests réussis, dont les six tests d'intégration sur PostgreSQL 18.7 réel, couverture 92,41 %, Ruff propre (218 fichiers formatés) et Pyright strict à 0 erreur/0 avertissement/0 information. Les cinq migrations Alembic offline upgrade/downgrade passent ; les migrations 0001 à 0005 sont appliquées à eventlink_test (13 tables applicatives). Le build wheel/sdist passe également.
+- Authentification HTTP : `JwksJwtAccessTokenVerifier` vérifie la signature JWKS, l’issuer, l’audience, les dates de validité, le sujet, le type JOSE `JWT` et les scopes. La représentation du scope d’audience ZITADEL est vérifiée à partir du claim signé `aud`. La configuration locale ZITADEL et les variables de l’identité propriétaire sont présentes ; le contrôle d’une opération administrative avec un jeton frais reste à revalider indépendamment.
+- Contrat commun des connecteurs : `SourceConnector` déclare la méthode, le type MIME et les opérations de santé et de découverte. Chaque adaptateur déclare son droit de sonde et les permissions complémentaires nécessaires avant les appels réseau ; chaque persistance revalide `STORE_CONTENT`. Le connecteur RSS/Atom et le connecteur Grants.gov utilisent le même pipeline gouverné.
+- Registre de connecteurs fermé par défaut : `SourceConnectorRegistry` résout une source vers un adaptateur uniquement à partir de son `source_id`. `StaticSourceConnectorRegistry` est immuable, refuse les doublons et ne possède aucun mécanisme de repli vers une URL fournie par une requête. `SourceConnectorSettings` lit l’allowlist RSS `SOURCE_CONNECTOR_RSS_FEEDS` et la configuration API `SOURCE_CONNECTOR_GRANTS_GOV` ; les endpoints Grants.gov sont fixes dans le code, les URL RSS restent des secrets opérateur, et les workflows n’acceptent aucune URL fournie par le client.
+- Adaptateur RSS 2.0 / Atom : `RssFeedConnector` normalise les publications tout en conservant la provenance et applique des limites HTTP/XML.
+- Orchestration des sources : deux acteurs Dramatiq consomment les files RabbitMQ `source-connectors` et un processus APScheduler distinct planifie les contrôles de santé et les découvertes bornées. Les deux processus sont séparés ; le scheduler doit rester unique.
+- Garde-fous architecturaux : tests AST interdisant à l’application de dépendre des frameworks et adaptateurs externes.
+- Adaptateur Grants.gov : `GrantsGovApiConnector` appelle les endpoints officiels `search2` et `fetchOpportunity`, collecte les métadonnées et vérifie séparément `DISCOVER`, `FETCH_DETAILS` et `STORE_CONTENT`. La source est `APPROVED`/`ENABLED` et le droit `REDISTRIBUTE_CONTENT` a été ajouté pour l’API de catalogue. Le connecteur limite chaque exécution à 10 fiches dans la configuration actuelle ; la pagination fournisseur et l’élargissement de couverture restent à implémenter.
+- API du catalogue : `GET /api/v1/opportunities` expose uniquement les métadonnées mises en cache, après une vérification de gouvernance `REDISTRIBUTE_CONTENT`. La route a été testée sur l’instance locale ; elle renvoie 13 publications avec attribution Grants.gov et classification déterministe.
+- Classification : `OpportunityRelevancePolicy` (version `1.0.0`) distingue le public demandeur, la pertinence étudiante, les signaux d’éligibilité internationale et les informations de financement sans transformer une information manquante en autorisation. Cette classification est un signal de tri, pas une décision juridique.
+- État observé du catalogue : 13 `SourceItems`, 684 observations, 0 opportunité canonique et 0 décision de matching. Les publications actuelles sont principalement anciennes ; la collecte seule ne constitue donc pas un catalogue d’opportunités pertinentes et à jour.
+- Contrôles du 23 décembre 2026 : **460 tests réussis**, dont six tests d’intégration PostgreSQL réels ; couverture globale **90,43 %** ; Ruff lint sans erreur ; 234 fichiers déjà formatés ; Pyright strict à 0 erreur/avertissement/information ; `uv lock --check`, `uv build --no-sources` et configurations Compose standard/automation réussis.
 
 ### Prochaines tâches
 
-1. Choisir/configurer le fournisseur OIDC et l'identité propriétaire, renseigner les variables JWT/JWKS, puis valider les vrais access tokens, claims et scopes en environnement contrôlé.
-2. Enregistrer une première source RSS/Atom, faire approuver séparément CHECK_HEALTH, DISCOVER et STORE_CONTENT, fournir son URL par configuration sécurisée et exécuter un healthcheck réel sous une politique réseau d'egress.
-3. Exécuter et valider le socle Docker Compose (PostgreSQL, RabbitMQ, migration et worker), puis activer exactement un scheduler après configuration d'une source approuvée ; ajouter ensuite supervision des processus, files et tâches échouées.
-4. Construire l'extraction documentaire, la validation des assertions et la consolidation canonique au-delà des champs disponibles dans RSS/Atom.
-5. Finaliser le contrat d'intégration EventLink et la synchronisation/réconciliation, puis CI/CD, sécurité, performance et résilience.
+1. Corriger la pagination Grants.gov et mesurer la fraîcheur, la couverture et la pertinence des résultats ; qualifier Brave Search pour le Bénin et l’Afrique francophone avant son activation.
+2. Construire le pipeline d’extraction et de validation des assertions, puis produire des candidats de matching et des `CanonicalOpportunity` avec preuves et décisions auditées.
+3. Développer la recherche personnalisée, les recommandations, les veilles persistantes et l’assistance documentaire/RAG.
+4. Confirmer les contrats de service EventLink puis construire la synchronisation sécurisée, l’outbox, la réconciliation et les tests E2E.
+5. Traiter les erreurs de connexion RabbitMQ et les occurrences APScheduler manquées observées dans les journaux ; compléter sauvegardes/restaurations, observabilité, sécurité, benchmarks et CI.
 
-Le dépôt ne doit pas être présenté comme opérationnel tant que le fournisseur OIDC, des sources et périmètres approuvés, les workers, les politiques réseau de sortie et les intégrations EventLink n'ont pas été configurés et testés en environnement contrôlé. Le socle Compose est défini, mais son image n'a pas encore été construite ni démarrée sur cette machine. Le détail des tranches construites et de leurs contrôles est suivi dans [`docs/development/implementation-log.md`](docs/development/implementation-log.md).
+La stack locale est opérationnelle pour le développement et le test, mais elle n’est pas prête pour la production. Les contrats EventLink complets, la synchronisation sortante, les politiques réseau d’egress, les backups/restaurations, la supervision, les audits de sécurité et les tests de charge doivent encore être vérifiés. Le détail des tranches construites et de leurs contrôles est suivi dans [`docs/development/implementation-log.md`](docs/development/implementation-log.md).
 
 ## Documentation de référence
 
@@ -189,7 +196,9 @@ Les messages de commit suivent une convention lisible, par exemple `docs:`, `fea
 
 ## État actuel du dépôt
 
-Le registre d'autorisations et le dernier statut opérationnel des sources sont persistés dans PostgreSQL. La façade administrative JWT/JWKS, les workflows RSS/Atom et un registre applicatif d'adaptateurs configurés existent ; aucun fournisseur d'identité, source ou flux réel n'est configuré. Une utilisation réelle nécessite une source enregistrée, une approbation exacte de CHECK_HEALTH, DISCOVER et STORE_CONTENT, une entrée dans SOURCE_CONNECTOR_RSS_FEEDS et une politique réseau d'egress. Les workers et le scheduler sont implémentés, mais aucun RabbitMQ réel ni worker/scheduler de production n'est configuré ou lancé. Un Dockerfile et un Compose de déploiement local sont désormais présents ; leur configuration statique est valide, mais le build d'image et l'exécution réelle restent à valider (l'accès au socket Docker est refusé pour l'utilisateur courant). La supervision, la CI de déploiement et l'intégration EventLink réelle restent à construire et valider ; aucun service de production n'est déclaré opérationnel.
+Au 23 décembre 2026, l’environnement local Compose comporte cinq conteneurs actifs : API, PostgreSQL, RabbitMQ, worker Dramatiq et scheduler APScheduler. L’API est accessible uniquement sur `127.0.0.1:8100` et ses sondes liveness/readiness renvoient HTTP 200. Grants.gov est enregistré, approuvé et opérationnel ; le catalogue API renvoie 13 publications après contrôle de `REDISTRIBUTE_CONTENT`. Les variables ZITADEL et propriétaire sont configurées localement.
+
+Limites importantes : aucune opportunité canonique n’est encore produite ; la pagination Grants.gov reste au premier lot ; Brave Search n’est pas approuvé ; les workflows de recherche personnalisée, de recommandation, de veille, de RAG et de synchronisation sortante ne sont pas terminés. Les journaux des dernières 24 heures contenaient des pertes de connexion RabbitMQ et des occurrences APScheduler manquées, même si les services étaient actifs lors du contrôle et qu’aucune erreur n’apparaissait dans la fenêtre récente de dix minutes. Les sauvegardes/restaurations, les tests de charge, les audits de sécurité, la CI et les contrats E2E restent à valider. Il s’agit d’un environnement local de développement, pas d’un service de production.
 
 ---
 
