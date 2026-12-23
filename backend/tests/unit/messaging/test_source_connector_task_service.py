@@ -613,3 +613,102 @@ async def test_grants_gov_cursor_is_not_advanced_when_canonical_projection_fails
         uow.source_discovery_cursors.advance.assert_not_awaited()
     for uow in created_uows:
         uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_grants_gov_worker_generates_match_candidates_after_successful_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from opportunity_agent.application.contracts.results import OpportunityProjectionOutcome
+    from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
+        CanonicalOpportunity,
+    )
+
+    source_id = new_entity_id()
+    source_item = make_source_item(source_id, "candidate-123")
+    now = datetime.now(UTC)
+    opportunity = CanonicalOpportunity.create(
+        title="Grant candidate-123",
+        category="FELLOWSHIP",
+        source_item_ids=frozenset({source_item.source_item_id}),
+        at=now,
+        organizer="Example Foundation",
+    )
+    captured = {}
+
+    class Extractor:
+        analyzer_version = "grants-gov-metadata-v1"
+        prompt_version = "metadata-prompt-v1"
+        schema_version = "metadata-schema-v1"
+
+    class ExtractionWorkflow:
+        def __init__(self, **kwargs):
+            captured["extraction_workflow"] = kwargs
+
+        async def execute(self, command):
+            captured["extraction_command"] = command
+            return SimpleNamespace(
+                analyzer_version="grants-gov-metadata-v1",
+                assessments=(),
+                persisted=True,
+            )
+
+    class ProjectionWorkflow:
+        def __init__(self, **kwargs):
+            captured["projection_workflow"] = kwargs
+
+        async def execute(self, command):
+            captured["projection_command"] = command
+            return SimpleNamespace(
+                outcome=OpportunityProjectionOutcome.CREATED,
+                opportunity=opportunity,
+                candidates=(),
+                reason=None,
+            )
+
+    class CandidateWorkflow:
+        def __init__(self, unit_of_work):
+            captured["matching_uow"] = unit_of_work
+
+        async def execute(self, command):
+            captured["candidate_command"] = command
+            return SimpleNamespace(
+                candidates=(object(),),
+                created_count=1,
+                already_recorded_count=0,
+            )
+
+    monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
+    monkeypatch.setattr(task_module, "ProjectSourceItemOpportunity", ProjectionWorkflow)
+    monkeypatch.setattr(task_module, "GenerateOpportunityMatchCandidates", CandidateWorkflow)
+    monkeypatch.setattr(task_module, "EvaluateSourceUsage", lambda unit_of_work: "evaluator")
+    monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", lambda factory: "catalog-uow")
+    monkeypatch.setattr(
+        task_module,
+        "SqlAlchemySourceAssertionUnitOfWork",
+        lambda factory: "assertion-uow",
+    )
+    monkeypatch.setattr(
+        task_module,
+        "SqlAlchemyMatchingUnitOfWork",
+        lambda factory: "matching-uow",
+    )
+
+    connector = SimpleNamespace(
+        connector_id="grants-gov-api-v1",
+        access_method=SourceAccessMethod.OFFICIAL_API,
+        content_type="application/json",
+    )
+    result = SimpleNamespace(persisted_items=(SimpleNamespace(source_item=source_item),))
+    await SourceConnectorTaskService(Mock(), Mock())._extract_grants_gov_assertions(
+        connector=connector,
+        result=result,
+        purpose="opportunity_discovery",
+    )
+
+    assert captured["matching_uow"] == "matching-uow"
+    command = captured["candidate_command"]
+    assert command.source_item_id == source_item.source_item_id
+    assert command.source_item_version == source_item.version
+    assert command.source_opportunity is opportunity

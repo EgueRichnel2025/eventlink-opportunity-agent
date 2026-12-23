@@ -14,12 +14,16 @@ from opportunity_agent.application.contracts.commands.discover_source_items impo
 from opportunity_agent.application.contracts.commands.extract_source_item_assertions import (
     ExtractSourceItemAssertionsCommand,
 )
+from opportunity_agent.application.contracts.commands.generate_opportunity_match_candidates import (
+    GenerateOpportunityMatchCandidatesCommand,
+)
 from opportunity_agent.application.contracts.commands.project_source_item_opportunity import (
     ProjectSourceItemOpportunityCommand,
 )
 from opportunity_agent.application.contracts.connectors.source_connector import (
     ConnectorDiscoveryRequest,
 )
+from opportunity_agent.application.contracts.results import OpportunityProjectionOutcome
 from opportunity_agent.application.contracts.results.source_connector_results import (
     CheckSourceConnectorHealthResult,
     DiscoverSourceItemsResult,
@@ -46,6 +50,9 @@ from opportunity_agent.application.use_cases.source_item_extraction import (
 from opportunity_agent.application.use_cases.source_item_ingestion import (
     PersistNormalizedSourceItem,
 )
+from opportunity_agent.application.use_cases.source_item_matching import (
+    GenerateOpportunityMatchCandidates,
+)
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.integrations.grants_gov_metadata_extractor import (
     GrantsGovMetadataExtractor,
@@ -53,6 +60,9 @@ from opportunity_agent.integrations.grants_gov_metadata_extractor import (
 from opportunity_agent.persistence.errors import PersistenceConcurrencyConflict
 from opportunity_agent.persistence.transactions.catalog_unit_of_work import (
     SqlAlchemyCatalogUnitOfWork,
+)
+from opportunity_agent.persistence.transactions.matching_unit_of_work import (
+    SqlAlchemyMatchingUnitOfWork,
 )
 from opportunity_agent.persistence.transactions.source_assertion_unit_of_work import (
     SqlAlchemySourceAssertionUnitOfWork,
@@ -140,6 +150,33 @@ class SourceConnectorTaskService:
                     "projection_reason": projection_result.reason,
                 },
             )
+            if projection_result.opportunity is not None and projection_result.outcome in {
+                OpportunityProjectionOutcome.CREATED,
+                OpportunityProjectionOutcome.UPDATED,
+                OpportunityProjectionOutcome.UNCHANGED,
+            }:
+                candidate_result = await GenerateOpportunityMatchCandidates(
+                    SqlAlchemyMatchingUnitOfWork(self._session_factory)
+                ).execute(
+                    GenerateOpportunityMatchCandidatesCommand(
+                        source_item_id=persisted.source_item.source_item_id,
+                        source_item_version=persisted.source_item.version,
+                        source_opportunity=projection_result.opportunity,
+                    )
+                )
+                logger.info(
+                    "Completed opportunity match candidate retrieval.",
+                    extra={
+                        "source_item_id": str(persisted.source_item.source_item_id),
+                        "source_item_version": persisted.source_item.version,
+                        "source_opportunity_id": str(projection_result.opportunity.opportunity_id),
+                        "candidate_count": len(candidate_result.candidates),
+                        "created_candidate_count": candidate_result.created_count,
+                        "already_recorded_candidate_count": (
+                            candidate_result.already_recorded_count
+                        ),
+                    },
+                )
 
     async def check_health(self, source_id: EntityId) -> CheckSourceConnectorHealthResult:
         """Run a governance-preflighted health probe for one configured source."""
