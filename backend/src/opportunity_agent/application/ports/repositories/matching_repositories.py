@@ -1,5 +1,7 @@
 """Persistence-independent repository contracts for opportunity matching."""
 
+from datetime import datetime
+from decimal import Decimal
 from typing import Protocol
 
 from opportunity_agent.domain.matching.entities.cannot_link_constraint import CannotLinkConstraint
@@ -45,7 +47,24 @@ class CannotLinkConstraintRepository(Protocol):
 
 
 class MatchCandidateRepository(Protocol):
-    """Append-only storage for source/version-scoped retrieval observations."""
+    """Append-only storage and retrieval for source/version-scoped observations."""
+
+    async def retrieve_for_opportunity(
+        self,
+        *,
+        source_item_id: EntityId,
+        source_item_version: int,
+        source_opportunity_id: EntityId,
+        title: str,
+        category: str,
+        organizer: str | None,
+        retrieved_at: datetime,
+        retrieval_version: str,
+        similarity_threshold: Decimal,
+        limit: int,
+    ) -> tuple[MatchCandidate, ...]:
+        """Retrieve possible counterparts; scores are ordering signals, never decisions."""
+        ...
 
     async def add(self, candidate: MatchCandidate) -> None:
         """Record one retrieval observation without turning it into an identity decision."""

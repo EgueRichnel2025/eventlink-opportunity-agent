@@ -3,6 +3,9 @@
 from .check_source_connector_health import CheckSourceConnectorHealthCommand
 from .discover_source_items import DiscoverSourceItemsCommand
 from .evaluate_source_usage import EvaluateSourceUsageCommand
+from .generate_opportunity_match_candidates import (
+    GenerateOpportunityMatchCandidatesCommand,
+)
 from .manage_source_governance import (
     ApproveSourceCommand,
     RegisterSourceCommand,
@@ -24,6 +27,7 @@ __all__ = [
     "EvaluateSourceUsageCommand",
     "PersistNormalizedSourceItemCommand",
     "ProjectSourceItemOpportunityCommand",
+    "GenerateOpportunityMatchCandidatesCommand",
     "RecordOpportunityMatchDecisionCommand",
     "RecordSourceAuthorizationRevisionCommand",
     "RecordSourceOperationalStatusCommand",
