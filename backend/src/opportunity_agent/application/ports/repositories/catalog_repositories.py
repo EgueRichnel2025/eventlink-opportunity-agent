@@ -83,8 +83,14 @@ class CanonicalOpportunityRepository(Protocol):
         self,
         opportunity_id: EntityId,
         source_item_id: EntityId,
+        *,
+        opportunity_version: int | None = None,
     ) -> int | None:
-        """Return the exact source version linked in this opportunity's current snapshot."""
+        """Return the exact source version linked in a canonical snapshot.
+
+        When opportunity_version is omitted, inspect the current snapshot.
+        Historical matching evaluations must pass the exact canonical version.
+        """
         ...
 
     async def add_initial(self, opportunity: CanonicalOpportunity) -> None:

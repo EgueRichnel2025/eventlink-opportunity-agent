@@ -799,52 +799,32 @@ class SqlAlchemyCanonicalOpportunityRepository:
         self,
         opportunity_id: EntityId,
         source_item_id: EntityId,
+        *,
+        opportunity_version: int | None = None,
     ) -> int | None:
-        """Read the source publication version captured by the current canonical snapshot."""
-        statement = (
-            select(CanonicalOpportunitySourceLinkModel.source_item_version)
-            .join(
+        """Resolve the source-item version captured by one canonical snapshot."""
+        statement = select(CanonicalOpportunitySourceLinkModel.source_item_version).where(
+            CanonicalOpportunitySourceLinkModel.opportunity_id == _uuid(opportunity_id),
+            CanonicalOpportunitySourceLinkModel.source_item_id == _uuid(source_item_id),
+        )
+        if opportunity_version is None:
+            statement = statement.join(
                 CanonicalOpportunityModel,
-                CanonicalOpportunityModel.opportunity_id
-                == CanonicalOpportunitySourceLinkModel.opportunity_id,
+                and_(
+                    CanonicalOpportunityModel.opportunity_id
+                    == CanonicalOpportunitySourceLinkModel.opportunity_id,
+                    CanonicalOpportunityModel.current_version
+                    == CanonicalOpportunitySourceLinkModel.attached_in_version,
+                ),
             )
-            .where(
-                CanonicalOpportunityModel.opportunity_id == _uuid(opportunity_id),
-                CanonicalOpportunitySourceLinkModel.source_item_id == _uuid(source_item_id),
-                CanonicalOpportunitySourceLinkModel.attached_in_version
-                == CanonicalOpportunityModel.current_version,
+        else:
+            if type(opportunity_version) is not int or opportunity_version < 1:
+                raise ValueError("Canonical opportunity version must be a positive integer.")
+            statement = statement.where(
+                CanonicalOpportunitySourceLinkModel.attached_in_version == opportunity_version
             )
-        )
-        result = await self._session.execute(statement)
+        result = await self._session.execute(statement.limit(1))
         return result.scalar_one_or_none()
-
-    async def get_version(
-        self,
-        opportunity_id: EntityId,
-        version: int,
-    ) -> CanonicalOpportunity | None:
-        statement = (
-            select(CanonicalOpportunityModel, CanonicalOpportunityVersionModel)
-            .join(
-                CanonicalOpportunityVersionModel,
-                CanonicalOpportunityVersionModel.opportunity_id
-                == CanonicalOpportunityModel.opportunity_id,
-            )
-            .where(
-                CanonicalOpportunityModel.opportunity_id == _uuid(opportunity_id),
-                CanonicalOpportunityVersionModel.version == version,
-            )
-        )
-        result = await self._session.execute(statement)
-        row = result.one_or_none()
-        if row is None:
-            return None
-        aggregate, version_model = row
-        source_item_ids = await self._source_links(
-            EntityId(aggregate.opportunity_id),
-            version_model.version,
-        )
-        return canonical_opportunity_from_models(aggregate, version_model, source_item_ids)
 
     async def add_initial(self, opportunity: CanonicalOpportunity) -> None:
         """Persist a new candidate aggregate, version one, and its required source links."""

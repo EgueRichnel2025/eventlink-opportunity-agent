@@ -820,3 +820,26 @@ async def test_list_current_opportunities_for_source_item_query_compiles_correla
     assert "EXISTS" in compiled
     assert "canonical_opportunity_source_links" in compiled
     assert "canonical_opportunities.current_version" in compiled
+
+
+@pytest.mark.asyncio
+async def test_get_linked_source_item_version_reads_exact_historical_snapshot() -> None:
+    from sqlalchemy.dialects import postgresql
+
+    opportunity_id = new_entity_id()
+    source_item_id = new_entity_id()
+    result = SimpleNamespace(scalar_one_or_none=Mock(return_value=4))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+    repository = SqlAlchemyCanonicalOpportunityRepository(session)
+
+    version = await repository.get_linked_source_item_version(
+        opportunity_id,
+        source_item_id,
+        opportunity_version=7,
+    )
+
+    assert version == 4
+    statement = session.execute.await_args.args[0]
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    assert "canonical_opportunity_source_links.attached_in_version" in sql
+    assert "canonical_opportunities" not in sql
