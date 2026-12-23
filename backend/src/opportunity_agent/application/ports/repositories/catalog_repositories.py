@@ -22,6 +22,17 @@ class SourceItemRepository(Protocol):
     async def get_current(self, source_item_id: EntityId) -> SourceItem | None:
         """Return the current immutable content version for one source item."""
 
+    async def list_current_by_source(
+        self,
+        source_id: EntityId,
+        *,
+        limit: int,
+        offset: int,
+        search: str | None = None,
+    ) -> tuple[SourceItem, ...]:
+        """List current publication versions for one source, newest acquisition first."""
+        ...
+
     async def get_version(
         self,
         source_item_id: EntityId,

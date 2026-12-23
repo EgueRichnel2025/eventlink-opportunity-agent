@@ -309,6 +309,46 @@ class SqlAlchemySourceItemRepository:
         row = result.one_or_none()
         return source_item_from_models(*row) if row is not None else None
 
+    async def list_current_by_source(
+        self,
+        source_id: EntityId,
+        *,
+        limit: int,
+        offset: int,
+        search: str | None = None,
+    ) -> tuple[SourceItem, ...]:
+        """List current source snapshots with stable ordering and bounded pagination."""
+        statement = (
+            select(SourceItemModel, SourceItemVersionModel)
+            .join(
+                SourceItemVersionModel,
+                and_(
+                    SourceItemVersionModel.source_item_id == SourceItemModel.source_item_id,
+                    SourceItemVersionModel.version == SourceItemModel.current_version,
+                ),
+            )
+            .where(SourceItemModel.source_id == _uuid(source_id))
+        )
+        if search is not None:
+            pattern = f"%{search}%"
+            statement = statement.where(
+                or_(
+                    SourceItemVersionModel.title.ilike(pattern),
+                    SourceItemVersionModel.snippet.ilike(pattern),
+                    SourceItemVersionModel.author_label.ilike(pattern),
+                )
+            )
+        statement = (
+            statement.order_by(
+                SourceItemVersionModel.retrieved_at.desc(),
+                SourceItemModel.source_item_id.asc(),
+            )
+            .offset(offset)
+            .limit(limit)
+        )
+        result = await self._session.execute(statement)
+        return tuple(source_item_from_models(*row) for row in result.all())
+
     async def get_version(
         self,
         source_item_id: EntityId,
