@@ -2,6 +2,7 @@
 
 from .check_source_connector_health import CheckSourceConnectorHealthCommand
 from .discover_source_items import DiscoverSourceItemsCommand
+from .evaluate_opportunity_match_candidate import EvaluateOpportunityMatchCandidateCommand
 from .evaluate_source_usage import EvaluateSourceUsageCommand
 from .generate_opportunity_match_candidates import (
     GenerateOpportunityMatchCandidatesCommand,
@@ -24,6 +25,7 @@ __all__ = [
     "ApproveSourceCommand",
     "CheckSourceConnectorHealthCommand",
     "DiscoverSourceItemsCommand",
+    "EvaluateOpportunityMatchCandidateCommand",
     "EvaluateSourceUsageCommand",
     "PersistNormalizedSourceItemCommand",
     "ProjectSourceItemOpportunityCommand",

@@ -5,6 +5,10 @@ from .match_decision_results import (
     ReleaseCannotLinkConstraintResult,
 )
 from .opportunity_match_candidate_results import GenerateOpportunityMatchCandidatesResult
+from .opportunity_match_evaluation_results import (
+    EvaluateOpportunityMatchCandidateResult,
+    OpportunityMatchEvaluationStatus,
+)
 from .source_authorization_results import RecordSourceAuthorizationRevisionResult
 from .source_connector_results import (
     CheckSourceConnectorHealthResult,
@@ -30,6 +34,8 @@ __all__ = [
     "PersistNormalizedSourceItemResult",
     "ProjectSourceItemOpportunityResult",
     "GenerateOpportunityMatchCandidatesResult",
+    "EvaluateOpportunityMatchCandidateResult",
+    "OpportunityMatchEvaluationStatus",
     "RecordOpportunityMatchDecisionResult",
     "RecordSourceAuthorizationRevisionResult",
     "RecordSourceOperationalStatusResult",
