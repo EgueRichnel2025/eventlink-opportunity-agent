@@ -46,8 +46,8 @@ class JwksJwtAccessTokenVerifier:
         unknown_kid_refresh_interval_seconds: int = 30,
         request_timeout_seconds: float = 3.0,
         leeway_seconds: int = 30,
-        token_type_claim: str = "typ",
-        expected_token_type: str = "Bearer",
+        token_type_header: str = "typ",
+        expected_token_type: str = "JWT",
         required_scopes: tuple[str, ...] = (),
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
@@ -66,7 +66,7 @@ class JwksJwtAccessTokenVerifier:
         self._cache_ttl_seconds = cache_ttl_seconds
         self._unknown_kid_refresh_interval_seconds = unknown_kid_refresh_interval_seconds
         self._leeway_seconds = leeway_seconds
-        self._token_type_claim = self._require_nonblank(token_type_claim, "token type claim")
+        self._token_type_header = self._require_nonblank(token_type_header, "token type header")
         self._expected_token_type = self._require_nonblank(
             expected_token_type, "expected token type"
         )
@@ -137,7 +137,7 @@ class JwksJwtAccessTokenVerifier:
         if (
             not isinstance(subject, str)
             or not subject.strip()
-            or claims.get(self._token_type_claim) != self._expected_token_type
+            or header.get(self._token_type_header) != self._expected_token_type
             or not self._has_required_scopes(claims)
         ):
             raise InvalidAccessToken()
@@ -150,7 +150,12 @@ class JwksJwtAccessTokenVerifier:
         )
 
     def _has_required_scopes(self, claims: dict[str, Any]) -> bool:
-        """Require configured OAuth scopes from the standard scope or scp claim."""
+        """Check regular scopes and ZITADEL's project-audience scope representation.
+
+        ZITADEL represents its reserved project audience scope by adding the
+        project ID to the signed JWT aud claim. The JWT audience check already
+        runs in jwt.decode; this method binds that scope to the configured aud.
+        """
         if not self._required_scopes:
             return True
         granted: set[str] = set()
@@ -158,9 +163,34 @@ class JwksJwtAccessTokenVerifier:
         if isinstance(scope_claim, str):
             granted.update(scope_claim.split())
         scp_claim = claims.get("scp")
-        if isinstance(scp_claim, list) and all(isinstance(item, str) for item in scp_claim):
-            granted.update(scp_claim)
-        return self._required_scopes.issubset(granted)
+        if isinstance(scp_claim, list):
+            scp_items = cast(list[object], scp_claim)
+            if all(isinstance(item, str) for item in scp_items):
+                granted.update(cast(list[str], scp_items))
+
+        audience_claim = claims.get("aud")
+        audiences: set[str]
+        if isinstance(audience_claim, str):
+            audiences = {audience_claim}
+        elif isinstance(audience_claim, list):
+            audience_items = cast(list[object], audience_claim)
+            if all(isinstance(item, str) for item in audience_items):
+                audiences = set(cast(list[str], audience_items))
+            else:
+                audiences = set()
+        else:
+            audiences = set()
+
+        zitadel_prefix = "urn:zitadel:iam:org:project:id:"
+        zitadel_suffix = ":aud"
+        for scope in self._required_scopes:
+            if scope.startswith(zitadel_prefix) and scope.endswith(zitadel_suffix):
+                project_id = scope[len(zitadel_prefix) : -len(zitadel_suffix)]
+                if project_id != self._audience or project_id not in audiences:
+                    return False
+            elif scope not in granted:
+                return False
+        return True
 
     async def aclose(self) -> None:
         """Close the internally managed HTTP pool, leaving injected clients untouched."""

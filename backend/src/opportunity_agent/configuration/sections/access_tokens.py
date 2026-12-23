@@ -33,8 +33,8 @@ class AccessTokenSettings(BaseSettings):
     unknown_kid_refresh_interval_seconds: int = Field(default=30, ge=1, le=600)
     request_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
     leeway_seconds: int = Field(default=30, ge=0, le=120)
-    token_type_claim: str = Field(default="typ", min_length=1, max_length=80)
-    expected_token_type: str = Field(default="Bearer", min_length=1, max_length=80)
+    token_type_header: str = Field(default="typ", min_length=1, max_length=80)
+    expected_token_type: str = Field(default="JWT", min_length=1, max_length=80)
     required_scopes: tuple[str, ...] = ()
 
     @field_validator("issuer", "audience", "jwks_url", "authorization_url", "token_url")
@@ -130,7 +130,7 @@ class AccessTokenSettings(BaseSettings):
             unknown_kid_refresh_interval_seconds=self.unknown_kid_refresh_interval_seconds,
             request_timeout_seconds=self.request_timeout_seconds,
             leeway_seconds=self.leeway_seconds,
-            token_type_claim=self.token_type_claim,
+            token_type_header=self.token_type_header,
             expected_token_type=self.expected_token_type,
             required_scopes=self.required_scopes,
         )

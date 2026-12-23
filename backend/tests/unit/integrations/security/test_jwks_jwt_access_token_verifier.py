@@ -51,7 +51,6 @@ def make_token(
         "iss": issuer,
         "aud": audience,
         "sub": subject,
-        "typ": "Bearer",
         "exp": expires_at,
         "iat": NOW,
     }
@@ -127,13 +126,12 @@ async def test_es256_token_is_supported_when_explicitly_allowlisted() -> None:
             "iss": ISSUER,
             "aud": AUDIENCE,
             "sub": "ec-subject",
-            "typ": "Bearer",
             "exp": NOW + 300,
             "iat": NOW,
         },
         private_key,
         algorithm="ES256",
-        headers={"kid": "ec-key"},
+        headers={"kid": "ec-key", "typ": "JWT"},
     )
     try:
         actor = await verifier.verify(token)
@@ -176,12 +174,13 @@ async def test_required_registered_claims_cannot_be_omitted(missing_claim: str) 
         "iss": ISSUER,
         "aud": AUDIENCE,
         "sub": "project-owner-42",
-        "typ": "Bearer",
         "exp": NOW + 300,
         "iat": NOW,
     }
     payload.pop(missing_claim)
-    token = jwt.encode(payload, private_key, algorithm="RS256", headers={"kid": "key-1"})
+    token = jwt.encode(
+        payload, private_key, algorithm="RS256", headers={"kid": "key-1", "typ": "JWT"}
+    )
     try:
         with pytest.raises(InvalidAccessToken):
             await verifier.verify(token)
@@ -203,7 +202,7 @@ async def test_not_before_is_checked_when_present_and_with_zero_leeway() -> None
 
 
 @pytest.mark.asyncio
-async def test_non_bearer_token_type_is_rejected() -> None:
+async def test_non_jwt_jose_type_is_rejected() -> None:
     private_key = make_key()
     key = public_jwk(private_key, "key-1")
     verifier, client = create_verifier(lambda _request: jwks_response(key))
@@ -212,13 +211,12 @@ async def test_non_bearer_token_type_is_rejected() -> None:
             "iss": ISSUER,
             "aud": AUDIENCE,
             "sub": "project-owner-42",
-            "typ": "ID",
             "exp": NOW + 300,
             "iat": NOW,
         },
         private_key,
         algorithm="RS256",
-        headers={"kid": "key-1"},
+        headers={"kid": "key-1", "typ": "ID"},
     )
     try:
         with pytest.raises(InvalidAccessToken):
@@ -248,18 +246,50 @@ async def test_configured_scopes_accept_standard_scope_claim_shapes(
         "iss": ISSUER,
         "aud": AUDIENCE,
         "sub": "project-owner-42",
-        "typ": "Bearer",
         "exp": NOW + 300,
         "iat": NOW,
         **scope_claim,
     }
-    token = jwt.encode(payload, private_key, algorithm="RS256", headers={"kid": "key-1"})
+    token = jwt.encode(
+        payload, private_key, algorithm="RS256", headers={"kid": "key-1", "typ": "JWT"}
+    )
     try:
         actor = await verifier.verify(token)
     finally:
         await client.aclose()
 
     assert actor.subject == "project-owner-42"
+
+
+@pytest.mark.asyncio
+async def test_zitadel_project_audience_scope_is_verified_through_aud() -> None:
+    private_key = make_key()
+    key = public_jwk(private_key, "key-1")
+    audience_scope = f"urn:zitadel:iam:org:project:id:{AUDIENCE}:aud"
+    verifier, client = create_verifier(
+        lambda _request: jwks_response(key), required_scopes=(audience_scope,)
+    )
+    token = make_token(private_key, audience=[AUDIENCE, "eventlink-backend-client"])
+    try:
+        actor = await verifier.verify(token)
+    finally:
+        await client.aclose()
+    assert actor.subject == "project-owner-42"
+
+
+@pytest.mark.asyncio
+async def test_zitadel_audience_scope_for_another_project_is_rejected() -> None:
+    private_key = make_key()
+    key = public_jwk(private_key, "key-1")
+    wrong_project_scope = "urn:zitadel:iam:org:project:id:another-project:aud"
+    verifier, client = create_verifier(
+        lambda _request: jwks_response(key), required_scopes=(wrong_project_scope,)
+    )
+    try:
+        with pytest.raises(InvalidAccessToken):
+            await verifier.verify(make_token(private_key))
+    finally:
+        await client.aclose()
 
 
 @pytest.mark.asyncio
@@ -303,7 +333,7 @@ async def test_unapproved_algorithm_and_remote_key_headers_are_rejected_before_f
     verifier, client = create_verifier(handler)
     try:
         hs_token = jwt.encode(
-            {"iss": ISSUER, "aud": AUDIENCE, "sub": "x", "typ": "Bearer", "exp": NOW + 300},
+            {"iss": ISSUER, "aud": AUDIENCE, "sub": "x", "exp": NOW + 300},
             "x" * 32,
             algorithm="HS256",
             headers={"kid": "key-1"},
