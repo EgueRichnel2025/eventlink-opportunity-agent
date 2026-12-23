@@ -43,6 +43,7 @@ async def _execute_task(
     purpose: str = "opportunity_discovery",
     limit: int = 25,
     job_id: EntityId | None = None,
+    keyword: str | None = None,
 ) -> dict[str, object]:
     """Create isolated resources, execute one governed workflow and always close them."""
     runtime_settings = WorkerRuntimeSettings()
@@ -68,6 +69,7 @@ async def _execute_task(
                 purpose=purpose,
                 job_id=job_id,
                 limit=limit,
+                keyword=keyword,
             )
             dispositions = Counter(item.disposition.value for item in result.persisted_items)
             return {
@@ -92,6 +94,7 @@ def _run_task(
     purpose: str = "opportunity_discovery",
     limit: int = 25,
     job_id: str | None = None,
+    keyword: str | None = None,
 ) -> dict[str, object]:
     """Run one isolated asyncio task and classify expected governance/connector outcomes."""
     parsed_source_id = _parse_entity_id(source_id, field_name="source_id")
@@ -104,6 +107,7 @@ def _run_task(
                 purpose=purpose,
                 limit=limit,
                 job_id=parsed_job_id,
+                keyword=keyword,
             )
         )
     except ApplicationResourceNotFound as error:
@@ -133,9 +137,9 @@ def _run_task(
 @dramatiq.actor(  # pyright: ignore[reportUnknownMemberType]
     queue_name="source-connectors", max_retries=2, time_limit=180_000
 )
-def check_source_connector_health(source_id: str) -> dict[str, object]:
-    """Run one source health probe; the workflow checks CHECK_HEALTH before HTTP."""
-    return _run_task(source_id=source_id, operation="health")
+def check_source_connector_health(source_id: str) -> None:
+    """Run one source health probe under its adapter-declared approved permission."""
+    _run_task(source_id=source_id, operation="health")
 
 
 @dramatiq.actor(  # pyright: ignore[reportUnknownMemberType]
@@ -146,18 +150,20 @@ def discover_source_items(
     purpose: str,
     limit: int,
     job_id: str,
-) -> dict[str, object]:
+    keyword: str | None = None,
+) -> None:
     """Run one bounded discovery; the workflow requires ENABLED and STORE_CONTENT."""
     if type(limit) is not int or not 1 <= limit <= 100:
         raise ValueError("Discovery limit must be between 1 and 100.")
     if not purpose.strip() or purpose.strip() == "*":
         raise ValueError("Discovery purpose must be explicit.")
-    return _run_task(
+    _run_task(
         source_id=source_id,
         operation="discover",
         purpose=purpose,
         limit=limit,
         job_id=job_id,
+        keyword=keyword,
     )
 
 

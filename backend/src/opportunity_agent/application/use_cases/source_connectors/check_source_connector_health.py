@@ -23,7 +23,6 @@ from opportunity_agent.application.use_cases.source_governance import (
 )
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     OperationalStatus,
-    SourceOperation,
 )
 
 
@@ -43,16 +42,17 @@ class CheckSourceConnectorHealth:
     async def execute(
         self, command: CheckSourceConnectorHealthCommand
     ) -> CheckSourceConnectorHealthResult:
-        """Authorize CHECK_HEALTH before transport, then persist the observed result."""
+        """Authorize the connector's declared health operation before transport."""
         connector = self._connector_registry.get(command.source_id)
 
         decision = await self._evaluate_source_usage.execute(
             EvaluateSourceUsageCommand(
                 source_id=command.source_id,
                 access_method=connector.access_method,
-                operation=SourceOperation.CHECK_HEALTH,
+                operation=connector.health_operation,
                 content_type=connector.content_type,
-                purpose=command.purpose,
+                purpose=connector.health_purpose,
+                is_health_probe=True,
             )
         )
         if not decision.decision.allowed:
@@ -77,7 +77,7 @@ class CheckSourceConnectorHealth:
                 source_id=command.source_id,
                 operational_status=OperationalStatus.ENABLED,
                 observed_by=connector.connector_id,
-                change_reason="The configured feed endpoint returned a valid feed document.",
+                change_reason="The configured source endpoint returned a valid health response.",
             )
         )
         return CheckSourceConnectorHealthResult(health=health)

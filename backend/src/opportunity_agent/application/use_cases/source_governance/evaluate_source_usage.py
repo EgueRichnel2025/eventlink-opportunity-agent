@@ -43,6 +43,7 @@ class EvaluateSourceUsage:
                 content_type=command.content_type,
                 purpose=command.purpose,
                 at=datetime.now(UTC),
+                is_health_probe=command.is_health_probe,
             )
             await transaction.commit()
         return EvaluateSourceUsageResult(

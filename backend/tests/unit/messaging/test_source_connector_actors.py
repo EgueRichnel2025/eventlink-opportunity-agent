@@ -46,11 +46,8 @@ def test_actor_rejects_malformed_source_or_job_ids_before_runtime_setup(actors_m
 def test_discovery_actor_validates_limit_and_purpose_before_dispatch(
     actors_module, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        actors_module,
-        "_run_task",
-        lambda **kwargs: {"status": "accepted", **kwargs},
-    )
+    calls = []
+    monkeypatch.setattr(actors_module, "_run_task", lambda **kwargs: calls.append(kwargs))
     source_id = str(uuid4())
     job_id = str(uuid4())
 
@@ -62,9 +59,17 @@ def test_discovery_actor_validates_limit_and_purpose_before_dispatch(
     result = actors_module.discover_source_items.fn(
         source_id, " opportunity_discovery ", 10, job_id
     )
-    assert result["status"] == "accepted"
-    assert result["operation"] == "discover"
-    assert result["purpose"] == " opportunity_discovery "
+    assert result is None
+    assert calls == [
+        {
+            "source_id": source_id,
+            "operation": "discover",
+            "purpose": " opportunity_discovery ",
+            "limit": 10,
+            "job_id": job_id,
+            "keyword": None,
+        }
+    ]
 
 
 def test_expected_task_denials_and_connector_failures_do_not_trigger_queue_retries(

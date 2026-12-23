@@ -322,6 +322,21 @@ def test_discovery_requires_an_enabled_operational_status() -> None:
     assert decision.denial_reason is UsageDenialReason.SOURCE_NOT_OPERATIONAL
 
 
+def test_approved_discovery_scope_allows_only_a_minimal_initial_health_probe() -> None:
+    source = approved_source()
+    decision = evaluate(source, operational_status=None, is_health_probe=True)
+
+    assert decision.allowed
+
+    for status in (
+        OperationalStatus.RATE_LIMITED,
+        OperationalStatus.AUTH_REQUIRED,
+        OperationalStatus.DISABLED,
+    ):
+        blocked = evaluate(source, operational_status=status, is_health_probe=True)
+        assert blocked.denial_reason is UsageDenialReason.SOURCE_NOT_OPERATIONAL
+
+
 def test_missing_content_type_is_denied_without_guessing() -> None:
     source = approved_source()
     decision = SourceUsagePolicy.evaluate(

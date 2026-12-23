@@ -72,12 +72,29 @@ class DiscoverSourceItems:
             assert decision.decision.denial_reason is not None
             raise SourceUsageDenied(str(command.source_id), decision.decision.denial_reason)
 
+        for operation in connector.discovery_required_operations:
+            detail_decision = await self._evaluate_source_usage.execute(
+                EvaluateSourceUsageCommand(
+                    source_id=command.source_id,
+                    access_method=connector.access_method,
+                    operation=operation,
+                    content_type=connector.content_type,
+                    purpose=command.purpose,
+                )
+            )
+            if not detail_decision.decision.allowed:
+                assert detail_decision.decision.denial_reason is not None
+                raise SourceUsageDenied(
+                    str(command.source_id), detail_decision.decision.denial_reason
+                )
+
         try:
             discovery = await connector.discover(
                 ConnectorDiscoveryRequest(
                     query_id=command.query_id,
                     job_id=command.job_id,
                     limit=command.limit,
+                    keyword=command.keyword,
                 )
             )
         except SourceConnectorFailure as error:

@@ -63,6 +63,7 @@ class SourceConnectorTaskService:
         purpose: str,
         job_id: EntityId,
         limit: int,
+        keyword: str | None = None,
     ) -> DiscoverSourceItemsResult:
         """Run bounded discovery and revalidate STORE_CONTENT for every publication."""
         unit_of_work = self._unit_of_work()
@@ -78,6 +79,7 @@ class SourceConnectorTaskService:
                 purpose=purpose,
                 job_id=job_id,
                 limit=limit,
+                keyword=keyword,
             )
         )
 

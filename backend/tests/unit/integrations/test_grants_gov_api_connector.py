@@ -1,0 +1,228 @@
+"""Offline contract tests for the public Grants.gov REST API adapter."""
+
+import json
+from datetime import date
+
+import httpx
+import pytest
+
+from opportunity_agent.application.contracts.connectors.source_connector import (
+    ConnectorDiscoveryRequest,
+)
+from opportunity_agent.application.errors.source_connector_failure import SourceConnectorFailure
+from opportunity_agent.domain.shared.identifiers import new_entity_id
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    OperationalStatus,
+    SourceOperation,
+)
+from opportunity_agent.integrations.grants_gov_api_connector import GrantsGovApiConnector
+
+SOURCE_ID = new_entity_id()
+
+
+def response_payload(data: dict[str, object]) -> dict[str, object]:
+    return {"errorcode": 0, "msg": "Webservice Succeeds", "data": data}
+
+
+def connector_for(handler) -> tuple[GrantsGovApiConnector, httpx.AsyncClient]:
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+        follow_redirects=False,
+        trust_env=False,
+    )
+    connector = GrantsGovApiConnector(
+        source_id=SOURCE_ID,
+        max_results_per_discovery=5,
+        http_client=client,
+    )
+    return connector, client
+
+
+@pytest.mark.asyncio
+async def test_discovery_searches_then_fetches_details_and_preserves_source_metadata() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.method == "POST"
+        assert request.headers["accept"] == "application/json"
+        assert request.headers["user-agent"].startswith("EventLinkOpportunityAgent/")
+        assert "authorization" not in request.headers
+        if request.url.path.endswith("/search2"):
+            body = json.loads(request.content)
+            assert body == {
+                "rows": 2,
+                "oppStatuses": "posted",
+                "startRecordNum": 0,
+                "keyword": "artificial intelligence",
+            }
+            return httpx.Response(
+                200,
+                headers={"content-type": "application/json; charset=utf-8"},
+                json=response_payload(
+                    {
+                        "oppHits": [
+                            {
+                                "id": "365001",
+                                "number": "NSF-27-001",
+                                "title": "AI research opportunity",
+                                "agencyCode": "NSF",
+                                "agencyName": "National Science Foundation",
+                                "openDate": "12/01/2026",
+                                "closeDate": "02/15/2027",
+                                "oppStatus": "posted",
+                                "docType": "synopsis",
+                            }
+                        ]
+                    }
+                ),
+            )
+        assert request.url.path.endswith("/fetchOpportunity")
+        assert json.loads(request.content) == {"opportunityId": 365001}
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            json=response_payload(
+                {
+                    "id": 365001,
+                    "opportunityNumber": "NSF-27-001",
+                    "opportunityTitle": "AI research opportunity",
+                    "owningAgencyCode": "NSF",
+                    "synopsis": {
+                        "agencyCode": "NSF",
+                        "agencyName": "National Science Foundation",
+                        "applicantTypes": [{"id": "21", "description": "Individuals"}],
+                        "additionalInformationOnEligibility": "Foreign applicants may apply.",
+                        "fundingInstruments": [{"description": "Grant"}],
+                        "fundingActivityCategories": [{"description": "Science and Technology"}],
+                        "awardFloorFormatted": "$10,000",
+                        "awardCeilingFormatted": "$100,000",
+                        "costSharing": False,
+                        "synopsisDesc": "<p>Research support for AI.</p>",
+                        "postingDateStr": "2026-12-01-00-00-00",
+                        "lastUpdatedDateStr": "2026-12-03-00-00-00",
+                    },
+                }
+            ),
+        )
+
+    connector, client = connector_for(handler)
+    try:
+        result = await connector.discover(
+            ConnectorDiscoveryRequest(
+                query_id=None,
+                job_id=None,
+                limit=2,
+                keyword=" artificial intelligence ",
+            )
+        )
+    finally:
+        await client.aclose()
+
+    assert len(requests) == 2
+    assert result.source_id == SOURCE_ID
+    assert result.content_type == "application/json"
+    assert len(result.items) == 1
+    item = result.items[0]
+    assert item.identity.external_item_id == "365001"
+    assert item.identity.canonical_url == ("https://www.grants.gov/search-results-detail/365001")
+    assert item.title == "AI research opportunity"
+    assert item.author_label == "National Science Foundation"
+    assert item.content_type == "application/json"
+    assert item.language is not None and str(item.language) == "en"
+    assert item.published_at == date(2026, 12, 1)
+    assert item.source_updated_at == date(2026, 12, 3)
+    assert item.normalized_text is None
+    assert "full_synopsis_not_persisted_metadata_only" in item.completeness.limitations
+    assert item.snippet is not None
+    metadata = json.loads(item.snippet)
+    assert metadata["applicant_types"] == ["Individuals"]
+    assert metadata["eligibility_text"] == "Foreign applicants may apply."
+    assert metadata["close_date"] == "02/15/2027"
+    assert metadata["award_ceiling"] == "$100,000"
+    assert metadata["required_attribution"] == (
+        "This product uses the Grants.gov API but is not endorsed or certified by "
+        "the U.S. Department of Health and Human Services."
+    )
+    assert item.provenance.connector_id == "grants-gov-api-v1"
+
+
+@pytest.mark.asyncio
+async def test_health_check_uses_a_minimal_search_request() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.url.path.endswith("/search2")
+        assert json.loads(request.content) == {
+            "rows": 1,
+            "oppStatuses": "posted",
+            "startRecordNum": 0,
+        }
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            json=response_payload({"oppHits": []}),
+        )
+
+    connector, client = connector_for(handler)
+    try:
+        result = await connector.check_health()
+    finally:
+        await client.aclose()
+
+    assert len(requests) == 1
+    assert result.content_type == "application/json"
+    assert result.bytes_received > 0
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_is_reported_as_operational_rate_limited() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"content-type": "application/json"}, json={})
+
+    connector, client = connector_for(handler)
+    try:
+        with pytest.raises(SourceConnectorFailure) as captured:
+            await connector.check_health()
+    finally:
+        await client.aclose()
+
+    assert captured.value.code == "GRANTS_GOV_RATE_LIMITED"
+    assert captured.value.operational_status is OperationalStatus.RATE_LIMITED
+
+
+@pytest.mark.asyncio
+async def test_api_error_payload_is_rejected_without_returning_untrusted_content() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            json={"errorcode": 9, "msg": "test failure", "data": {}},
+        )
+
+    connector, client = connector_for(handler)
+    try:
+        with pytest.raises(SourceConnectorFailure) as captured:
+            await connector.check_health()
+    finally:
+        await client.aclose()
+
+    assert captured.value.code == "GRANTS_GOV_API_REPORTED_ERROR"
+    assert captured.value.operational_status is OperationalStatus.DEGRADED
+
+
+def test_connector_declares_detail_fetch_as_a_separate_governed_operation() -> None:
+    connector, client = connector_for(
+        lambda request: httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            json=response_payload({"oppHits": []}),
+        )
+    )
+    assert connector.access_method.value == "OFFICIAL_API"
+    assert connector.health_operation is SourceOperation.DISCOVER
+    assert connector.discovery_required_operations == (SourceOperation.FETCH_DETAILS,)
+    import asyncio
+
+    asyncio.run(client.aclose())

@@ -1,14 +1,16 @@
-"""Operator-owned configuration for fixed RSS/Atom source endpoints."""
+"""Operator-owned configuration for fixed RSS/Atom and Grants.gov source endpoints."""
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from opportunity_agent.application.ports.connectors.source_connector import SourceConnector
 from opportunity_agent.connectors.static_source_connector_registry import (
     StaticSourceConnectorRegistry,
 )
 from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.integrations.grants_gov_api_connector import GrantsGovApiConnector
 from opportunity_agent.integrations.rss_feed_connector import RssFeedConnector
 
 
@@ -59,12 +61,22 @@ class RssFeedSourceSettings(BaseModel):
         return value
 
 
-class SourceConnectorSettings(BaseSettings):
-    """Load the explicit connector allowlist from SOURCE_CONNECTOR_RSS_FEEDS.
+class GrantsGovApiSourceSettings(BaseModel):
+    """Bind the public Grants.gov API adapter to one reviewed source record."""
 
-    The environment variable is a JSON array of objects matching
-    ``RssFeedSourceSettings``. An absent or empty value configures no connectors.
-    Feed URLs are treated as secrets and are never included in model repr output.
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_id: UUID
+    max_results_per_discovery: int = Field(default=10, ge=1, le=50)
+    request_timeout_seconds: float = Field(default=12.0, gt=0, le=30)
+
+
+class SourceConnectorSettings(BaseSettings):
+    """Load the explicit adapter allowlist from SOURCE_CONNECTOR_* variables.
+
+    RSS endpoints are configured in SOURCE_CONNECTOR_RSS_FEEDS (JSON array).
+    Grants.gov is configured in SOURCE_CONNECTOR_GRANTS_GOV (one JSON object).
+    Connector endpoints are fixed in code; task messages cannot supply URLs.
     """
 
     model_config = SettingsConfigDict(
@@ -73,26 +85,25 @@ class SourceConnectorSettings(BaseSettings):
     )
 
     rss_feeds: tuple[RssFeedSourceSettings, ...] = ()
+    grants_gov: GrantsGovApiSourceSettings | None = None
 
     @model_validator(mode="after")
     def require_unique_source_ids(self) -> SourceConnectorSettings:
-        """Reject ambiguous source bindings before constructing HTTP clients."""
+        """Reject ambiguous source bindings across all configured connector types."""
         source_ids = [feed.source_id for feed in self.rss_feeds]
+        if self.grants_gov is not None:
+            source_ids.append(self.grants_gov.source_id)
         if len(source_ids) != len(set(source_ids)):
             raise ValueError("A source may have only one configured connector.")
         return self
 
     def create_registry(self, *, source_id: UUID | None = None) -> StaticSourceConnectorRegistry:
-        """Construct the configured allowlist, optionally materializing one source only.
-
-        Worker tasks pass their validated source ID so they do not allocate HTTP clients
-        for unrelated feeds. The filter selects from operator-owned settings; it never
-        accepts or constructs a URL from a task message.
-        """
+        """Construct only operator-configured adapters, optionally for one source ID."""
         feeds = self.rss_feeds
         if source_id is not None:
             feeds = tuple(feed for feed in feeds if feed.source_id == source_id)
-        connectors = (
+
+        connectors: list[SourceConnector] = [
             RssFeedConnector(
                 source_id=EntityId(feed.source_id),
                 feed_url=feed.feed_url.get_secret_value(),
@@ -101,8 +112,21 @@ class SourceConnectorSettings(BaseSettings):
                 max_feed_bytes=feed.max_feed_bytes,
             )
             for feed in feeds
-        )
+        ]
+        grants_gov = self.grants_gov
+        if grants_gov is not None and (source_id is None or grants_gov.source_id == source_id):
+            connectors.append(
+                GrantsGovApiConnector(
+                    source_id=EntityId(grants_gov.source_id),
+                    max_results_per_discovery=grants_gov.max_results_per_discovery,
+                    request_timeout_seconds=grants_gov.request_timeout_seconds,
+                )
+            )
         return StaticSourceConnectorRegistry(connectors)
 
 
-__all__ = ["RssFeedSourceSettings", "SourceConnectorSettings"]
+__all__ = [
+    "GrantsGovApiSourceSettings",
+    "RssFeedSourceSettings",
+    "SourceConnectorSettings",
+]

@@ -16,12 +16,42 @@ def test_missing_connector_configuration_produces_empty_fail_closed_registry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("SOURCE_CONNECTOR_RSS_FEEDS", raising=False)
+    monkeypatch.delenv("SOURCE_CONNECTOR_GRANTS_GOV", raising=False)
 
     registry = SourceConnectorSettings().create_registry()
 
     assert registry.source_ids == ()
     with pytest.raises(ApplicationResourceNotFound):
         registry.get(new_entity_id())
+
+
+def test_grants_gov_configuration_binds_api_adapter_to_exact_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_id = uuid4()
+    monkeypatch.delenv("SOURCE_CONNECTOR_RSS_FEEDS", raising=False)
+    monkeypatch.setenv(
+        "SOURCE_CONNECTOR_GRANTS_GOV",
+        json.dumps(
+            {
+                "source_id": str(source_id),
+                "max_results_per_discovery": 6,
+                "request_timeout_seconds": 7.0,
+            }
+        ),
+    )
+
+    settings = SourceConnectorSettings()
+    registry = settings.create_registry()
+    connector = registry.get(EntityId(source_id))
+
+    assert registry.source_ids == (EntityId(source_id),)
+    assert connector.source_id == EntityId(source_id)
+    assert connector.connector_id == "grants-gov-api-v1"
+    assert connector.content_type == "application/json"
+    assert connector.discovery_required_operations
+    assert "api.grants.gov" not in repr(settings)
+    asyncio.run(registry.aclose())
 
 
 def test_operator_json_configuration_binds_feed_url_to_exact_source(

@@ -28,6 +28,7 @@ from opportunity_agent.domain.shared.value_objects.language_code import Language
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     OperationalStatus,
     SourceAccessMethod,
+    SourceOperation,
 )
 from opportunity_agent.domain.source_items.entities.source_item import (
     CompletenessAssessment,
@@ -140,6 +141,9 @@ class RssFeedConnector:
 
     connector_id = "rss-atom-feed-v1"
     access_method = SourceAccessMethod.PUBLIC_FEED
+    health_operation = SourceOperation.CHECK_HEALTH
+    health_purpose = "source_health_monitoring"
+    discovery_required_operations: tuple[SourceOperation, ...] = ()
 
     def __init__(
         self,
@@ -450,7 +454,7 @@ class RssFeedConnector:
     def _link(entry: Element, is_atom: bool) -> str | None:
         if not is_atom:
             value = _child_text(entry, "link")
-            if not _is_http_url(value):
+            if value is None or not _is_http_url(value):
                 return None
             try:
                 return canonicalize_http_url(value)

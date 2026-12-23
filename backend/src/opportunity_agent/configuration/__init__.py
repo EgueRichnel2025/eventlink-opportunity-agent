@@ -2,6 +2,7 @@
 
 from .sections import (
     AccessTokenSettings,
+    GrantsGovApiSourceSettings,
     MessagingSettings,
     RssFeedSourceSettings,
     SourceAutomationSettings,
@@ -14,6 +15,7 @@ __all__ = [
     "AccessTokenSettings",
     "MessagingSettings",
     "SourceAutomationSettings",
+    "GrantsGovApiSourceSettings",
     "RssFeedSourceSettings",
     "SourceConnectorSettings",
     "SourceGovernanceSettings",

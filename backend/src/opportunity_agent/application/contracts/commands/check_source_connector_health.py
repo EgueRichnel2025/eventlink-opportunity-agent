@@ -1,4 +1,4 @@
-"""Command for an explicitly authorized source connector health check."""
+"""Request one health probe for an explicitly configured source connector."""
 
 from dataclasses import dataclass
 
@@ -7,13 +7,9 @@ from opportunity_agent.domain.shared.identifiers import EntityId
 
 @dataclass(frozen=True, slots=True)
 class CheckSourceConnectorHealthCommand:
-    """Request one health probe under a precisely approved purpose."""
+    """Request one minimal health probe; the connector declares its scoped purpose."""
 
     source_id: EntityId
-    purpose: str = "source_health_monitoring"
 
-    def __post_init__(self) -> None:
-        normalized = self.purpose.strip()
-        if not normalized or normalized == "*":
-            raise ValueError("Health-check purpose must be explicit.")
-        object.__setattr__(self, "purpose", normalized)
+
+__all__ = ["CheckSourceConnectorHealthCommand"]

@@ -10,6 +10,7 @@ from opportunity_agent.application.contracts.connectors.source_connector import 
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     SourceAccessMethod,
+    SourceOperation,
 )
 
 
@@ -37,7 +38,22 @@ class SourceConnector(Protocol):
 
     @property
     def content_type(self) -> str:
-        """Expected feed MIME type used for preflight before any request."""
+        """Expected source response MIME type used for governance preflight."""
+        ...
+
+    @property
+    def health_operation(self) -> SourceOperation:
+        """Governance operation required before the connector health request."""
+        ...
+
+    @property
+    def health_purpose(self) -> str:
+        """Exact approved purpose used for the minimal health request."""
+        ...
+
+    @property
+    def discovery_required_operations(self) -> tuple[SourceOperation, ...]:
+        """Additional operations that discovery must preflight before any I/O."""
         ...
 
     async def check_health(self) -> ConnectorHealthResult:

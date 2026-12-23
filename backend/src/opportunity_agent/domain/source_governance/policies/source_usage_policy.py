@@ -59,6 +59,7 @@ class SourceUsagePolicy:
         content_type: str | None,
         purpose: str,
         at: datetime,
+        is_health_probe: bool = False,
     ) -> UsageDecision:
         """Allow only explicitly scoped, current use; fail closed when evidence is absent."""
         if at.tzinfo is None or at.utcoffset() is None:
@@ -80,7 +81,18 @@ class SourceUsagePolicy:
             }
             and operational_status is not OperationalStatus.ENABLED
         ):
-            return UsageDecision(False, UsageDenialReason.SOURCE_NOT_OPERATIONAL)
+            permitted_initial_probe = (
+                is_health_probe
+                and operation is SourceOperation.DISCOVER
+                and operational_status
+                in {
+                    None,
+                    OperationalStatus.DEGRADED,
+                    OperationalStatus.UNAVAILABLE,
+                }
+            )
+            if not permitted_initial_probe:
+                return UsageDecision(False, UsageDenialReason.SOURCE_NOT_OPERATIONAL)
         scope = authorization.approved_scope
         if scope is None:
             return UsageDecision(False, UsageDenialReason.APPROVED_SCOPE_MISSING)

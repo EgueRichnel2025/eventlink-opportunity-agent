@@ -18,3 +18,4 @@ class EvaluateSourceUsageCommand:
     operation: SourceOperation
     content_type: str | None
     purpose: str
+    is_health_probe: bool = False

@@ -52,6 +52,9 @@ class FakeConnector:
     connector_id = "rss-atom-feed-v1"
     access_method = SourceAccessMethod.PUBLIC_FEED
     content_type = "application/rss+xml"
+    health_operation = SourceOperation.CHECK_HEALTH
+    health_purpose = "source_health_monitoring"
+    discovery_required_operations: tuple[SourceOperation, ...] = ()
 
     def __init__(self, source_id: EntityId) -> None:
         self.source_id = source_id
@@ -223,6 +226,44 @@ async def test_discovery_denial_prevents_network_and_persistence() -> None:
     assert connector.discovery_calls == 0
     persistence.execute.assert_not_awaited()
     assert recorder.commands == []
+
+
+@pytest.mark.asyncio
+async def test_detail_permission_is_checked_before_any_discovery_network_call() -> None:
+    source_id = new_entity_id()
+    connector = FakeConnector(source_id)
+    connector.discovery_required_operations = (SourceOperation.FETCH_DETAILS,)
+
+    class DenyDetailEvaluator:
+        def __init__(self) -> None:
+            self.commands = []
+
+        async def execute(self, command):
+            self.commands.append(command)
+            allowed = command.operation is SourceOperation.DISCOVER
+            reason = None if allowed else UsageDenialReason.OPERATION_OUTSIDE_SCOPE
+            return SimpleNamespace(decision=UsageDecision(allowed, reason))
+
+    evaluator = DenyDetailEvaluator()
+    recorder = FakeOperationalRecorder()
+    persistence = SimpleNamespace(execute=AsyncMock())
+
+    with pytest.raises(SourceUsageDenied):
+        await DiscoverSourceItems(
+            registry_for(connector), evaluator, recorder, persistence
+        ).execute(
+            DiscoverSourceItemsCommand(
+                source_id=source_id,
+                purpose="opportunity_discovery",
+            )
+        )
+
+    assert [command.operation for command in evaluator.commands] == [
+        SourceOperation.DISCOVER,
+        SourceOperation.FETCH_DETAILS,
+    ]
+    assert connector.discovery_calls == 0
+    persistence.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio
