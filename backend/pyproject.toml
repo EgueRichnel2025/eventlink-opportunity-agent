@@ -65,6 +65,8 @@ indent-style = "space"
 line-ending = "lf"
 
 [tool.pyright]
+venvPath = "."
+venv = ".venv"
 include = [
     "src/opportunity_agent/domain",
     "src/opportunity_agent/application",
