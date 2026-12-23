@@ -14,6 +14,9 @@ from opportunity_agent.application.contracts.commands.discover_source_items impo
 from opportunity_agent.application.contracts.commands.extract_source_item_assertions import (
     ExtractSourceItemAssertionsCommand,
 )
+from opportunity_agent.application.contracts.commands.project_source_item_opportunity import (
+    ProjectSourceItemOpportunityCommand,
+)
 from opportunity_agent.application.contracts.connectors.source_connector import (
     ConnectorDiscoveryRequest,
 )
@@ -25,6 +28,9 @@ from opportunity_agent.application.contracts.source_discovery_cursor import Sour
 from opportunity_agent.application.ports.connectors.source_connector import SourceConnector
 from opportunity_agent.application.ports.connectors.source_connector_registry import (
     SourceConnectorRegistry,
+)
+from opportunity_agent.application.use_cases.opportunity_projection import (
+    ProjectSourceItemOpportunity,
 )
 from opportunity_agent.application.use_cases.source_connectors import (
     CheckSourceConnectorHealth,
@@ -80,10 +86,20 @@ class SourceConnectorTaskService:
         if connector.connector_id != "grants-gov-api-v1":
             return
 
+        extractor = GrantsGovMetadataExtractor()
         workflow = ExtractSourceItemAssertions(
-            extractor=GrantsGovMetadataExtractor(),
+            extractor=extractor,
             evaluate_source_usage=EvaluateSourceUsage(self._unit_of_work()),
             unit_of_work=SqlAlchemySourceAssertionUnitOfWork(self._session_factory),
+        )
+        projection = ProjectSourceItemOpportunity(
+            source_assertion_unit_of_work=SqlAlchemySourceAssertionUnitOfWork(
+                self._session_factory
+            ),
+            catalog_unit_of_work=self._unit_of_work(),
+            analyzer_version=extractor.analyzer_version,
+            prompt_version=extractor.prompt_version,
+            schema_version=extractor.schema_version,
         )
         for persisted in result.persisted_items:
             extraction = await workflow.execute(
@@ -103,6 +119,25 @@ class SourceConnectorTaskService:
                     "analyzer_version": extraction.analyzer_version,
                     "field_assessment_count": len(extraction.assessments),
                     "assertion_batch_created": extraction.persisted,
+                },
+            )
+            projection_result = await projection.execute(
+                ProjectSourceItemOpportunityCommand(source_item=persisted.source_item)
+            )
+            logger.info(
+                "Completed canonical opportunity projection.",
+                extra={
+                    "source_id": str(persisted.source_item.identity.source_id),
+                    "source_item_id": str(persisted.source_item.source_item_id),
+                    "source_item_version": persisted.source_item.version,
+                    "projection_outcome": projection_result.outcome.value,
+                    "canonical_opportunity_id": (
+                        str(projection_result.opportunity.opportunity_id)
+                        if projection_result.opportunity is not None
+                        else None
+                    ),
+                    "ambiguous_candidate_count": len(projection_result.candidates),
+                    "projection_reason": projection_result.reason,
                 },
             )
 

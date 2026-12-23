@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from opportunity_agent.application.contracts.results import OpportunityProjectionOutcome
 from opportunity_agent.domain.shared.identifiers import new_entity_id
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     SourceAccessMethod,
@@ -293,7 +294,9 @@ async def test_discovery_extracts_assertions_for_each_persisted_grants_gov_item(
             return expected
 
     class Extractor:
-        pass
+        analyzer_version = "grants-gov-structured-metadata-v1"
+        prompt_version = "not_applicable_deterministic_extractor"
+        schema_version = "grants-gov-assertions-v1"
 
     class ExtractionWorkflow:
         def __init__(self, *, extractor, evaluate_source_usage, unit_of_work) -> None:
@@ -309,12 +312,42 @@ async def test_discovery_extracts_assertions_for_each_persisted_grants_gov_item(
                 analyzer_version="grants-gov-structured-metadata-v1",
             )
 
+    projection_commands: list[object] = []
+
+    class ProjectionWorkflow:
+        def __init__(
+            self,
+            *,
+            source_assertion_unit_of_work,
+            catalog_unit_of_work,
+            analyzer_version,
+            prompt_version,
+            schema_version,
+        ) -> None:
+            captured["projection_assertion_uow"] = source_assertion_unit_of_work
+            captured["projection_catalog_uow"] = catalog_unit_of_work
+            captured["projection_versions"] = (
+                analyzer_version,
+                prompt_version,
+                schema_version,
+            )
+
+        async def execute(self, command):
+            projection_commands.append(command)
+            return SimpleNamespace(
+                outcome=OpportunityProjectionOutcome.CREATED,
+                opportunity=None,
+                candidates=(),
+                reason=None,
+            )
+
     monkeypatch.setattr(task_module, "DiscoverSourceItems", DiscoveryWorkflow)
     monkeypatch.setattr(task_module, "EvaluateSourceUsage", lambda uow: "usage-evaluator")
     monkeypatch.setattr(task_module, "RecordSourceOperationalStatus", lambda uow: "recorder")
     monkeypatch.setattr(task_module, "PersistNormalizedSourceItem", lambda uow: "persistence")
     monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
     monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
+    monkeypatch.setattr(task_module, "ProjectSourceItemOpportunity", ProjectionWorkflow)
     monkeypatch.setattr(
         task_module,
         "SqlAlchemySourceAssertionUnitOfWork",
@@ -334,6 +367,16 @@ async def test_discovery_extracts_assertions_for_each_persisted_grants_gov_item(
     assert [command.source_item.source_item_id for command in extraction_commands] == [
         item.source_item_id for item in items
     ]
+    assert len(projection_commands) == 2
+    assert [command.source_item.source_item_id for command in projection_commands] == [
+        item.source_item_id for item in items
+    ]
+    assert captured["projection_assertion_uow"] == "assertion-unit-of-work"
+    assert captured["projection_versions"] == (
+        "grants-gov-structured-metadata-v1",
+        "not_applicable_deterministic_extractor",
+        "grants-gov-assertions-v1",
+    )
     for command in extraction_commands:
         assert command.access_method is SourceAccessMethod.OFFICIAL_API
         assert command.content_type == "application/json"
@@ -414,7 +457,9 @@ async def test_grants_gov_cursor_is_not_advanced_when_assertion_extraction_fails
             return expected
 
     class Extractor:
-        pass
+        analyzer_version = "grants-gov-structured-metadata-v1"
+        prompt_version = "not_applicable_deterministic_extractor"
+        schema_version = "grants-gov-assertions-v1"
 
     class ExtractionWorkflow:
         def __init__(self, **kwargs) -> None:
@@ -444,7 +489,127 @@ async def test_grants_gov_cursor_is_not_advanced_when_assertion_extraction_fails
             limit=10,
         )
 
-    assert len(created_uows) == 3
+    assert len(created_uows) == 4
     for uow in created_uows:
         uow.source_discovery_cursors.advance.assert_not_awaited()
     created_uows[0].commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_grants_gov_cursor_is_not_advanced_when_canonical_projection_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_id = new_entity_id()
+    job_id = new_entity_id()
+    query_fingerprint = "e" * 64
+    item = make_source_item(source_id, "grant-projection-retry-required")
+    pagination = SimpleNamespace(
+        query_fingerprint=query_fingerprint,
+        expected_start_record_num=0,
+        page_start_record_num=0,
+        next_start_record_num=10,
+        total_results=10,
+        page_size=10,
+        page_fingerprint="f" * 64,
+    )
+    expected = SimpleNamespace(
+        discovery=SimpleNamespace(pagination=pagination),
+        persisted_items=(SimpleNamespace(source_item=item),),
+    )
+    created_uows = []
+
+    class Connector:
+        connector_id = "grants-gov-api-v1"
+        access_method = SourceAccessMethod.OFFICIAL_API
+        content_type = "application/json"
+
+        def discovery_cursor_key(self, request):
+            return query_fingerprint
+
+    class Registry:
+        def get(self, requested_source_id):
+            assert requested_source_id == source_id
+            return Connector()
+
+    class CursorRepository:
+        def __init__(self) -> None:
+            self.advance = AsyncMock()
+
+        async def get_current(self, requested_source_id, query_key):
+            assert requested_source_id == source_id
+            assert query_key == query_fingerprint
+            return None
+
+    class UnitOfWork:
+        def __init__(self) -> None:
+            self.source_discovery_cursors = CursorRepository()
+            self.commit = AsyncMock()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+    def make_uow(session_factory):
+        uow = UnitOfWork()
+        created_uows.append(uow)
+        return uow
+
+    class DiscoveryWorkflow:
+        def __init__(self, *args) -> None:
+            pass
+
+        async def execute(self, command):
+            return expected
+
+    class Extractor:
+        analyzer_version = "grants-gov-structured-metadata-v1"
+        prompt_version = "not_applicable_deterministic_extractor"
+        schema_version = "grants-gov-assertions-v1"
+
+    class ExtractionWorkflow:
+        def __init__(self, **kwargs) -> None:
+            pass
+
+        async def execute(self, command):
+            return SimpleNamespace(
+                assessments=(),
+                persisted=True,
+                analyzer_version=Extractor.analyzer_version,
+            )
+
+    class ProjectionWorkflow:
+        def __init__(self, **kwargs) -> None:
+            pass
+
+        async def execute(self, command):
+            raise RuntimeError("simulated canonical projection failure")
+
+    monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", make_uow)
+    monkeypatch.setattr(task_module, "DiscoverSourceItems", DiscoveryWorkflow)
+    monkeypatch.setattr(task_module, "EvaluateSourceUsage", lambda uow: "evaluator")
+    monkeypatch.setattr(task_module, "RecordSourceOperationalStatus", lambda uow: "recorder")
+    monkeypatch.setattr(task_module, "PersistNormalizedSourceItem", lambda uow: "persistence")
+    monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
+    monkeypatch.setattr(task_module, "ProjectSourceItemOpportunity", ProjectionWorkflow)
+    monkeypatch.setattr(
+        task_module,
+        "SqlAlchemySourceAssertionUnitOfWork",
+        lambda session_factory: "assertion-uow",
+    )
+
+    with pytest.raises(RuntimeError, match="simulated canonical projection failure"):
+        await SourceConnectorTaskService(Registry(), Mock()).discover(
+            source_id=source_id,
+            purpose="opportunity_discovery",
+            job_id=job_id,
+            limit=10,
+        )
+
+    assert created_uows
+    for uow in created_uows:
+        uow.source_discovery_cursors.advance.assert_not_awaited()
+    for uow in created_uows:
+        uow.commit.assert_not_awaited()
