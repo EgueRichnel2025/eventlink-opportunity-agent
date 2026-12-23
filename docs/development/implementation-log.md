@@ -878,3 +878,11 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 - The Grants.gov worker invokes retrieval after a projection is created, updated, or confirmed unchanged, and before discovery cursor advancement. Retrieval failures therefore keep the page retryable.
 - No match decision or cannot-link constraint is created by this workflow. `MatchDecisionPolicy` remains the separate authority for identity decisions; title similarity and organizer agreement are not proof of identity.
 - Validation: 40 targeted unit tests passed; Ruff passed; Pyright reported 0 errors; migration `0009_match_candidate_retrieval` applied; `pg_trgm` and its GIN index were confirmed in PostgreSQL; API live/ready checks passed. A live smoke created 15 candidates, and the following pass recognized those 15 and appended 9 additional eligible pairs. The match-decision row count remained unchanged at 0.
+
+### 2026-12-23 — Evidence-backed identity evaluation v1
+
+- Added a read-only evaluator for retrieval candidates. It reloads the exact source-item and canonical-opportunity versions captured by the candidate, including the source versions linked in a historical canonical snapshot.
+- For the Grants.gov adapter, it inspects only explicit `opportunity.identifier` assertions from the current structured assertion schema. Equal single identifiers suggest `SAME_OPPORTUNITY`; different single identifiers suggest `DISTINCT_OPPORTUNITY`; missing, conflicting, inferred, or multi-valued identifiers remain uncertain.
+- Explicit title assertions are included only as a review basis for `UNCERTAIN_MATCH`; title similarity is never used to establish identity. Grants.gov application open/close dates are not treated as occurrence windows.
+- The evaluator returns `STALE_CANDIDATE`, `INSUFFICIENT_EVIDENCE`, `UNCERTAIN`, `DECISIVE_SAME`, or `DECISIVE_DISTINCT`, with assertion IDs in every non-empty basis. It does not persist decisions, create cannot-link constraints, or merge canonical aggregates.
+- Validation: Ruff passed; Pyright 0 errors; targeted application, matching-decision, and catalog persistence tests passed (including historical snapshot source-version lookup).
