@@ -7,8 +7,37 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from opportunity_agent.domain.shared.identifiers import new_entity_id
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    SourceAccessMethod,
+)
+from opportunity_agent.domain.source_items.entities.source_item import SourceItem
+from opportunity_agent.domain.source_items.value_objects.source_identity import SourceIdentity
+from opportunity_agent.domain.source_items.value_objects.source_provenance import SourceProvenance
 from opportunity_agent.messaging import source_connector_task_service as task_module
 from opportunity_agent.messaging.source_connector_task_service import SourceConnectorTaskService
+
+
+def make_source_item(source_id, external_item_id: str) -> SourceItem:
+    url = f"https://www.grants.gov/search-results-detail/{external_item_id}"
+    now = datetime.now(UTC)
+    provenance = SourceProvenance(
+        source_id=source_id,
+        connector_id="grants-gov-api-v1",
+        original_url=url,
+        retrieved_at=now,
+    )
+    return SourceItem.create(
+        identity=SourceIdentity(
+            source_id=source_id,
+            external_item_id=external_item_id,
+            canonical_url=url,
+        ),
+        provenance=provenance,
+        content_fingerprint="a" * 64,
+        title=f"Grant {external_item_id}",
+        snippet='{"cost_sharing":false}',
+        content_type="application/json",
+    )
 
 
 @pytest.mark.asyncio
@@ -65,6 +94,8 @@ async def test_discovery_service_composes_discovery_and_per_item_persistence(
     expected = SimpleNamespace(discovery=SimpleNamespace(pagination=None))
 
     class Connector:
+        connector_id = "rss-feed-v1"
+
         def discovery_cursor_key(self, request):
             return None
 
@@ -149,6 +180,8 @@ async def test_discovery_service_resumes_and_advances_persisted_grants_gov_curso
     captured = {}
 
     class Connector:
+        connector_id = "rss-feed-v1"
+
         def discovery_cursor_key(self, request):
             assert request.keyword is None
             return query_fingerprint
@@ -219,3 +252,199 @@ async def test_discovery_service_resumes_and_advances_persisted_grants_gov_curso
     assert saved.last_page_fingerprint == "c" * 64
     assert created_uows[0].commit.assert_not_awaited() is None
     created_uows[2].commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_discovery_extracts_assertions_for_each_persisted_grants_gov_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_id = new_entity_id()
+    job_id = new_entity_id()
+    items = (
+        make_source_item(source_id, "grant-001"),
+        make_source_item(source_id, "grant-002"),
+    )
+    expected = SimpleNamespace(
+        discovery=SimpleNamespace(pagination=None),
+        persisted_items=tuple(SimpleNamespace(source_item=item) for item in items),
+    )
+    captured: dict[str, object] = {}
+    extraction_commands: list[object] = []
+
+    class Connector:
+        connector_id = "grants-gov-api-v1"
+        access_method = SourceAccessMethod.OFFICIAL_API
+        content_type = "application/json"
+
+        def discovery_cursor_key(self, request):
+            return None
+
+    class Registry:
+        def get(self, requested_source_id):
+            assert requested_source_id == source_id
+            return Connector()
+
+    class DiscoveryWorkflow:
+        def __init__(self, received_registry, evaluator, recorder, persistence) -> None:
+            captured["discovery_registry"] = received_registry
+
+        async def execute(self, command):
+            captured["discovery_command"] = command
+            return expected
+
+    class Extractor:
+        pass
+
+    class ExtractionWorkflow:
+        def __init__(self, *, extractor, evaluate_source_usage, unit_of_work) -> None:
+            captured["extractor"] = extractor
+            captured["usage_evaluator"] = evaluate_source_usage
+            captured["assertion_uow"] = unit_of_work
+
+        async def execute(self, command):
+            extraction_commands.append(command)
+            return SimpleNamespace(
+                assessments=(),
+                persisted=True,
+                analyzer_version="grants-gov-structured-metadata-v1",
+            )
+
+    monkeypatch.setattr(task_module, "DiscoverSourceItems", DiscoveryWorkflow)
+    monkeypatch.setattr(task_module, "EvaluateSourceUsage", lambda uow: "usage-evaluator")
+    monkeypatch.setattr(task_module, "RecordSourceOperationalStatus", lambda uow: "recorder")
+    monkeypatch.setattr(task_module, "PersistNormalizedSourceItem", lambda uow: "persistence")
+    monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
+    monkeypatch.setattr(
+        task_module,
+        "SqlAlchemySourceAssertionUnitOfWork",
+        lambda session_factory: "assertion-unit-of-work",
+    )
+
+    session_factory = Mock()
+    result = await SourceConnectorTaskService(Registry(), session_factory).discover(
+        source_id=source_id,
+        purpose="opportunity_discovery",
+        job_id=job_id,
+        limit=10,
+    )
+
+    assert result is expected
+    assert len(extraction_commands) == 2
+    assert [command.source_item.source_item_id for command in extraction_commands] == [
+        item.source_item_id for item in items
+    ]
+    for command in extraction_commands:
+        assert command.access_method is SourceAccessMethod.OFFICIAL_API
+        assert command.content_type == "application/json"
+        assert command.purpose == "opportunity_discovery"
+    assert captured["extractor"].__class__ is Extractor
+    assert captured["usage_evaluator"] == "usage-evaluator"
+    assert captured["assertion_uow"] == "assertion-unit-of-work"
+    session_factory.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_grants_gov_cursor_is_not_advanced_when_assertion_extraction_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_id = new_entity_id()
+    job_id = new_entity_id()
+    query_fingerprint = "c" * 64
+    item = make_source_item(source_id, "grant-retry-required")
+    pagination = SimpleNamespace(
+        query_fingerprint=query_fingerprint,
+        expected_start_record_num=0,
+        page_start_record_num=0,
+        next_start_record_num=10,
+        total_results=10,
+        page_size=10,
+        page_fingerprint="d" * 64,
+    )
+    expected = SimpleNamespace(
+        discovery=SimpleNamespace(pagination=pagination),
+        persisted_items=(SimpleNamespace(source_item=item),),
+    )
+    created_uows = []
+
+    class Connector:
+        connector_id = "grants-gov-api-v1"
+        access_method = SourceAccessMethod.OFFICIAL_API
+        content_type = "application/json"
+
+        def discovery_cursor_key(self, request):
+            return query_fingerprint
+
+    class Registry:
+        def get(self, source_id):
+            return Connector()
+
+    class CursorRepository:
+        def __init__(self) -> None:
+            self.advance = AsyncMock()
+
+        async def get_current(self, source_id, query_key):
+            assert source_id == source_id_value
+            assert query_key == query_fingerprint
+            return None
+
+    source_id_value = source_id
+
+    class UnitOfWork:
+        def __init__(self) -> None:
+            self.source_discovery_cursors = CursorRepository()
+            self.commit = AsyncMock()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+    def make_uow(session_factory):
+        uow = UnitOfWork()
+        created_uows.append(uow)
+        return uow
+
+    class DiscoveryWorkflow:
+        def __init__(self, *args) -> None:
+            pass
+
+        async def execute(self, command):
+            return expected
+
+    class Extractor:
+        pass
+
+    class ExtractionWorkflow:
+        def __init__(self, **kwargs) -> None:
+            pass
+
+        async def execute(self, command):
+            raise RuntimeError("simulated assertion extraction failure")
+
+    monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", make_uow)
+    monkeypatch.setattr(task_module, "DiscoverSourceItems", DiscoveryWorkflow)
+    monkeypatch.setattr(task_module, "EvaluateSourceUsage", lambda uow: "evaluator")
+    monkeypatch.setattr(task_module, "RecordSourceOperationalStatus", lambda uow: "recorder")
+    monkeypatch.setattr(task_module, "PersistNormalizedSourceItem", lambda uow: "persistence")
+    monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
+    monkeypatch.setattr(
+        task_module,
+        "SqlAlchemySourceAssertionUnitOfWork",
+        lambda session_factory: "assertion-uow",
+    )
+
+    with pytest.raises(RuntimeError, match="simulated assertion extraction failure"):
+        await SourceConnectorTaskService(Registry(), Mock()).discover(
+            source_id=source_id,
+            purpose="opportunity_discovery",
+            job_id=job_id,
+            limit=10,
+        )
+
+    assert len(created_uows) == 3
+    for uow in created_uows:
+        uow.source_discovery_cursors.advance.assert_not_awaited()
+    created_uows[0].commit.assert_not_awaited()

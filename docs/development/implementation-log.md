@@ -795,3 +795,13 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 - Les assertions stockent la valeur typée séparément de son payload JSONB afin de préserver les différences entre chaîne, entier, Decimal, booléen, date, datetime et tuple de chaînes.
 - Les FK composites interdisent de relier une assertion ou une preuve à une autre version de publication. La jointure preuve/assertion impose le même `source_item_id` et le même `source_item_version`.
 - Validations : 49 tests de persistance (catalogue et matching), Ruff, formatage, Pyright strict et SQL Alembic offline upgrade/downgrade réussis.
+
+
+## 23 décembre 2026 — Extraction gouvernée branchée au worker Grants.gov
+
+- Nouveau use case applicatif `ExtractSourceItemAssertions` : évalue d'abord `ANALYZE_CONTENT` avec la méthode d'accès, le type MIME et le purpose exacts ; le refus de gouvernance intervient avant l'appel de l'extracteur et avant toute écriture.
+- Le worker `SourceConnectorTaskService` appelle cette étape après l'ingestion de chaque publication `grants-gov-api-v1`, y compris les versions inchangées afin de permettre un backfill idempotent. Les autres connecteurs, dont RSS, ne sont pas envoyés à cet extracteur spécifique.
+- La persistance des assertions s'effectue dans une UOW distincte, après l'ingestion et hors transaction de catalogue. Les valeurs absentes et conflictuelles sont enregistrées comme évaluations de champ.
+- Le curseur de découverte n'est avancé qu'après la réussite de toute l'extraction du lot. Une erreur d'analyse laisse le curseur à la page précédente afin que le job puisse reprendre ; l'ingestion et les assertions déjà persistées restent idempotentes.
+- Scope réel vérifié en base pour Grants.gov : `OFFICIAL_API + ANALYZE_CONTENT + application/json + opportunity_discovery` est déjà explicitement approuvé. Aucun élargissement de gouvernance n'a été effectué.
+- Validation de cette tranche : 4 tests unitaires du use case, 5 tests du service worker, 7 tests de l'extracteur et 49 tests de persistance, soit 65 tests ciblés réussis ; Pyright strict sur le worker : 0 erreur ; Ruff : OK.

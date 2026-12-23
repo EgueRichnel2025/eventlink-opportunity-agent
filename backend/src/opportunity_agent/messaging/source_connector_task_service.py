@@ -11,6 +11,9 @@ from opportunity_agent.application.contracts.commands.check_source_connector_hea
 from opportunity_agent.application.contracts.commands.discover_source_items import (
     DiscoverSourceItemsCommand,
 )
+from opportunity_agent.application.contracts.commands.extract_source_item_assertions import (
+    ExtractSourceItemAssertionsCommand,
+)
 from opportunity_agent.application.contracts.connectors.source_connector import (
     ConnectorDiscoveryRequest,
 )
@@ -19,6 +22,7 @@ from opportunity_agent.application.contracts.results.source_connector_results im
     DiscoverSourceItemsResult,
 )
 from opportunity_agent.application.contracts.source_discovery_cursor import SourceDiscoveryCursor
+from opportunity_agent.application.ports.connectors.source_connector import SourceConnector
 from opportunity_agent.application.ports.connectors.source_connector_registry import (
     SourceConnectorRegistry,
 )
@@ -30,13 +34,22 @@ from opportunity_agent.application.use_cases.source_governance import (
     EvaluateSourceUsage,
     RecordSourceOperationalStatus,
 )
+from opportunity_agent.application.use_cases.source_item_extraction import (
+    ExtractSourceItemAssertions,
+)
 from opportunity_agent.application.use_cases.source_item_ingestion import (
     PersistNormalizedSourceItem,
 )
 from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.integrations.grants_gov_metadata_extractor import (
+    GrantsGovMetadataExtractor,
+)
 from opportunity_agent.persistence.errors import PersistenceConcurrencyConflict
 from opportunity_agent.persistence.transactions.catalog_unit_of_work import (
     SqlAlchemyCatalogUnitOfWork,
+)
+from opportunity_agent.persistence.transactions.source_assertion_unit_of_work import (
+    SqlAlchemySourceAssertionUnitOfWork,
 )
 
 logger = logging.getLogger(__name__)
@@ -55,6 +68,43 @@ class SourceConnectorTaskService:
 
     def _unit_of_work(self) -> SqlAlchemyCatalogUnitOfWork:
         return SqlAlchemyCatalogUnitOfWork(self._session_factory)
+
+    async def _extract_grants_gov_assertions(
+        self,
+        *,
+        connector: SourceConnector,
+        result: DiscoverSourceItemsResult,
+        purpose: str,
+    ) -> None:
+        """Extract and persist structured assertions only for the governed Grants.gov adapter."""
+        if connector.connector_id != "grants-gov-api-v1":
+            return
+
+        workflow = ExtractSourceItemAssertions(
+            extractor=GrantsGovMetadataExtractor(),
+            evaluate_source_usage=EvaluateSourceUsage(self._unit_of_work()),
+            unit_of_work=SqlAlchemySourceAssertionUnitOfWork(self._session_factory),
+        )
+        for persisted in result.persisted_items:
+            extraction = await workflow.execute(
+                ExtractSourceItemAssertionsCommand(
+                    source_item=persisted.source_item,
+                    access_method=connector.access_method,
+                    content_type=connector.content_type,
+                    purpose=purpose,
+                )
+            )
+            logger.info(
+                "Completed source item assertion extraction.",
+                extra={
+                    "source_id": str(persisted.source_item.identity.source_id),
+                    "source_item_id": str(persisted.source_item.source_item_id),
+                    "source_item_version": persisted.source_item.version,
+                    "analyzer_version": extraction.analyzer_version,
+                    "field_assessment_count": len(extraction.assessments),
+                    "assertion_batch_created": extraction.persisted,
+                },
+            )
 
     async def check_health(self, source_id: EntityId) -> CheckSourceConnectorHealthResult:
         """Run a governance-preflighted health probe for one configured source."""
@@ -113,6 +163,14 @@ class SourceConnectorTaskService:
                 start_record_num=start_record_num,
                 previous_page_fingerprint=previous_page_fingerprint,
             )
+        )
+
+        # The discovery cursor advances only after all governed post-ingestion
+        # processing succeeds, so a retry cannot skip publications.
+        await self._extract_grants_gov_assertions(
+            connector=connector,
+            result=result,
+            purpose=purpose,
         )
 
         pagination = result.discovery.pagination

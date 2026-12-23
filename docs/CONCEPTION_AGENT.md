@@ -10178,3 +10178,10 @@ Cette brique ne constitue pas encore le pipeline de production : elle n'écrit p
 ### Schéma de persistance des assertions (23 décembre 2026)
 
 La migration `0007_assertion_evidence_persistence` sépare les évaluations de champs, les assertions typées et les observations de preuve. Les évaluations conservent les états manquants ou contradictoires, et chaque assertion/preuve référence une version immuable de publication. Une contrainte composite empêche de relier des éléments de versions différentes ; le payload JSONB est accompagné d'un discriminant de type pour préserver les valeurs date, datetime, Decimal, booléen et tuple.
+
+
+### Pipeline d'extraction Grants.gov branché (23 décembre 2026)
+
+Le worker exécute désormais le flux `SourceItem → préflight ANALYZE_CONTENT → ExtractedAssertion / FieldAssertionAssessment → persistance Evidence` pour le connecteur Grants.gov. Le préflight utilise le scope exact `OFFICIAL_API / application/json / opportunity_discovery`, déjà approuvé dans le registre ; aucune permission n'est ajoutée automatiquement.
+
+L'extraction est déclenchée après l'ingestion et avant l'avancement du curseur de pagination. Une défaillance n'avance donc pas la page et permet une reprise sans doublons. Le flux actuel reste spécifique à Grants.gov ; d'autres connecteurs ne reçoivent pas par erreur un parseur qui ne correspond pas à leur format.
