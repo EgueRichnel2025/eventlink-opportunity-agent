@@ -58,6 +58,16 @@ This extraction/comparison layer is deterministic and currently in-memory only: 
 
 Offline tests cover explicit extraction for all seven fields, decimal amounts, multiple and unparseable deadlines, application-link selection, URL mismatch review, missing/conflicting evidence, field-level comparison outcomes, and duplicate-assessment rejection.
 
+## Governed official-page review orchestration — 2026-12-24
+
+An application use case, `ReviewOfficialOpportunityPage`, now composes the previously built page fetcher, fact extractor, and field comparator. It requires independent usage-policy approvals for the provider source (`PUBLIC_WEB_PAGE / FETCH_DETAILS / text/html / opportunity_official_provider_verification` and `PUBLIC_WEB_PAGE / ANALYZE_CONTENT / text/html / opportunity_official_provider_verification`) and for the RSS source (`PUBLIC_FEED / ANALYZE_CONTENT / application/rss+xml / opportunity_discovery`, or the exact media type/purpose configured for that feed). All three checks complete before any provider-page network request.
+
+The use case loads the exact stored RSS source-item version, verifies that its persisted source identity and media type match the source being authorized, and loads the matching versioned RSS assertion batch. A missing batch, wrong source identity, wrong media type, mismatched expected provider hostname, or any denied usage scope stops the workflow before the GET. Redirects remain disabled. The provider source ID and exact expected hostname must be supplied by trusted, reviewed application configuration; an HTTP response alone does not prove domain ownership.
+
+The integration adapters now implement application-owned ports, and the page/fact/comparison records plus comparison policy live in the domain layer. The workflow returns page observations and field-level comparisons in memory only: it does not persist provider HTML or quotes, does not create source records, does not alter canonical opportunity status, and is not yet exposed through an API route or background actor. A future persistence step must separately require `PUBLIC_WEB_PAGE / STORE_CONTENT / text/html / opportunity_official_provider_verification` before storing official-page evidence. Human review and domain-ownership validation remain required.
+
+Offline workflow tests verify three independent governance preflights, that any missing approval prevents network access, RSS item/source/content-type binding, the exact provider hostname guard, and the requirement for an existing source-versioned RSS assertion batch.
+
 ## Remaining requirements before activating these feeds
 
 1. Verify rights for discovery, storage, and AI processing with an authorized source owner. Register each source through the authenticated governance workflow; registration alone must leave it `REVIEW_REQUIRED`.
