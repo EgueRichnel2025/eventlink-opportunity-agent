@@ -387,6 +387,8 @@ def _opportunity_version_to_model(
         category=opportunity.category,
         organizer=opportunity.organizer,
         description=opportunity.description,
+        application_deadline=opportunity.application_deadline,
+        application_url=opportunity.application_url,
         status_evidence_reference=opportunity.status_evidence_reference,
         classification=_classification_to_json(opportunity.classification),
         updated_at=opportunity.updated_at,
@@ -419,6 +421,8 @@ def canonical_opportunity_from_models(
             version=OpportunityVersion(version.version),
             organizer=version.organizer,
             description=version.description,
+            application_deadline=version.application_deadline,
+            application_url=version.application_url,
             status_evidence_reference=version.status_evidence_reference,
             classification=_classification_from_json(version.classification),
         )

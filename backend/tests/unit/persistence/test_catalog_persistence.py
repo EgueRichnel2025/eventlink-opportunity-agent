@@ -135,6 +135,8 @@ def make_opportunity(
         at=NOW,
         organizer="Organizer",
         description="Applications open.",
+        application_deadline=date(2027, 1, 31),
+        application_url="https://apply.example.org/opportunity",
         classification=classification,
     )
 
@@ -184,6 +186,8 @@ def test_catalog_tables_compile_with_versioned_parent_pointers_and_source_links(
     assert "DATE" in ddl["source_item_versions"]
     assert "JSONB" in ddl["source_item_versions"]
     assert "classification JSONB" in ddl["canonical_opportunity_versions"]
+    assert "application_deadline DATE" in ddl["canonical_opportunity_versions"]
+    assert "application_url TEXT" in ddl["canonical_opportunity_versions"]
     assert "FOREIGN KEY(source_id)" in ddl["source_discovery_cursors"]
     assert "PRIMARY KEY (source_id, query_fingerprint)" in ddl["source_discovery_cursors"]
     assert "CHECK (next_start_record_num >= 0)" in ddl["source_discovery_cursors"]
@@ -455,6 +459,8 @@ def test_canonical_opportunity_snapshot_round_trip_with_classification() -> None
     assert restored.source_item_ids == frozenset(source_ids)
     assert restored.status is OpportunityStatus.CANDIDATE
     assert restored.classification == classification
+    assert restored.application_deadline == date(2027, 1, 31)
+    assert restored.application_url == "https://apply.example.org/opportunity"
 
 
 def test_canonical_opportunity_snapshot_rejects_corrupt_pair_or_missing_sources() -> None:
