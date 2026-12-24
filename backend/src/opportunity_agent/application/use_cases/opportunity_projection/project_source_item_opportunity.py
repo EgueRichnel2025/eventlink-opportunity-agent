@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import cast
 
 from opportunity_agent.application.contracts.commands.project_source_item_opportunity import (
@@ -38,7 +38,8 @@ from opportunity_agent.domain.shared.errors import InvalidValueObject, Invariant
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_items.entities.source_item import SourceItem
 
-_GRANTS_GOV_CONNECTOR_ID = "grants-gov-api-v1"
+_SUPPORTED_CONNECTOR_IDS = frozenset({"grants-gov-api-v1", "rss-atom-feed-v1"})
+_RSS_CONNECTOR_ID = "rss-atom-feed-v1"
 _CLASSIFICATION_INPUT_FIELDS = (
     "opportunity.title",
     "eligibility.applicant_types",
@@ -61,7 +62,10 @@ _POLICY_EVIDENCE_FIELDS: Mapping[str, tuple[str, ...]] = {
 }
 _EXPECTED_TYPES: Mapping[str, type[object]] = {
     "opportunity.title": str,
+    "opportunity.description": str,
     "opportunity.organizer": str,
+    "application.deadline": date,
+    "application.url": str,
     "eligibility.applicant_types": tuple,
     "eligibility.description": str,
     "funding.instruments": tuple,
@@ -236,7 +240,7 @@ def _classification_with_source_references(
 
 
 class ProjectSourceItemOpportunity:
-    """Turn a persisted Grants.gov assertion batch into one versioned canonical candidate."""
+    """Turn a persisted source assertion batch into one versioned canonical candidate."""
 
     def __init__(
         self,
@@ -260,9 +264,9 @@ class ProjectSourceItemOpportunity:
         command: ProjectSourceItemOpportunityCommand,
     ) -> ProjectSourceItemOpportunityResult:
         source_item = command.source_item
-        if source_item.provenance.connector_id != _GRANTS_GOV_CONNECTOR_ID:
+        if source_item.provenance.connector_id not in _SUPPORTED_CONNECTOR_IDS:
             raise InvalidValueObject(
-                "Grants.gov opportunity projection requires a Grants.gov source item."
+                "Opportunity projection requires a supported source-item connector."
             )
         at = command.projected_at or datetime.now(UTC)
         if at.tzinfo is None or at.utcoffset() is None:
@@ -292,11 +296,29 @@ class ProjectSourceItemOpportunity:
             )
         organizer_value = _value_for(assertions_by_path, "opportunity.organizer")
         organizer = cast(str | None, organizer_value)
+        description_value = _value_for(assertions_by_path, "opportunity.description")
+        description = cast(str | None, description_value)
+        application_deadline = cast(
+            date | None,
+            _value_for(assertions_by_path, "application.deadline"),
+        )
+        application_url = cast(
+            str | None,
+            _value_for(assertions_by_path, "application.url"),
+        )
         metadata = _metadata_from_assertions(assertions_by_path)
         classification = OpportunityRelevancePolicy.classify(
             title=title_value,
             metadata=metadata,
         )
+        if (
+            source_item.provenance.connector_id == _RSS_CONNECTOR_ID
+            and classification.opportunity_type == "UNCLASSIFIED"
+        ):
+            return ProjectSourceItemOpportunityResult(
+                outcome=OpportunityProjectionOutcome.INSUFFICIENT_EXPLICIT_DATA,
+                reason="rss_title_does_not_identify_an_opportunity_type",
+            )
         classification = _classification_with_source_references(
             source_item,
             classification,
@@ -338,6 +360,9 @@ class ProjectSourceItemOpportunity:
                     source_item_ids=frozenset({source_item.source_item_id}),
                     at=at,
                     organizer=organizer,
+                    description=description,
+                    application_deadline=application_deadline,
+                    application_url=application_url,
                     classification=classification,
                 )
                 await catalog_transaction.opportunities.add_initial(opportunity)
@@ -370,9 +395,11 @@ class ProjectSourceItemOpportunity:
                 title=title_value,
                 category=classification.opportunity_type,
                 organizer=organizer if organizer is not None else current.organizer,
-                description=current.description,
+                description=description if description is not None else current.description,
                 at=at,
                 classification=classification,
+                application_deadline=application_deadline,
+                application_url=application_url,
             )
             changed_details = revised is not current
             if not changed_details and linked_source_version == source_item.version:

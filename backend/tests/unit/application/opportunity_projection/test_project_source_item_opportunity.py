@@ -1,6 +1,6 @@
 """Tests for safe projection from persisted Grants.gov assertions."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import TracebackType
 from unittest.mock import AsyncMock
@@ -42,9 +42,18 @@ PROMPT_VERSION = "not_applicable_deterministic_extractor"
 SCHEMA_VERSION = "grants-gov-assertions-v1"
 
 
-def make_source_item(*, version: int = 1, connector_id: str = "grants-gov-api-v1") -> SourceItem:
+def make_source_item(
+    *,
+    version: int = 1,
+    connector_id: str = "grants-gov-api-v1",
+    title: str = "Scholarship for African Students",
+) -> SourceItem:
     source_id = new_entity_id()
-    source_url = "https://www.grants.gov/search-results-detail/projection-test"
+    source_url = (
+        "https://feed.example/opportunities/projection-test"
+        if connector_id == "rss-atom-feed-v1"
+        else "https://www.grants.gov/search-results-detail/projection-test"
+    )
     provenance = SourceProvenance(
         source_id=source_id,
         connector_id=connector_id,
@@ -62,9 +71,11 @@ def make_source_item(*, version: int = 1, connector_id: str = "grants-gov-api-v1
         content_fingerprint=str(version) * 64,
         retrieved_at=provenance.retrieved_at,
         version=version,
-        title="Scholarship for African Students",
+        title=title,
         snippet="{}",
-        content_type="application/json",
+        content_type=(
+            "application/rss+xml" if connector_id == "rss-atom-feed-v1" else "application/json"
+        ),
     )
 
 
@@ -132,7 +143,10 @@ def make_assertion(
 
 def make_assessments(source_item: SourceItem) -> tuple[FieldAssertionAssessment, ...]:
     values = (
-        ("opportunity.title", "Scholarship for African Students"),
+        ("opportunity.title", source_item.title),
+        ("opportunity.description", "Support for African graduate students."),
+        ("application.deadline", date(2027, 1, 31)),
+        ("application.url", "https://apply.example.org/scholarship"),
         ("opportunity.organizer", "Example Agency"),
         ("eligibility.applicant_types", ("Individuals",)),
         (
@@ -290,6 +304,9 @@ async def test_creates_canonical_candidate_from_explicit_assertions_with_exact_p
     assert result.opportunity.title == "Scholarship for African Students"
     assert result.opportunity.category == "SCHOLARSHIP"
     assert result.opportunity.organizer == "Example Agency"
+    assert result.opportunity.description == "Support for African graduate students."
+    assert result.opportunity.application_deadline == date(2027, 1, 31)
+    assert result.opportunity.application_url == "https://apply.example.org/scholarship"
     assert result.opportunity.source_item_ids == frozenset({source_item.source_item_id})
     assert result.opportunity.classification is not None
     references = result.opportunity.classification.evidence
@@ -475,7 +492,7 @@ async def test_non_grants_gov_source_item_is_rejected() -> None:
     source_item = make_source_item(connector_id="unapproved-rss-connector")
     projector, assertions_uow, catalog_uow = make_projector(source_item)
 
-    with pytest.raises(InvalidValueObject, match="Grants.gov"):
+    with pytest.raises(InvalidValueObject, match="supported source-item connector"):
         await projector.execute(ProjectSourceItemOpportunityCommand(source_item, NOW))
 
     assert not assertions_uow.entered
@@ -497,3 +514,38 @@ async def test_naive_projection_time_is_rejected_before_reading_assertions() -> 
 
     assert not assertions_uow.entered
     assert not catalog_uow.entered
+
+
+@pytest.mark.asyncio
+async def test_projects_rss_source_to_canonical_opportunity_with_application_details() -> None:
+    source_item = make_source_item(connector_id="rss-atom-feed-v1")
+    projector, _, catalog_uow = make_projector(source_item)
+
+    result = await projector.execute(ProjectSourceItemOpportunityCommand(source_item, NOW))
+
+    assert result.outcome is OpportunityProjectionOutcome.CREATED
+    assert result.opportunity is not None
+    assert result.opportunity.title == source_item.title
+    assert result.opportunity.description == "Support for African graduate students."
+    assert result.opportunity.application_deadline == date(2027, 1, 31)
+    assert result.opportunity.application_url == "https://apply.example.org/scholarship"
+    catalog_uow.opportunities.add_initial.assert_awaited_once_with(result.opportunity)
+
+
+@pytest.mark.asyncio
+async def test_rss_item_with_unclassified_title_does_not_create_canonical_candidate() -> None:
+    source_item = make_source_item(
+        connector_id="rss-atom-feed-v1",
+        title="Community News and Announcements",
+    )
+    title_assessment = make_assessments(source_item)[0]
+    projector, assertions_uow, catalog_uow = make_projector(source_item, (title_assessment,))
+
+    result = await projector.execute(ProjectSourceItemOpportunityCommand(source_item, NOW))
+
+    assert result.outcome is OpportunityProjectionOutcome.INSUFFICIENT_EXPLICIT_DATA
+    assert result.reason == "rss_title_does_not_identify_an_opportunity_type"
+    assert assertions_uow.entered
+    assert not catalog_uow.entered
+    catalog_uow.opportunities.add_initial.assert_not_awaited()
+    catalog_uow.commit.assert_not_awaited()
