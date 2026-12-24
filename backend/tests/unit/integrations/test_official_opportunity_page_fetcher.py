@@ -128,9 +128,7 @@ def test_rejects_unsafe_or_non_https_urls(url: str) -> None:
 async def test_unsafe_link_destinations_are_not_exposed(href: str) -> None:
     html = f'<html><body><a href="{href}">Apply now</a></body></html>'.encode()
     adapter, client = fetcher(
-        lambda request: httpx.Response(
-            200, headers={"content-type": "text/html"}, content=html
-        )
+        lambda request: httpx.Response(200, headers={"content-type": "text/html"}, content=html)
     )
     try:
         page = await adapter.fetch("https://provider.example/opportunity")
@@ -157,9 +155,7 @@ async def test_same_host_destination_requires_exact_safe_host(
     destination_url: str, expected: bool
 ) -> None:
     adapter, client = fetcher(
-        lambda request: httpx.Response(
-            200, headers={"content-type": "text/html"}, content=HTML
-        )
+        lambda request: httpx.Response(200, headers={"content-type": "text/html"}, content=HTML)
     )
     try:
         page = await adapter.fetch("https://provider.example/fellowship")
