@@ -1033,3 +1033,15 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Les clients explicitement injectés remplacent volontairement le transport par défaut et doivent être considérés comme des overrides de confiance ; les suites unitaires utilisent `httpx.MockTransport` à cette fin. Une politique réseau egress au niveau infrastructure reste nécessaire en défense en profondeur.
 - Test dédié : vérifie que les quatre clients par défaut sont tous construits avec `PublicNetworkAsyncHTTPTransport`. Tests combinés des connecteurs RSS/Atom, Grants.gov, JWKS/OIDC et du fetcher : 87 réussis ; test spécifique des clients par défaut : 1 réussi.
 - Validation globale finale : 631 tests réussis, 8 tests PostgreSQL ignorés faute de base dédiée ; Ruff lint OK ; contrôle de formatage de 306 fichiers OK ; Pyright complet à 0 erreur, 0 avertissement et 0 information.
+
+
+## 24 décembre 2026 — validation PostgreSQL réelle de la migration 0012
+
+- Le premier essai en base a révélé que l'identifiant Alembic `0012_opportunity_page_verification` dépassait la limite historique de 32 caractères de `alembic_version`. La transaction de migration a été annulée. L'identifiant est maintenant `0012_page_verification` (22 caractères) ; le nom de fichier descriptif reste `0012_opportunity_page_verification.py`.
+- Le SQL de la migration a été régénéré hors ligne, puis `alembic upgrade head` a été exécuté avec succès sur la base isolée `eventlink_agent_test`, qui atteint `0012_page_verification (head)`.
+- La base `eventlink` n'a pas été migrée. Le service API actuellement démarré n'a pas été redémarré. Une image temporaire `api` a été construite depuis le code courant pour lancer les tests dans un conteneur éphémère ; elle n'a pas été déployée.
+- Ajout de `tests/integration/persistence/test_official_page_reviews_postgres.py` : création des agrégats parents et de leurs versions, insertion/relecture d'une observation `UNCONFIRMED`, liaison de la décision humaine, lecture de l'historique et vérification que PostgreSQL refuse un statut machine `CONFIRMED`.
+- Tests PostgreSQL de persistance : 9 réussis (8 existants + le nouveau test de vérification/revue).
+- Suite complète avec PostgreSQL dédié configuré et environnement de test nettoyé : **640 tests réussis, 0 ignoré, 0 échec** en 10,84 s.
+- Le premier lancement de la suite complète dans l'environnement Compose avait injecté les paramètres réels ZITADEL/RSS et provoqué 4 échecs de tests de valeurs par défaut ; ce n'était pas un échec produit. La relance avec `env -i` en ne conservant que les deux URLs de la base de test a passé les 640 tests.
+- La base `eventlink_agent_test` est à jour jusqu'à `0012_page_verification`. Il reste à faire un essai runtime du worker/RabbitMQ avec une source de test autorisée ; aucun service n'a été relancé ni aucune collecte activée.

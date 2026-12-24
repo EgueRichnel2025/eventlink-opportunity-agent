@@ -1,6 +1,6 @@
 """Persist opportunity page inspection outcomes and human review decisions.
 
-Revision ID: 0012_opportunity_page_verification
+Revision ID: 0012_page_verification
 Revises: 0011_source_authorization_hosts
 Create Date: 2026-12-24
 """
@@ -10,7 +10,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0012_opportunity_page_verification"
+revision: str = "0012_page_verification"
 down_revision: str | None = "0011_source_authorization_hosts"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
