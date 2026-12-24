@@ -634,6 +634,10 @@ async def test_grants_gov_worker_generates_match_candidates_after_successful_pro
         at=now,
         organizer="Example Foundation",
     )
+    candidate = SimpleNamespace(
+        opportunity_id=new_entity_id(),
+        retrieval_score=0.91,
+    )
     captured = {}
 
     class Extractor:
@@ -673,15 +677,38 @@ async def test_grants_gov_worker_generates_match_candidates_after_successful_pro
         async def execute(self, command):
             captured["candidate_command"] = command
             return SimpleNamespace(
-                candidates=(object(),),
+                candidates=(candidate,),
                 created_count=1,
                 already_recorded_count=0,
             )
+
+    class EvaluationWorkflow:
+        def __init__(self, **kwargs):
+            captured["evaluation_workflow"] = kwargs
+
+        async def execute(self, command):
+            captured["evaluation_command"] = command
+            return SimpleNamespace(
+                status=SimpleNamespace(value="decisive_same"),
+                suggested_outcome=task_module.MatchOutcome.SAME_OPPORTUNITY,
+                basis=("explicit-assertion-basis",),
+                rationale="The same trusted official identifier is asserted.",
+            )
+
+    class DecisionWorkflow:
+        def __init__(self, unit_of_work):
+            captured.setdefault("decision_uows", []).append(unit_of_work)
+
+        async def execute(self, command):
+            captured["decision_command"] = command
+            return SimpleNamespace(already_recorded=False)
 
     monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
     monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
     monkeypatch.setattr(task_module, "ProjectSourceItemOpportunity", ProjectionWorkflow)
     monkeypatch.setattr(task_module, "GenerateOpportunityMatchCandidates", CandidateWorkflow)
+    monkeypatch.setattr(task_module, "EvaluateOpportunityMatchCandidate", EvaluationWorkflow)
+    monkeypatch.setattr(task_module, "RecordOpportunityMatchDecision", DecisionWorkflow)
     monkeypatch.setattr(task_module, "EvaluateSourceUsage", lambda unit_of_work: "evaluator")
     monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", lambda factory: "catalog-uow")
     monkeypatch.setattr(
@@ -712,3 +739,15 @@ async def test_grants_gov_worker_generates_match_candidates_after_successful_pro
     assert command.source_item_id == source_item.source_item_id
     assert command.source_item_version == source_item.version
     assert command.source_opportunity is opportunity
+    evaluation_command = captured["evaluation_command"]
+    assert evaluation_command.source_opportunity is opportunity
+    assert evaluation_command.candidate is candidate
+    decision_command = captured["decision_command"]
+    assert decision_command.opportunity_a_id == opportunity.opportunity_id
+    assert decision_command.opportunity_b_id == candidate.opportunity_id
+    assert decision_command.outcome is task_module.MatchOutcome.SAME_OPPORTUNITY
+    assert decision_command.basis == ("explicit-assertion-basis",)
+    assert decision_command.authority is task_module.DecisionAuthority.DETERMINISTIC_POLICY
+    assert decision_command.requested_by == "grants-gov-identity-policy-v1"
+    assert decision_command.similarity_score == 0.91
+    assert captured["decision_uows"] == ["matching-uow"]

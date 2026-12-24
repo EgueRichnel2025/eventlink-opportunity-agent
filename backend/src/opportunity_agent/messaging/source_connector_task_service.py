@@ -11,6 +11,9 @@ from opportunity_agent.application.contracts.commands.check_source_connector_hea
 from opportunity_agent.application.contracts.commands.discover_source_items import (
     DiscoverSourceItemsCommand,
 )
+from opportunity_agent.application.contracts.commands.evaluate_opportunity_match_candidate import (
+    EvaluateOpportunityMatchCandidateCommand,
+)
 from opportunity_agent.application.contracts.commands.extract_source_item_assertions import (
     ExtractSourceItemAssertionsCommand,
 )
@@ -20,10 +23,15 @@ from opportunity_agent.application.contracts.commands.generate_opportunity_match
 from opportunity_agent.application.contracts.commands.project_source_item_opportunity import (
     ProjectSourceItemOpportunityCommand,
 )
+from opportunity_agent.application.contracts.commands.record_opportunity_match_decision import (
+    RecordOpportunityMatchDecisionCommand,
+)
 from opportunity_agent.application.contracts.connectors.source_connector import (
     ConnectorDiscoveryRequest,
 )
-from opportunity_agent.application.contracts.results import OpportunityProjectionOutcome
+from opportunity_agent.application.contracts.results import (
+    OpportunityProjectionOutcome,
+)
 from opportunity_agent.application.contracts.results.source_connector_results import (
     CheckSourceConnectorHealthResult,
     DiscoverSourceItemsResult,
@@ -51,8 +59,13 @@ from opportunity_agent.application.use_cases.source_item_ingestion import (
     PersistNormalizedSourceItem,
 )
 from opportunity_agent.application.use_cases.source_item_matching import (
+    EvaluateOpportunityMatchCandidate,
     GenerateOpportunityMatchCandidates,
+    RecordOpportunityMatchDecision,
 )
+from opportunity_agent.domain.matching.value_objects.decision_authority import DecisionAuthority
+from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
+from opportunity_agent.domain.shared.errors import InvariantViolation
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.integrations.grants_gov_metadata_extractor import (
     GrantsGovMetadataExtractor,
@@ -175,6 +188,85 @@ class SourceConnectorTaskService:
                         "already_recorded_candidate_count": (
                             candidate_result.already_recorded_count
                         ),
+                    },
+                )
+                evaluator = EvaluateOpportunityMatchCandidate(
+                    catalog_unit_of_work=self._unit_of_work(),
+                    source_assertion_unit_of_work=SqlAlchemySourceAssertionUnitOfWork(
+                        self._session_factory
+                    ),
+                )
+                evaluated_counts = {
+                    "decisive_same": 0,
+                    "decisive_distinct": 0,
+                    "uncertain": 0,
+                    "insufficient_evidence": 0,
+                    "stale_candidate": 0,
+                    "decisions_created": 0,
+                    "decisions_reused": 0,
+                    "decisions_blocked": 0,
+                }
+                for candidate in candidate_result.candidates:
+                    evaluated_at = datetime.now(UTC)
+                    evaluation = await evaluator.execute(
+                        EvaluateOpportunityMatchCandidateCommand(
+                            source_opportunity=projection_result.opportunity,
+                            candidate=candidate,
+                            evaluated_at=evaluated_at,
+                        )
+                    )
+                    evaluated_counts[evaluation.status.value] += 1
+                    suggested_outcome = evaluation.suggested_outcome
+                    if suggested_outcome is None or suggested_outcome not in {
+                        MatchOutcome.SAME_OPPORTUNITY,
+                        MatchOutcome.DISTINCT_OPPORTUNITY,
+                    }:
+                        continue
+                    try:
+                        recorded = await RecordOpportunityMatchDecision(
+                            SqlAlchemyMatchingUnitOfWork(self._session_factory)
+                        ).execute(
+                            RecordOpportunityMatchDecisionCommand(
+                                opportunity_a_id=projection_result.opportunity.opportunity_id,
+                                opportunity_b_id=candidate.opportunity_id,
+                                outcome=suggested_outcome,
+                                basis=evaluation.basis,
+                                rationale=evaluation.rationale,
+                                requested_by="grants-gov-identity-policy-v1",
+                                authority=DecisionAuthority.DETERMINISTIC_POLICY,
+                                decided_at=evaluated_at,
+                                similarity_score=(
+                                    float(candidate.retrieval_score)
+                                    if candidate.retrieval_score is not None
+                                    else None
+                                ),
+                            )
+                        )
+                    except InvariantViolation as error:
+                        if error.code != "MATCH_BLOCKED_BY_CANNOT_LINK_CONSTRAINT":
+                            raise
+                        evaluated_counts["decisions_blocked"] += 1
+                        logger.warning(
+                            "Deterministic same-opportunity suggestion blocked by cannot-link.",
+                            extra={
+                                "opportunity_a_id": str(
+                                    projection_result.opportunity.opportunity_id
+                                ),
+                                "opportunity_b_id": str(candidate.opportunity_id),
+                            },
+                        )
+                        continue
+                    if recorded.already_recorded:
+                        evaluated_counts["decisions_reused"] += 1
+                    else:
+                        evaluated_counts["decisions_created"] += 1
+                logger.info(
+                    "Completed evidence-backed opportunity identity evaluation.",
+                    extra={
+                        "source_item_id": str(persisted.source_item.source_item_id),
+                        "source_item_version": persisted.source_item.version,
+                        "source_opportunity_id": str(projection_result.opportunity.opportunity_id),
+                        **evaluated_counts,
                     },
                 )
 
