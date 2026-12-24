@@ -10,6 +10,7 @@ from .matching_repositories import (
     MatchCandidateRepository,
     OpportunityMatchDecisionRepository,
 )
+from .opportunity_page_verification_repository import OpportunityPageVerificationRepository
 from .source_assertion_repository import SourceAssertionRepository
 from .source_discovery_cursor_repository import SourceDiscoveryCursorRepository
 from .source_governance_repositories import SourceAuthorizationRepository
@@ -20,6 +21,7 @@ __all__ = [
     "CanonicalOpportunityRepository",
     "MatchCandidateRepository",
     "OpportunityMatchDecisionRepository",
+    "OpportunityPageVerificationRepository",
     "SourceAssertionRepository",
     "SourceAuthorizationRepository",
     "SourceDiscoveryCursorRepository",

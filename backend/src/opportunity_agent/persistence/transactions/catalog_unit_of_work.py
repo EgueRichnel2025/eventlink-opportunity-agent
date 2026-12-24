@@ -5,6 +5,9 @@ from typing import Self
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from opportunity_agent.application.ports.repositories import (
+    OpportunityPageVerificationRepository,
+)
 from opportunity_agent.application.ports.repositories.catalog_repositories import (
     CanonicalOpportunityRepository,
     SourceItemObservationRepository,
@@ -22,6 +25,9 @@ from opportunity_agent.application.ports.repositories.source_operational_state_r
 from opportunity_agent.persistence.repositories.catalog import (
     SqlAlchemyCanonicalOpportunityRepository,
     SqlAlchemySourceItemRepository,
+)
+from opportunity_agent.persistence.repositories.opportunity_page_verifications import (
+    SqlAlchemyOpportunityPageVerificationRepository,
 )
 from opportunity_agent.persistence.repositories.source_authorizations import (
     SqlAlchemySourceAuthorizationRepository,
@@ -44,12 +50,20 @@ class SqlAlchemyCatalogUnitOfWork:
         self._session_factory = session_factory
         self._session: AsyncSession | None = None
         self._source_authorizations: SourceAuthorizationRepository | None = None
+        self._page_verifications: OpportunityPageVerificationRepository | None = None
         self._source_operational_states: SourceOperationalStateRepository | None = None
         self._source_discovery_cursors: SourceDiscoveryCursorRepository | None = None
         self._source_items: SourceItemRepository | None = None
         self._opportunities: CanonicalOpportunityRepository | None = None
         self._source_item_observations: SourceItemObservationRepository | None = None
         self._committed = False
+
+    @property
+    def page_verifications(self) -> OpportunityPageVerificationRepository:
+        """Repository for page-inspection observations and human review decisions."""
+        if self._page_verifications is None:
+            raise RuntimeError("Catalog unit of work has not been entered.")
+        return self._page_verifications
 
     @property
     def source_authorizations(self) -> SourceAuthorizationRepository:
@@ -104,6 +118,7 @@ class SqlAlchemyCatalogUnitOfWork:
             raise
         self._session = session
         self._source_authorizations = SqlAlchemySourceAuthorizationRepository(session)
+        self._page_verifications = SqlAlchemyOpportunityPageVerificationRepository(session)
         self._source_operational_states = SqlAlchemySourceOperationalStateRepository(session)
         self._source_discovery_cursors = SqlAlchemySourceDiscoveryCursorRepository(session)
         self._source_items = SqlAlchemySourceItemRepository(session)
@@ -128,6 +143,7 @@ class SqlAlchemyCatalogUnitOfWork:
             await session.close()
             self._session = None
             self._source_authorizations = None
+            self._page_verifications = None
             self._source_operational_states = None
             self._source_discovery_cursors = None
             self._source_items = None

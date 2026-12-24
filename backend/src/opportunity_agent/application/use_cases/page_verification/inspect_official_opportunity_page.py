@@ -16,6 +16,10 @@ from opportunity_agent.application.contracts.results import (
     inspect_official_opportunity_page_results,
 )
 from opportunity_agent.application.errors.application_error import SourceUsageDenied
+from opportunity_agent.application.ports.integrations import (
+    OfficialOpportunityPageFetcherPort,
+    OfficialPageSnapshot,
+)
 from opportunity_agent.application.ports.transactions.catalog_unit_of_work import (
     CatalogUnitOfWork,
 )
@@ -36,12 +40,9 @@ from opportunity_agent.domain.source_items.entities.source_item import (
 )
 from opportunity_agent.domain.source_items.value_objects.source_identity import SourceIdentity
 from opportunity_agent.domain.source_items.value_objects.source_provenance import SourceProvenance
-from opportunity_agent.integrations.official_opportunity_page_fetcher import (
-    OfficialOpportunityPageFetcher,
-    OfficialPageSnapshot,
-)
 
-PageFetcherFactory = Callable[[tuple[str, ...]], OfficialOpportunityPageFetcher]
+PageFetcherFactory = Callable[[tuple[str, ...]], OfficialOpportunityPageFetcherPort]
+OFFICIAL_PAGE_VERIFICATION_PURPOSE = "opportunity_verification"
 
 
 class InspectOfficialOpportunityPage:
@@ -58,9 +59,7 @@ class InspectOfficialOpportunityPage:
         *,
         unit_of_work: CatalogUnitOfWork,
         persist_source_item: persist_normalized_source_item.PersistNormalizedSourceItem,
-        fetcher_factory: PageFetcherFactory = lambda hosts: OfficialOpportunityPageFetcher(
-            allowed_hosts=hosts
-        ),
+        fetcher_factory: PageFetcherFactory,
     ) -> None:
         self._unit_of_work = unit_of_work
         self._persist_source_item = persist_source_item

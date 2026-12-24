@@ -10257,8 +10257,8 @@ Cette section actualise les constats historiques des audits précédents. En cas
 
 ### Limites constatées et travaux encore nécessaires
 
-- Le vérificateur de pages officielles reste un adaptateur isolé : aucun cas d'usage applicatif ni worker ne l'appelle encore. Les hôtes peuvent maintenant être enregistrés et révisés dans le Source Registry, et la politique refuse les usages PUBLIC_WEB_PAGE / FETCH_DETAILS sans hôte exact approuvé. Il reste à construire le cas d'usage qui charge l'autorisation actuelle du véritable opérateur du site, évalue cette permission avant le réseau, passe uniquement les hôtes approuvés au fetcher et consigne la revue ainsi que ses preuves. L'autorisation d'un agrégateur RSS ne doit jamais donner le droit de contacter le domaine d'un tiers mentionné dans son contenu.
-- La présence d'un lien sur le même hôte ne prouve ni l'identité de l'organisateur ni l'authenticité du formulaire. La revue devra conserver des résultats explicites (confirmé, non confirmé, inaccessible ou ambigu) et ne pas promouvoir automatiquement une opportunité sur ce seul signal.
+- Le parcours applicatif de vérification des pages est maintenant relié au worker de découverte et les résultats sont persistés. La correspondance d'un hôte avec une révision `APPROVED` du Source Registry reste une déclaration de gouvernance du projet ; elle ne constitue pas une preuve indépendante de propriété juridique du domaine.
+- Les inspections réussies restent `UNCONFIRMED` jusqu'à une décision humaine séparée. Les états machine `UNCONFIRMED`, `INACCESSIBLE`, `AMBIGUOUS` et `BLOCKED` sont distincts des décisions humaines `CONFIRMED`, `REJECTED` et `NEEDS_MORE_EVIDENCE`. Aucun fetch ne promeut automatiquement une opportunité.
 - La stratégie de matching RSS reste volontairement prudente : les titres et les liens de flux ne sont pas des ancres d'identité fiables. D'autres champs ne pourront être ajoutés aux ancres qu'après définition de leur niveau de confiance et tests sur des sources approuvées.
 - La couverture des opportunités du Bénin et de l'Afrique francophone doit encore être élargie et mesurée sur des sources qualifiées individuellement. La liste de pistes de flux n'est pas une approbation de collecte.
 - Brave Search n'est pas considéré comme un fournisseur de production tant que son autorisation, ses conditions, ses quotas et le benchmark de couverture prévus en section 17.24 n'ont pas été validés.
@@ -10266,9 +10266,9 @@ Cette section actualise les constats historiques des audits précédents. En cas
 
 ### Prochaine tranche retenue
 
-La priorité immédiate est de terminer le parcours de revue des liens officiels de candidature : définir son contrat applicatif, vérifier l'autorisation de la source et de la destination avant toute requête, exploiter le résultat borné du fetcher, conserver la preuve et la décision sans confondre correspondance d'hôte et authenticité, puis tester les cas de redirection, de refus, de liens externes et d'indisponibilité. L'activation de la collecte doit rester bloquée lorsqu'une permission manque ou que l'identité de la destination est ambiguë.
+Le parcours de revue applicatif, sa persistance et son API d'administration sont désormais construits. La prochaine priorité est une validation runtime contrôlée après application de la migration 0012 sur une base de test dédiée, puis une revue des résultats observés. Avant toute activation de production, il reste à renforcer l'egress au niveau de l'infrastructure pour les autres clients HTTP, à tester la chaîne complète dans Compose/RabbitMQ et à confirmer que les sources opératrices disposent des scopes exacts `opportunity_verification` et `STORE_CONTENT`.
 
-Après cette tranche, reprendre l'élargissement des sources approuvées et mesurer leur couverture réelle avant d'activer un nouveau fournisseur de recherche.
+Après cette validation, reprendre l'élargissement des sources approuvées et mesurer leur couverture réelle avant d'activer un nouveau fournisseur de recherche.
 
 ### Inspection des pages candidates — orchestration applicative
 
@@ -10280,4 +10280,10 @@ Le worker de découverte appelle maintenant ce cas d'utilisation après la proje
 
 Cette association est une déclaration de gouvernance du projet, pas une preuve indépendante de propriété juridique du domaine. Le transport HTTPX utilisé par ce fetcher résout chaque destination une fois, refuse la connexion si une réponse est privée/réservée, puis ouvre le socket vers l'IP publique validée ; le nom d'origine reste utilisé pour TLS/SNI. Les redirections restent désactivées. Ce garde-fou s'applique à ce fetcher, pas encore à tous les connecteurs HTTP ; une politique egress au niveau infrastructure reste une défense complémentaire.
 
-**Ce qui reste avant activation de production :** persister les états de vérification et les décisions de revue humaine; étendre la protection DNS/egress aux autres clients HTTP pertinents; tester le workflow bout en bout avec des autorisations réelles, les redirections, les réponses mixtes DNS, les refus et les indisponibilités.
+Les états sont persistés dans les tables `opportunity_page_verifications` et `opportunity_page_review_decisions` (migration `0012_opportunity_page_verification`). Le worker crée une observation à chaque tentative éligible : `UNCONFIRMED` pour une page récupérée et archivée, `INACCESSIBLE` pour un échec de récupération, `AMBIGUOUS` en l'absence ou en cas de pluralité d'opérateurs et `BLOCKED` lorsque le nom d'hôte ou la politique de gouvernance refuse l'opération. L'objectif de vérification utilise le scope distinct `opportunity_verification`, pas celui du flux RSS `opportunity_discovery`.
+
+L'API d'administration expose `GET /api/v1/admin/opportunities/{opportunity_id}/page-verifications` et `POST /api/v1/admin/page-verifications/{verification_id}/review`. Les deux routes exigent l'identité authentifiée et les permissions du propriétaire du projet. Le relecteur est dérivé de l'acteur vérifié ; il ne peut pas être choisi dans le corps de la requête. Les décisions sont append-only et séparées de l'état machine ; seuls les résultats `UNCONFIRMED` sont éligibles à une revue humaine.
+
+Le port de récupération et le DTO `OfficialPageSnapshot` sont maintenant définis dans la couche application ; le worker fournit l'adaptateur HTTP. La frontière d'architecture est ainsi maintenue : les cas d'usage ne dépendent pas du module `integrations`.
+
+**Ce qui reste avant activation de production :** appliquer la migration sur une base de test dédiée et effectuer le test runtime de bout en bout ; étendre la protection DNS/egress au niveau infrastructure et aux autres clients HTTP ; contrôler les scopes réels des opérateurs. La migration 0012 a été générée en SQL hors ligne mais n'a pas été appliquée à une base, et aucun service n'a été redéployé.

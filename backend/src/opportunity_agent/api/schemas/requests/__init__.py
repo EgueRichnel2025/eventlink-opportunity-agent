@@ -8,8 +8,11 @@ from .source_governance import (
 )
 
 __all__ = [
+    "OpportunityPageReviewRequest",
     "ApproveSourceRequest",
     "ApprovedUseRequest",
     "RegisterSourceRequest",
     "SourceGovernanceChangeRequest",
 ]
+
+from .page_verification import OpportunityPageReviewRequest

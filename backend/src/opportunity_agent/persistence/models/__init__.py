@@ -21,6 +21,10 @@ from .matching import (
     MatchCandidateModel,
     OpportunityMatchDecisionModel,
 )
+from .page_verification import (
+    OpportunityPageReviewDecisionModel,
+    OpportunityPageVerificationModel,
+)
 from .source_discovery import SourceDiscoveryCursorModel
 from .source_governance import (
     SourceAuthorizationModel,
@@ -39,6 +43,8 @@ __all__ = [
     "ExtractedAssertionModel",
     "MatchCandidateModel",
     "OpportunityMatchDecisionModel",
+    "OpportunityPageReviewDecisionModel",
+    "OpportunityPageVerificationModel",
     "SourceAuthorizationModel",
     "SourceAuthorizationVersionModel",
     "SourceEvidenceModel",

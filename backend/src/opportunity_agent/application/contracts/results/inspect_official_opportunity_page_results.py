@@ -5,9 +5,7 @@ from dataclasses import dataclass
 from opportunity_agent.application.contracts.results.source_item_ingestion_results import (
     PersistNormalizedSourceItemResult,
 )
-from opportunity_agent.integrations.official_opportunity_page_fetcher import (
-    OfficialPageSnapshot,
-)
+from opportunity_agent.application.ports.integrations import OfficialPageSnapshot
 
 
 @dataclass(frozen=True, slots=True)

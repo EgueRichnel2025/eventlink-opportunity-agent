@@ -992,3 +992,34 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Tests simulés : IP publique épinglée, mélange public/privé bloqué avant socket, plages privées/link-local/documentation/loopback bloquées, résolution vide bloquée et chemin HTTPX réellement relié au garde-fou.
 - Validation : 160 tests ciblés réussis ; Ruff lint complet OK ; formatage ciblé des fichiers modifiés OK ; Pyright complet à 0 erreur. `ruff format --check` global signale encore une mise en forme préexistante dans `migrations/versions/0006_source_discovery_cursors.py`, laissée intacte car hors périmètre.
 - Limites : ce transport protège le fetcher de pages, pas tous les connecteurs HTTP ; la politique egress au niveau infrastructure reste une défense complémentaire. Les états de vérification et décisions humaines restent à persister.
+
+
+## 24 décembre 2026 — résultats d'inspection persistés et revue humaine propriétaire
+
+### Modèle et persistance
+
+- Ajout des entités immuables `OpportunityPageVerification` et `OpportunityPageReviewDecision`. Le statut machine est séparé de la décision humaine : `UNCONFIRMED`, `INACCESSIBLE`, `AMBIGUOUS`, `BLOCKED` d'un côté ; `CONFIRMED`, `REJECTED`, `NEEDS_MORE_EVIDENCE` de l'autre.
+- Une inspection réussie exige un opérateur sélectionné et une publication de page persistée. Un statut ambigu ne peut pas sélectionner un opérateur. Les décisions humaines référencent l'observation exacte, un acteur, une justification et une date ; elles sont ajoutées sans écraser l'historique précédent.
+- Ajout des tables `opportunity_page_verifications` et `opportunity_page_review_decisions`, avec contraintes de cohérence, références vers la version canonique de l'opportunité et vers la version de la publication de page, et index de consultation. Migration `0012_opportunity_page_verification`.
+- Le repository et le `CatalogUnitOfWork` prennent en charge l'écriture append-only, la consultation, la décision la plus récente et une pagination bornée.
+
+### Worker et API
+
+- Après la projection canonique d'une opportunité disposant d'une `application_url`, le worker consigne désormais chaque issue : succès archivé `UNCONFIRMED`, échec de récupération `INACCESSIBLE`, absence ou pluralité d'opérateurs `AMBIGUOUS`, refus d'hôte ou de politique `BLOCKED`.
+- L'inspection des pages utilise maintenant le but distinct `opportunity_verification`, sans hériter du but du flux découvrant `opportunity_discovery`. L'autorisation du domaine cible reste liée à une révision approuvée explicitement inscrite dans le Source Registry ; un lien RSS ne confère aucun droit sur un domaine tiers.
+- Le port et le DTO `OfficialPageSnapshot` sont définis par la couche application. Le worker injecte l'adaptateur HTTP ; aucun cas d'usage applicatif n'importe directement `opportunity_agent.integrations`.
+- Routes d'administration propriétaires : `GET /api/v1/admin/opportunities/{opportunity_id}/page-verifications` et `POST /api/v1/admin/page-verifications/{verification_id}/review`. La permission de lecture et celle de revue sont vérifiées par l'auteurisateur du propriétaire. L'identité de revue vient de l'acteur authentifié, jamais d'un identifiant soumis par le client.
+- Seules les observations `UNCONFIRMED` peuvent faire l'objet d'une décision humaine. Même une décision `CONFIRMED` ne transforme pas rétroactivement l'observation machine en preuve d'authenticité du site ; elle reste une décision humaine auditée, distincte.
+
+### Validation
+
+- Suite complète : 630 tests réussis, 8 tests d'intégration PostgreSQL ignorés parce qu'aucune base de test dédiée (`EVENTLINK_TEST_DATABASE_URL` se terminant par `_test`) n'était configurée.
+- Ruff lint : succès. Ruff format check : 305 fichiers déjà formatés. Pyright complet : 0 erreur, 0 avertissement, 0 information.
+- `alembic upgrade head --sql` : génération SQL hors ligne jusqu'à `0012_opportunity_page_verification` réussie. La migration n'a pas été appliquée à une base de données.
+- `git diff --check` : vérifié avant commit. Aucun service Compose n'a été reconstruit ou redéployé ; aucun push n'a été effectué.
+
+### Limites restantes
+
+- Le workflow est relié au worker et la revue est exposée par l'API, mais il reste à effectuer un essai runtime contrôlé avec PostgreSQL/RabbitMQ/Dramatiq après application de la migration sur une base de test dédiée.
+- La protection DNS épinglée au transport couvre le fetcher de pages ; une politique egress au niveau infrastructure et l'extension de ces protections aux autres clients HTTP restent nécessaires.
+- Une entrée `approved_hosts` est une déclaration de gouvernance du projet, pas une preuve indépendante de propriété du domaine. L'inspection automatique ne certifie ni l'identité de l'organisateur ni l'authenticité d'un formulaire.

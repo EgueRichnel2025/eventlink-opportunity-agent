@@ -9,13 +9,13 @@ from __future__ import annotations
 import ipaddress
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 import httpx
 
+from opportunity_agent.application.ports.integrations import OfficialPageSnapshot
 from opportunity_agent.domain.shared.errors import InvalidValueObject
 from opportunity_agent.domain.source_governance.value_objects import normalize_approved_host
 from opportunity_agent.integrations.common.http.public_network_transport import (
@@ -25,40 +25,6 @@ from opportunity_agent.integrations.common.http.public_network_transport import 
 _MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 _MAX_VISIBLE_TEXT = 100_000
 _MAX_LINKS = 500
-
-
-@dataclass(frozen=True, slots=True)
-class OfficialPageSnapshot:
-    """A bounded snapshot of the public HTML returned for one candidate URL."""
-
-    requested_url: str
-    final_url: str
-    status_code: int
-    content_type: str
-    fetched_at: datetime
-    title: str | None
-    description: str | None
-    visible_text: str
-    links: tuple[tuple[str, str], ...]
-    bytes_received: int
-
-    def is_same_host_destination(self, destination_url: str) -> bool:
-        """Return whether a safe HTTP(S) destination has this page's exact host.
-
-        This deliberately does not treat subdomains or lookalike suffixes as
-        equivalent. A same-host result is only a URL relationship, not proof
-        that the page or application endpoint is authentic.
-        """
-        if not _is_http_url(destination_url):
-            return False
-        try:
-            page_host = urlsplit(self.final_url).hostname
-            destination_host = urlsplit(destination_url).hostname
-        except ValueError:
-            return False
-        if page_host is None or destination_host is None:
-            return False
-        return page_host.casefold().rstrip(".") == destination_host.casefold().rstrip(".")
 
 
 class _PageParser(HTMLParser):

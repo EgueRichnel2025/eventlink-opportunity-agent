@@ -890,11 +890,18 @@ async def test_generic_source_assertion_pipeline_supports_rss_atom_items(
 
 
 @pytest.mark.asyncio
-async def test_page_inspection_uses_single_explicit_operator_authorization(
+async def test_page_inspection_persists_unconfirmed_status_and_exact_page_evidence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from opportunity_agent.domain.opportunities.entities.page_verification import (
+        PageInspectionStatus,
+    )
+
     discovery_source_id = new_entity_id()
     operator_source_id = new_entity_id()
+    opportunity_id = new_entity_id()
+    source_item_id = new_entity_id()
+    page_source_item_id = new_entity_id()
     revision = SimpleNamespace(authorization=SimpleNamespace(source_id=operator_source_id))
     repository = SimpleNamespace(find_current_approved_by_host=AsyncMock(return_value=(revision,)))
     unit_of_work = SimpleNamespace(
@@ -917,48 +924,73 @@ async def test_page_inspection_uses_single_explicit_operator_authorization(
     captured: dict[str, object] = {}
 
     class Inspector:
-        def __init__(self, *, unit_of_work, persist_source_item) -> None:
+        def __init__(self, *, unit_of_work, persist_source_item, fetcher_factory) -> None:
             captured["unit_of_work"] = unit_of_work
             captured["persistence"] = persist_source_item
+            captured["fetcher_factory"] = fetcher_factory
 
         async def execute(self, command):
             captured["command"] = command
             return SimpleNamespace(
                 persisted_item=SimpleNamespace(
-                    source_item=SimpleNamespace(source_item_id=new_entity_id(), version=1)
+                    source_item=SimpleNamespace(source_item_id=page_source_item_id, version=4)
                 ),
                 snapshot=SimpleNamespace(status_code=200, bytes_received=123),
             )
+
+    class Recorder:
+        def __init__(self, _unit_of_work) -> None:
+            pass
+
+        async def execute(self, command):
+            captured["verification_command"] = command
+            return object()
 
     monkeypatch.setattr(
         task_module.inspect_official_opportunity_page,
         "InspectOfficialOpportunityPage",
         Inspector,
     )
+    monkeypatch.setattr(task_module, "RecordOpportunityPageVerification", Recorder)
 
     service = SourceConnectorTaskService(object(), Mock())
     await service._inspect_application_page(
+        opportunity_id=opportunity_id,
+        opportunity_version=3,
         application_url="https://Funder.Example/apply",
         discovery_source_id=discovery_source_id,
-        purpose="opportunity_discovery",
-        source_item_id=new_entity_id(),
+        source_item_id=source_item_id,
     )
 
     repository.find_current_approved_by_host.assert_awaited_once_with("funder.example")
-    command = captured["command"]
-    assert command.operator_source_id == operator_source_id
-    assert command.operator_source_id != discovery_source_id
-    assert command.page_url == "https://Funder.Example/apply"
-    assert command.purpose == "opportunity_discovery"
+    inspect_command = captured["command"]
+    assert inspect_command.operator_source_id == operator_source_id
+    assert inspect_command.operator_source_id != discovery_source_id
+    assert inspect_command.page_url == "https://Funder.Example/apply"
+    assert inspect_command.purpose == "opportunity_verification"
+
+    verification_command = captured["verification_command"]
+    assert verification_command.opportunity_id == opportunity_id
+    assert verification_command.opportunity_version == 3
+    assert verification_command.status is PageInspectionStatus.UNCONFIRMED
+    assert verification_command.status_reason == "FETCH_SUCCEEDED_REQUIRES_HUMAN_REVIEW"
+    assert verification_command.operator_source_id == operator_source_id
+    assert verification_command.page_source_item_id == page_source_item_id
+    assert verification_command.page_source_item_version == 4
 
 
 @pytest.mark.asyncio
-async def test_page_inspection_skips_when_operator_mapping_is_ambiguous(
+async def test_page_inspection_persists_ambiguous_status_without_selecting_operator(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from opportunity_agent.domain.opportunities.entities.page_verification import (
+        PageInspectionStatus,
+    )
+
     discovery_source_id = new_entity_id()
     operator_a = new_entity_id()
     operator_b = new_entity_id()
+    opportunity_id = new_entity_id()
     revisions = (
         SimpleNamespace(authorization=SimpleNamespace(source_id=discovery_source_id)),
         SimpleNamespace(authorization=SimpleNamespace(source_id=operator_a)),
@@ -980,23 +1012,226 @@ async def test_page_inspection_skips_when_operator_mapping_is_ambiguous(
     monkeypatch.setattr(
         task_module, "SqlAlchemyCatalogUnitOfWork", lambda _factory: UnitOfWorkContext()
     )
+    captured: dict[str, object] = {}
+
+    class Recorder:
+        def __init__(self, _unit_of_work) -> None:
+            pass
+
+        async def execute(self, command):
+            captured["verification_command"] = command
+            return object()
 
     class ForbiddenInspector:
         def __init__(self, **_kwargs) -> None:
             raise AssertionError("Ambiguous host ownership must not trigger a fetch.")
 
+    monkeypatch.setattr(task_module, "RecordOpportunityPageVerification", Recorder)
     monkeypatch.setattr(
         task_module.inspect_official_opportunity_page,
         "InspectOfficialOpportunityPage",
         ForbiddenInspector,
     )
 
-    service = SourceConnectorTaskService(object(), Mock())
-    await service._inspect_application_page(
+    await SourceConnectorTaskService(object(), Mock())._inspect_application_page(
+        opportunity_id=opportunity_id,
+        opportunity_version=2,
         application_url="https://funder.example/apply",
         discovery_source_id=discovery_source_id,
-        purpose="opportunity_discovery",
         source_item_id=new_entity_id(),
     )
 
     repository.find_current_approved_by_host.assert_awaited_once_with("funder.example")
+    verification_command = captured["verification_command"]
+    assert verification_command.status is PageInspectionStatus.AMBIGUOUS
+    assert verification_command.status_reason == "MULTIPLE_APPROVED_OPERATOR_SOURCES"
+    assert verification_command.operator_source_id is None
+
+
+@pytest.mark.asyncio
+async def test_page_inspection_records_missing_operator_as_ambiguous(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from opportunity_agent.domain.opportunities.entities.page_verification import (
+        PageInspectionStatus,
+    )
+
+    discovery_source_id = new_entity_id()
+    repository = SimpleNamespace(find_current_approved_by_host=AsyncMock(return_value=()))
+    unit_of_work = SimpleNamespace(
+        source_authorizations=repository,
+        commit=AsyncMock(),
+    )
+
+    class UnitOfWorkContext:
+        async def __aenter__(self):
+            return unit_of_work
+
+        async def __aexit__(self, *_args):
+            return None
+
+    monkeypatch.setattr(
+        task_module, "SqlAlchemyCatalogUnitOfWork", lambda _factory: UnitOfWorkContext()
+    )
+    captured: dict[str, object] = {}
+
+    class Recorder:
+        def __init__(self, _unit_of_work) -> None:
+            pass
+
+        async def execute(self, command):
+            captured["verification_command"] = command
+            return object()
+
+    monkeypatch.setattr(task_module, "RecordOpportunityPageVerification", Recorder)
+    await SourceConnectorTaskService(object(), Mock())._inspect_application_page(
+        opportunity_id=new_entity_id(),
+        opportunity_version=1,
+        application_url="https://unregistered.example/apply",
+        discovery_source_id=discovery_source_id,
+        source_item_id=new_entity_id(),
+    )
+
+    verification_command = captured["verification_command"]
+    assert verification_command.status is PageInspectionStatus.AMBIGUOUS
+    assert verification_command.status_reason == "NO_APPROVED_OPERATOR_SOURCE"
+    assert verification_command.operator_source_id is None
+
+
+@pytest.mark.asyncio
+async def test_page_inspection_persists_governance_denial_as_blocked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from opportunity_agent.application.errors import SourceUsageDenied
+    from opportunity_agent.domain.opportunities.entities.page_verification import (
+        PageInspectionStatus,
+    )
+    from opportunity_agent.domain.source_governance.policies.source_usage_policy import (
+        UsageDenialReason,
+    )
+
+    discovery_source_id = new_entity_id()
+    operator_source_id = new_entity_id()
+    opportunity_id = new_entity_id()
+    revision = SimpleNamespace(authorization=SimpleNamespace(source_id=operator_source_id))
+    repository = SimpleNamespace(find_current_approved_by_host=AsyncMock(return_value=(revision,)))
+    unit_of_work = SimpleNamespace(
+        source_authorizations=repository,
+        commit=AsyncMock(),
+    )
+
+    class UnitOfWorkContext:
+        async def __aenter__(self):
+            return unit_of_work
+
+        async def __aexit__(self, *_args):
+            return None
+
+    monkeypatch.setattr(
+        task_module, "SqlAlchemyCatalogUnitOfWork", lambda _factory: UnitOfWorkContext()
+    )
+    captured: dict[str, object] = {}
+
+    class Inspector:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def execute(self, _command):
+            raise SourceUsageDenied(
+                str(operator_source_id),
+                UsageDenialReason.DESTINATION_HOST_NOT_APPROVED,
+            )
+
+    class Recorder:
+        def __init__(self, _unit_of_work) -> None:
+            pass
+
+        async def execute(self, command):
+            captured["verification_command"] = command
+            return object()
+
+    monkeypatch.setattr(
+        task_module.inspect_official_opportunity_page,
+        "InspectOfficialOpportunityPage",
+        Inspector,
+    )
+    monkeypatch.setattr(task_module, "RecordOpportunityPageVerification", Recorder)
+
+    await SourceConnectorTaskService(object(), Mock())._inspect_application_page(
+        opportunity_id=opportunity_id,
+        opportunity_version=2,
+        application_url="https://funder.example/apply",
+        discovery_source_id=discovery_source_id,
+        source_item_id=new_entity_id(),
+    )
+
+    verification_command = captured["verification_command"]
+    assert verification_command.status is PageInspectionStatus.BLOCKED
+    assert verification_command.status_reason == "DESTINATION_HOST_NOT_APPROVED"
+    assert verification_command.operator_source_id == operator_source_id
+    assert verification_command.page_source_item_id is None
+
+
+@pytest.mark.asyncio
+async def test_page_inspection_persists_fetch_failure_as_inaccessible(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from opportunity_agent.domain.opportunities.entities.page_verification import (
+        PageInspectionStatus,
+    )
+
+    discovery_source_id = new_entity_id()
+    operator_source_id = new_entity_id()
+    revision = SimpleNamespace(authorization=SimpleNamespace(source_id=operator_source_id))
+    repository = SimpleNamespace(find_current_approved_by_host=AsyncMock(return_value=(revision,)))
+    unit_of_work = SimpleNamespace(
+        source_authorizations=repository,
+        commit=AsyncMock(),
+    )
+
+    class UnitOfWorkContext:
+        async def __aenter__(self):
+            return unit_of_work
+
+        async def __aexit__(self, *_args):
+            return None
+
+    monkeypatch.setattr(
+        task_module, "SqlAlchemyCatalogUnitOfWork", lambda _factory: UnitOfWorkContext()
+    )
+    captured: dict[str, object] = {}
+
+    class Inspector:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def execute(self, _command):
+            raise ValueError("Provider page returned HTTP 503.")
+
+    class Recorder:
+        def __init__(self, _unit_of_work) -> None:
+            pass
+
+        async def execute(self, command):
+            captured["verification_command"] = command
+            return object()
+
+    monkeypatch.setattr(
+        task_module.inspect_official_opportunity_page,
+        "InspectOfficialOpportunityPage",
+        Inspector,
+    )
+    monkeypatch.setattr(task_module, "RecordOpportunityPageVerification", Recorder)
+
+    await SourceConnectorTaskService(object(), Mock())._inspect_application_page(
+        opportunity_id=new_entity_id(),
+        opportunity_version=1,
+        application_url="https://funder.example/apply",
+        discovery_source_id=discovery_source_id,
+        source_item_id=new_entity_id(),
+    )
+
+    verification_command = captured["verification_command"]
+    assert verification_command.status is PageInspectionStatus.INACCESSIBLE
+    assert verification_command.status_reason == "PAGE_FETCH_FAILED"
+    assert verification_command.operator_source_id == operator_source_id

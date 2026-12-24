@@ -1,5 +1,9 @@
 """Application result contracts."""
 
+from .list_opportunity_page_verifications_results import (
+    ListOpportunityPageVerificationsResult,
+    OpportunityPageVerificationHistoryItem,
+)
 from .match_decision_results import (
     RecordOpportunityMatchDecisionResult,
     ReleaseCannotLinkConstraintResult,
@@ -8,6 +12,10 @@ from .opportunity_match_candidate_results import GenerateOpportunityMatchCandida
 from .opportunity_match_evaluation_results import (
     EvaluateOpportunityMatchCandidateResult,
     OpportunityMatchEvaluationStatus,
+)
+from .opportunity_page_verification_results import (
+    RecordOpportunityPageReviewDecisionResult,
+    RecordOpportunityPageVerificationResult,
 )
 from .source_authorization_results import RecordSourceAuthorizationRevisionResult
 from .source_connector_results import (
@@ -31,6 +39,10 @@ __all__ = [
     "DiscoverSourceItemsResult",
     "EvaluateSourceUsageResult",
     "OpportunityProjectionOutcome",
+    "OpportunityPageVerificationHistoryItem",
+    "ListOpportunityPageVerificationsResult",
+    "RecordOpportunityPageReviewDecisionResult",
+    "RecordOpportunityPageVerificationResult",
     "PersistNormalizedSourceItemResult",
     "ProjectSourceItemOpportunityResult",
     "GenerateOpportunityMatchCandidatesResult",

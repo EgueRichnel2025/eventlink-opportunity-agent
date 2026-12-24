@@ -3,6 +3,9 @@
 from types import TracebackType
 from typing import Protocol, Self
 
+from opportunity_agent.application.ports.repositories import (
+    OpportunityPageVerificationRepository,
+)
 from opportunity_agent.application.ports.repositories.catalog_repositories import (
     CanonicalOpportunityRepository,
     SourceItemObservationRepository,
@@ -26,6 +29,11 @@ class CatalogUnitOfWork(Protocol):
     atomically when a workflow changes both aggregates. No network access, document
     extraction, model inference, or EventLink calls may run inside this transaction.
     """
+
+    @property
+    def page_verifications(self) -> OpportunityPageVerificationRepository:
+        """Repository for append-only application-page observations and human decisions."""
+        ...
 
     @property
     def source_authorizations(self) -> SourceAuthorizationRepository:

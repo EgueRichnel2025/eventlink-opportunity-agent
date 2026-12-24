@@ -30,6 +30,9 @@ from opportunity_agent.application.contracts.commands.project_source_item_opport
 from opportunity_agent.application.contracts.commands.record_opportunity_match_decision import (
     RecordOpportunityMatchDecisionCommand,
 )
+from opportunity_agent.application.contracts.commands.record_opportunity_page_verification import (
+    RecordOpportunityPageVerificationCommand,
+)
 from opportunity_agent.application.contracts.connectors.source_connector import (
     ConnectorDiscoveryRequest,
 )
@@ -50,6 +53,7 @@ from opportunity_agent.application.use_cases.opportunity_projection import (
     ProjectSourceItemOpportunity,
 )
 from opportunity_agent.application.use_cases.page_verification import (
+    RecordOpportunityPageVerification,
     inspect_official_opportunity_page,
 )
 from opportunity_agent.application.use_cases.source_connectors import (
@@ -73,11 +77,15 @@ from opportunity_agent.application.use_cases.source_item_matching import (
 )
 from opportunity_agent.domain.matching.value_objects.decision_authority import DecisionAuthority
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
+from opportunity_agent.domain.opportunities.entities.page_verification import PageInspectionStatus
 from opportunity_agent.domain.shared.errors import InvalidValueObject, InvariantViolation
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_governance.value_objects import normalize_approved_host
 from opportunity_agent.integrations.grants_gov_metadata_extractor import (
     GrantsGovMetadataExtractor,
+)
+from opportunity_agent.integrations.official_opportunity_page_fetcher import (
+    OfficialOpportunityPageFetcher,
 )
 from opportunity_agent.integrations.rss_opportunity_metadata_extractor import (
     RssOpportunityMetadataExtractor,
@@ -187,9 +195,10 @@ class SourceConnectorTaskService:
             }:
                 if projection_result.opportunity.application_url is not None:
                     await self._inspect_application_page(
+                        opportunity_id=projection_result.opportunity.opportunity_id,
+                        opportunity_version=projection_result.opportunity.version.value,
                         application_url=projection_result.opportunity.application_url,
                         discovery_source_id=persisted.source_item.identity.source_id,
-                        purpose=purpose,
                         source_item_id=persisted.source_item.source_item_id,
                     )
                 candidate_result = await GenerateOpportunityMatchCandidates(
@@ -302,29 +311,73 @@ class SourceConnectorTaskService:
                     },
                 )
 
+    async def _record_page_verification(
+        self,
+        *,
+        opportunity_id: EntityId,
+        opportunity_version: int,
+        application_url: str,
+        destination_host: str,
+        operator_source_id: EntityId | None,
+        page_source_item_id: EntityId | None = None,
+        page_source_item_version: int | None = None,
+        status: PageInspectionStatus,
+        reason: str,
+    ) -> None:
+        """Persist one machine outcome while keeping successful observations unconfirmed."""
+        await RecordOpportunityPageVerification(self._unit_of_work()).execute(
+            RecordOpportunityPageVerificationCommand(
+                opportunity_id=opportunity_id,
+                opportunity_version=opportunity_version,
+                requested_url=application_url,
+                destination_host=destination_host,
+                operator_source_id=operator_source_id,
+                page_source_item_id=page_source_item_id,
+                page_source_item_version=page_source_item_version,
+                status=status,
+                status_reason=reason,
+            )
+        )
+
     async def _inspect_application_page(
         self,
         *,
+        opportunity_id: EntityId,
+        opportunity_version: int,
         application_url: str,
         discovery_source_id: EntityId,
-        purpose: str,
         source_item_id: EntityId,
     ) -> None:
-        """Inspect only when one separate approved registry entry owns the exact host."""
+        """Inspect one page and persist success, ambiguity, denial or access failure."""
         try:
             host = urlsplit(application_url).hostname
-            if host is None:
-                raise InvalidValueObject("Application URL has no hostname.")
-            host = normalize_approved_host(host)
-        except InvalidValueObject, ValueError:
+        except ValueError:
+            host = None
+        if host is None:
             logger.info(
-                "Skipped candidate page inspection because its hostname is invalid.",
+                "Skipped candidate page inspection because its URL has no valid host.",
                 extra={"source_item_id": str(source_item_id)},
             )
             return
 
+        try:
+            normalized_host = normalize_approved_host(host)
+        except InvalidValueObject:
+            await self._record_page_verification(
+                opportunity_id=opportunity_id,
+                opportunity_version=opportunity_version,
+                application_url=application_url,
+                destination_host=host.casefold().rstrip("."),
+                operator_source_id=None,
+                status=PageInspectionStatus.BLOCKED,
+                reason="DESTINATION_HOST_IS_NOT_AN_APPROVABLE_PUBLIC_DNS_NAME",
+            )
+            return
+
         async with self._unit_of_work() as transaction:
-            matches = await transaction.source_authorizations.find_current_approved_by_host(host)
+            matches = await transaction.source_authorizations.find_current_approved_by_host(
+                normalized_host
+            )
             await transaction.commit()
 
         # Never treat the discovery feed as the authority for a third-party destination.
@@ -334,12 +387,27 @@ class SourceConnectorTaskService:
             if revision.authorization.source_id != discovery_source_id
         )
         if len(operators) != 1:
+            reason = (
+                "NO_APPROVED_OPERATOR_SOURCE"
+                if not operators
+                else "MULTIPLE_APPROVED_OPERATOR_SOURCES"
+            )
+            await self._record_page_verification(
+                opportunity_id=opportunity_id,
+                opportunity_version=opportunity_version,
+                application_url=application_url,
+                destination_host=normalized_host,
+                operator_source_id=None,
+                status=PageInspectionStatus.AMBIGUOUS,
+                reason=reason,
+            )
             logger.info(
                 "Skipped candidate page inspection: operator authorization is absent or ambiguous.",
                 extra={
                     "source_item_id": str(source_item_id),
-                    "destination_host": host,
+                    "destination_host": normalized_host,
                     "matching_operator_count": len(operators),
+                    "verification_status": PageInspectionStatus.AMBIGUOUS.value,
                 },
             )
             return
@@ -348,48 +416,79 @@ class SourceConnectorTaskService:
         inspector = inspect_official_opportunity_page.InspectOfficialOpportunityPage(
             unit_of_work=self._unit_of_work(),
             persist_source_item=PersistNormalizedSourceItem(self._unit_of_work()),
+            fetcher_factory=lambda hosts: OfficialOpportunityPageFetcher(allowed_hosts=hosts),
         )
         try:
             result = await inspector.execute(
                 InspectOfficialOpportunityPageCommand(
                     operator_source_id=operator_source_id,
                     page_url=application_url,
-                    purpose=purpose,
+                    purpose=inspect_official_opportunity_page.OFFICIAL_PAGE_VERIFICATION_PURPOSE,
                 )
             )
         except SourceUsageDenied as error:
+            await self._record_page_verification(
+                opportunity_id=opportunity_id,
+                opportunity_version=opportunity_version,
+                application_url=application_url,
+                destination_host=normalized_host,
+                operator_source_id=operator_source_id,
+                status=PageInspectionStatus.BLOCKED,
+                reason=error.reason.value,
+            )
             logger.info(
                 "Skipped candidate page inspection because current governance denied it.",
                 extra={
                     "source_item_id": str(source_item_id),
                     "operator_source_id": str(operator_source_id),
-                    "destination_host": host,
+                    "destination_host": normalized_host,
                     "denial_reason": error.reason.value,
                 },
             )
             return
         except ValueError as error:
+            await self._record_page_verification(
+                opportunity_id=opportunity_id,
+                opportunity_version=opportunity_version,
+                application_url=application_url,
+                destination_host=normalized_host,
+                operator_source_id=operator_source_id,
+                status=PageInspectionStatus.INACCESSIBLE,
+                reason="PAGE_FETCH_FAILED",
+            )
             logger.info(
                 "Candidate page could not be inspected.",
                 extra={
                     "source_item_id": str(source_item_id),
                     "operator_source_id": str(operator_source_id),
-                    "destination_host": host,
+                    "destination_host": normalized_host,
                     "inspection_error": str(error),
                 },
             )
             return
 
+        await self._record_page_verification(
+            opportunity_id=opportunity_id,
+            opportunity_version=opportunity_version,
+            application_url=application_url,
+            destination_host=normalized_host,
+            operator_source_id=operator_source_id,
+            page_source_item_id=result.persisted_item.source_item.source_item_id,
+            page_source_item_version=result.persisted_item.source_item.version,
+            status=PageInspectionStatus.UNCONFIRMED,
+            reason="FETCH_SUCCEEDED_REQUIRES_HUMAN_REVIEW",
+        )
         logger.info(
-            "Persisted authorized candidate page observation.",
+            "Persisted authorized candidate page observation; human review is still required.",
             extra={
                 "discovery_source_item_id": str(source_item_id),
                 "operator_source_id": str(operator_source_id),
                 "page_source_item_id": str(result.persisted_item.source_item.source_item_id),
                 "page_source_item_version": result.persisted_item.source_item.version,
-                "destination_host": host,
+                "destination_host": normalized_host,
                 "http_status": result.snapshot.status_code,
                 "bytes_received": result.snapshot.bytes_received,
+                "verification_status": PageInspectionStatus.UNCONFIRMED.value,
                 "authenticity_certified": False,
             },
         )

@@ -191,6 +191,8 @@ def test_catalog_tables_compile_with_versioned_parent_pointers_and_source_links(
         "opportunity_match_decisions",
         "cannot_link_constraints",
         "cannot_link_constraint_revisions",
+        "opportunity_page_verifications",
+        "opportunity_page_review_decisions",
     }
     assert set(Base.metadata.tables) == expected
 

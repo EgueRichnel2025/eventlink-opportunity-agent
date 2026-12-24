@@ -2,11 +2,11 @@
 
 from datetime import UTC, datetime
 
+from opportunity_agent.application.ports.integrations import OfficialPageSnapshot
 from opportunity_agent.application.use_cases.page_verification import (
     inspect_official_opportunity_page,
 )
 from opportunity_agent.domain.shared.identifiers import new_entity_id
-from opportunity_agent.integrations.official_opportunity_page_fetcher import OfficialPageSnapshot
 
 
 def test_page_snapshot_becomes_source_attributed_observation_not_authenticity_claim() -> None:

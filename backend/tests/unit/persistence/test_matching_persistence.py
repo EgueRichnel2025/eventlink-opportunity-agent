@@ -162,6 +162,8 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
         "opportunity_match_decisions",
         "cannot_link_constraints",
         "cannot_link_constraint_revisions",
+        "opportunity_page_verifications",
+        "opportunity_page_review_decisions",
     }
 
     ddl = {table.name: str(CreateTable(table).compile(dialect=dialect)) for table in tables}
