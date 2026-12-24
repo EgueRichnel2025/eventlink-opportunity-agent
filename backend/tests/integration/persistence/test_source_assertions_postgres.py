@@ -336,29 +336,9 @@ async def test_postgres_assertions_round_trip_evidence_and_are_idempotent() -> N
                     assessments=incomplete_batch,
                 )
     finally:
+        # This test targets a dedicated *_test database. The source identity and its
+        # current-version pointer form a restrictive FK cycle, so truncate the source
+        # publication graph together instead of deleting either side first.
         async with engine.begin() as connection:
-            await connection.execute(
-                text("DELETE FROM extracted_assertion_evidence WHERE source_item_id = :source_id"),
-                {"source_id": source_id},
-            )
-            await connection.execute(
-                text("DELETE FROM extracted_assertions WHERE source_item_id = :source_id"),
-                {"source_id": source_id},
-            )
-            await connection.execute(
-                text("DELETE FROM source_evidence WHERE source_item_id = :source_id"),
-                {"source_id": source_id},
-            )
-            await connection.execute(
-                text("DELETE FROM source_field_assessments WHERE source_item_id = :source_id"),
-                {"source_id": source_id},
-            )
-            await connection.execute(
-                text("DELETE FROM source_item_versions WHERE source_item_id = :source_id"),
-                {"source_id": item.source_item_id},
-            )
-            await connection.execute(
-                text("DELETE FROM source_items WHERE source_item_id = :source_id"),
-                {"source_id": item.source_item_id},
-            )
+            await connection.execute(text("TRUNCATE TABLE source_items CASCADE"))
         await engine.dispose()
