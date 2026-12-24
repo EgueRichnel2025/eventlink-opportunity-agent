@@ -73,15 +73,23 @@ The use case loads the exact persisted RSS source-item version, verifies that it
 
 The review record is appended to `official_opportunity_page_reviews` (Alembic migration `0011_official_page_reviews`). It retains both source IDs, the exact RSS item/version and analyzer tuple, provider URL/hostname and fetch metadata, explicit provider fact values and quotations, and field-level comparison statuses/reasons. It deliberately does not store the raw HTML, the page's full visible text, or duplicate RSS values; those remain traceable through the existing assertion batch. The record is append-only and does not change canonical opportunity status or publish a candidate.
 
-Offline tests cover the four governance preflights, denial of any one scope before network access, RSS item/source/content-type binding, hostname validation, the domain invariants, JSONB serialization, repository flush, transaction commit/rollback, and PostgreSQL DDL/FK/index generation. The full unit suite passes (571 tests); Ruff passes and Pyright reports zero errors, warnings, or informational messages. The migration chain through `0011_official_page_reviews` was generated successfully in Alembic offline SQL mode.
+Offline tests cover the four governance preflights, denial of any one scope before network access, RSS item/source/content-type binding, hostname validation, domain invariants, JSONB serialization, repository flush, transaction commit/rollback, PostgreSQL DDL/FK/index generation, and the HTTP request boundary.
 
-Migration `0011_official_page_reviews` has **not** been applied to the production database in this step. The workflow is not yet exposed through an authenticated API route or background actor. No official provider or RSS source was registered or approved; no official page was fetched and no review rows were written. Both candidate RSS feeds remain disabled. Human review and independent domain-ownership validation remain required.
+The workflow is exposed through an owner-authenticated endpoint: `POST /api/v1/admin/opportunity-page-reviews`. It accepts only `rss_source_id`, `source_item_id`, `source_item_version`, and `provider_page_url`. The caller cannot provide an official source ID, expected hostname, content type, governance purpose, or analyzer versions. The official source ID and hostname are resolved only from the operator-managed `OFFICIAL_OPPORTUNITY_PROVIDERS` JSON allowlist; the RSS source ID and MIME type are resolved from `SOURCE_CONNECTOR_RSS_FEEDS`. A request for an unlisted provider hostname or unconfigured RSS source is rejected before the review service is invoked. The authenticated actor must match the configured project owner, and the four source-use approvals still have to pass inside the application use case.
+
+Example provider allowlist entry (only after the source has been registered and the domain independently reviewed):
+
+```json
+OFFICIAL_OPPORTUNITY_PROVIDERS=[{"source_id":"<registered-official-source-uuid>","hostname":"funder.example.org"}]
+```
+
+Migration `0011_official_page_reviews` has **not** been applied to the production database in this step. No official provider or RSS source was registered or approved; no official page was fetched and no review rows were written. Both candidate RSS feeds remain disabled. Human review and independent domain-ownership validation remain required.
 
 ## Remaining requirements before activating these feeds
 
 1. Verify rights for discovery, storage, and AI processing with an authorized source owner. Register each source through the authenticated governance workflow; registration alone must leave it `REVIEW_REQUIRED`.
 2. Approve only the required scope: `PUBLIC_FEED / DISCOVER / application/rss+xml / opportunity_discovery`, `PUBLIC_FEED / STORE_CONTENT / application/rss+xml / opportunity_discovery`, and a separately reviewed `PUBLIC_FEED / ANALYZE_CONTENT / application/rss+xml / opportunity_discovery`. Add `PUBLIC_FEED / CHECK_HEALTH / application/rss+xml / source_health_monitoring` only when scheduled health probes are intended.
-3. Expose the review use case through an authenticated API or an explicitly requested background task, using a trusted mapping from each registered official source ID to its exact expected hostname. Add source-owner/domain-ownership review, validate application endpoints, map eligible countries to a controlled country vocabulary, and confirm study/career level and funding conditions before any user-facing verification decision.
+3. Add source-owner/domain-ownership review, validate application endpoints against provider-owned destinations, map eligible countries to a controlled country vocabulary, and confirm study/career level and funding conditions before any user-facing verification decision. A background actor must remain a separate, explicitly approved workflow.
 4. Keep unparseable, missing, or conflicting facts unknown; do not turn an aggregator headline into an eligibility determination.
 5. Run a bounded pilot only after governance approval (one feed page per source). Compare persisted counts, cross-source candidate rates, deadline parsing, and the proportion of leads whose original provider/application pages can be verified before increasing limits.
 
