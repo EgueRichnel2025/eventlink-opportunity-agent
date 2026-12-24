@@ -38,6 +38,16 @@ The generic RSS processing path has now been implemented and deployed, but the c
 - The production database is at Alembic revision `0010_application_fields`; the API is healthy and the worker and scheduler are running the rebuilt image.
 - The effective RSS connector configuration is empty (`0` feeds) in both API and worker. No candidate feed was registered, approved, queried by the deployed scheduler, or ingested.
 
+## Official-provider page inspection — 2026-12-24
+
+A first read-only inspection adapter now exists at `integrations/official_opportunity_page_fetcher.py`. It accepts one candidate HTTPS URL and returns a bounded page snapshot containing the requested/final URL, HTTP status, content type, fetch timestamp, title, meta description, visible text, and visible HTTP(S) links. It strips script/style/template/noscript/SVG content, caps response bytes and extracted text, limits link extraction, and does not follow redirects. Non-HTML responses, non-200 statuses, oversized bodies, local hostnames, non-public IP literals, credentials, non-standard ports, and non-HTTPS URLs are rejected.
+
+This is deliberately an inspection primitive, **not an official-provider verification decision**. It does not yet establish that the domain belongs to the named organizer, validate an application endpoint, parse/compare deadlines, determine Benin or other country eligibility, classify education/career level, or confirm funding terms. It does not persist page content or create assertions. A human/review workflow must resolve redirects and review destination domains explicitly.
+
+Security boundary: hostname checks reject obvious local targets and redirects are disabled, but application-level URL validation alone cannot prevent DNS rebinding or every private-address resolution. Production deployment must enforce outbound egress controls (public IP destinations only) at the network layer. The adapter sends bounded GET requests only and has no browser/JavaScript execution.
+
+Offline tests cover page parsing, link extraction, script suppression, redirects, MIME type, response-size limits, and unsafe URL rejection.
+
 ## Remaining requirements before activating these feeds
 
 1. Verify rights for discovery, storage, and AI processing with an authorized source owner. Register each source through the authenticated governance workflow; registration alone must leave it `REVIEW_REQUIRED`.
