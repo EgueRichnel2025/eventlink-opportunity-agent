@@ -48,11 +48,21 @@ Security boundary: hostname checks reject obvious local targets and redirects ar
 
 Offline tests cover page parsing, link extraction, script suppression, redirects, MIME type, response-size limits, and unsafe URL rejection.
 
+## Official-page fact extraction and source comparison — 2026-12-24
+
+A deterministic `OfficialOpportunityFactExtractor` now analyzes an `OfficialPageSnapshot` without browser execution or model inference. It extracts only explicitly labelled statements for seven fields: organizer, application deadline, application URL, eligible countries, eligibility description, study level, and funding description. Each extracted fact retains the exact visible quote, page URL, observation timestamp, and a page-local locator. Unlabelled values remain `MISSING`; multiple distinct labelled values become `CONFLICTING`; a deadline statement that cannot be parsed suppresses a single otherwise parseable date rather than silently choosing it. Application URLs are taken only from explicit Apply/Application/Submit-style anchors and must pass HTTPS URL validation.
+
+`compare_official_page_facts` compares the overlapping RSS and provider-page assessments field by field. Exact normalized matches are recorded as `MATCH`; different explicit deadlines are `CONFLICT`; textual, organizer, eligibility, and application-link differences are `REVIEW_REQUIRED`; absent facts are `UNAVAILABLE`. A conflicting RSS or provider assessment cannot be promoted to a match. The result deliberately has no global `verified` flag and must not be treated as proof that the organizer owns the domain, that a country is eligible, or that funding is guaranteed. In particular, country names are preserved as source text and are not yet mapped to a country ontology or checked against a user's nationality/residence.
+
+This extraction/comparison layer is deterministic and currently in-memory only: it does not persist official-page HTML, create source authorization records, change opportunity lifecycle state, or publish candidates. It is not yet wired into the worker's RSS pipeline. Integrating the fetcher, fact extractor, evidence persistence, human review, and a final publication gate remains a separate step. The candidate feeds remain unregistered and inactive.
+
+Offline tests cover explicit extraction for all seven fields, decimal amounts, multiple and unparseable deadlines, application-link selection, URL mismatch review, missing/conflicting evidence, field-level comparison outcomes, and duplicate-assessment rejection.
+
 ## Remaining requirements before activating these feeds
 
 1. Verify rights for discovery, storage, and AI processing with an authorized source owner. Register each source through the authenticated governance workflow; registration alone must leave it `REVIEW_REQUIRED`.
 2. Approve only the required scope: `PUBLIC_FEED / DISCOVER / application/rss+xml / opportunity_discovery`, `PUBLIC_FEED / STORE_CONTENT / application/rss+xml / opportunity_discovery`, and a separately reviewed `PUBLIC_FEED / ANALYZE_CONTENT / application/rss+xml / opportunity_discovery`. Add `PUBLIC_FEED / CHECK_HEALTH / application/rss+xml / source_health_monitoring` only when scheduled health probes are intended.
-3. Add an official-provider verification step before treating an aggregator lead as verified. Resolve the original organizer page and confirm the application URL, deadline, eligible countries, study/career level, and funding conditions. The current RSS extractor does not fetch or independently verify those official pages.
+3. Integrate the bounded page fetcher and fact extractor into an explicitly governed review workflow. Persist source-versioned official-page evidence, resolve organizer/domain ownership, validate the application endpoint, map eligible countries to a controlled country vocabulary, and confirm study/career level and funding conditions before any user-facing verification decision. The current components are not yet wired into the worker or publication lifecycle.
 4. Keep unparseable, missing, or conflicting facts unknown; do not turn an aggregator headline into an eligibility determination.
 5. Run a bounded pilot only after governance approval (one feed page per source). Compare persisted counts, cross-source candidate rates, deadline parsing, and the proportion of leads whose original provider/application pages can be verified before increasing limits.
 
