@@ -8,32 +8,17 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 import httpx
 
+from opportunity_agent.domain.official_verification.entities import OfficialPageSnapshot
+
 _MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 _MAX_VISIBLE_TEXT = 100_000
 _MAX_LINKS = 500
-
-
-@dataclass(frozen=True, slots=True)
-class OfficialPageSnapshot:
-    """A bounded snapshot of the public HTML returned for one candidate URL."""
-
-    requested_url: str
-    final_url: str
-    status_code: int
-    content_type: str
-    fetched_at: datetime
-    title: str | None
-    description: str | None
-    visible_text: str
-    links: tuple[tuple[str, str], ...]
-    bytes_received: int
 
 
 class _PageParser(HTMLParser):

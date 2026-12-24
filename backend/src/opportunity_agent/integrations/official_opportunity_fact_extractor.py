@@ -7,20 +7,20 @@ applicant eligibility, funding availability, or the opportunity as a whole.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import date, datetime
-from enum import StrEnum
 
-from opportunity_agent.domain.assertions import AssertionStatus, FieldAssertionAssessment
-from opportunity_agent.domain.assertions.entities.extracted_assertion import AssertionValue
+from opportunity_agent.domain.assertions import AssertionStatus
+from opportunity_agent.domain.official_verification.entities import (
+    OfficialPageFact,
+    OfficialPageFactAssessment,
+    OfficialPageSnapshot,
+)
 from opportunity_agent.domain.shared.errors import InvalidValueObject
 from opportunity_agent.domain.source_items.value_objects.source_identity import (
     canonicalize_http_url,
 )
 from opportunity_agent.integrations.official_opportunity_page_fetcher import (
     OfficialOpportunityPageFetcher,
-    OfficialPageSnapshot,
 )
 
 _ANALYZER_VERSION = "official-provider-labelled-facts-v1"
@@ -128,110 +128,6 @@ def _labelled_segments(text: str, labels: tuple[str, ...]) -> tuple[tuple[str, s
     return tuple(results)
 
 
-def _normalize_for_comparison(value: str) -> str:
-    return " ".join(
-        "".join(character if character.isalnum() else " " for character in value.casefold()).split()
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class OfficialPageFact:
-    """One explicit value and its verbatim page-local evidence."""
-
-    field_path: str
-    value: str | date
-    quote: str
-    source_url: str
-    observed_at: datetime
-    locator: str
-
-    def __post_init__(self) -> None:
-        if self.field_path not in _FIELD_PATHS:
-            raise InvalidValueObject("Unsupported official-page fact field path.")
-        if type(self.value) is str and not self.value.strip():
-            raise InvalidValueObject("Official-page fact value must not be blank.")
-        if type(self.value) not in {str, date}:
-            raise InvalidValueObject("Official-page facts must be text or calendar dates.")
-        if not self.quote.strip() or not self.locator.strip():
-            raise InvalidValueObject(
-                "Official-page fact evidence must include a quote and locator."
-            )
-        normalized_url = OfficialOpportunityPageFetcher.validate_url(self.source_url)
-        object.__setattr__(self, "source_url", normalized_url)
-        if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
-            raise InvalidValueObject("Official-page fact timestamp must be timezone-aware.")
-
-
-@dataclass(frozen=True, slots=True)
-class OfficialPageFactAssessment:
-    """Field-level outcome from one provider-page snapshot."""
-
-    field_path: str
-    status: AssertionStatus
-    facts: tuple[OfficialPageFact, ...] = ()
-    reason: str | None = None
-
-    def __post_init__(self) -> None:
-        if self.field_path not in _FIELD_PATHS:
-            raise InvalidValueObject("Unsupported official-page assessment field path.")
-        if type(self.status) is not AssertionStatus or self.status not in {
-            AssertionStatus.EXPLICIT,
-            AssertionStatus.MISSING,
-            AssertionStatus.CONFLICTING,
-        }:
-            raise InvalidValueObject("Unsupported official-page assessment status.")
-        facts = tuple(self.facts)
-        if any(type(fact) is not OfficialPageFact for fact in facts):
-            raise InvalidValueObject(
-                "Official-page assessments must contain OfficialPageFact values."
-            )
-        if any(fact.field_path != self.field_path for fact in facts):
-            raise InvalidValueObject("Official-page fact field path does not match its assessment.")
-        values = {fact.value for fact in facts}
-        if self.status is AssertionStatus.MISSING:
-            if facts or not self.reason:
-                raise InvalidValueObject("Missing official-page assessments require a reason only.")
-        elif self.status is AssertionStatus.EXPLICIT:
-            if not facts or len(values) != 1:
-                raise InvalidValueObject(
-                    "Explicit official-page assessments require one distinct value."
-                )
-        elif len(values) < 2:
-            raise InvalidValueObject(
-                "Conflicting official-page assessments require distinct values."
-            )
-        object.__setattr__(self, "facts", facts)
-        if self.reason is not None:
-            object.__setattr__(self, "reason", self.reason.strip() or None)
-
-    @property
-    def value(self) -> str | date | None:
-        """Return the value only when this page explicitly supports one distinct value."""
-        if self.status is not AssertionStatus.EXPLICIT:
-            return None
-        return self.facts[0].value
-
-
-class OfficialFactComparisonStatus(StrEnum):
-    """Describe comparison strength without making a whole-opportunity decision."""
-
-    MATCH = "match"
-    CONFLICT = "conflict"
-    REVIEW_REQUIRED = "review_required"
-    UNAVAILABLE = "unavailable"
-
-
-@dataclass(frozen=True, slots=True)
-class OfficialPageFactComparison:
-    """One field comparison; this is never a global verification flag."""
-
-    field_path: str
-    status: OfficialFactComparisonStatus
-    rss_value: AssertionValue | None
-    official_value: str | date | None
-    reason: str
-
-
 class OfficialOpportunityFactExtractor:
     """Extract explicit organizer, date, eligibility, level, and funding statements."""
 
@@ -248,7 +144,7 @@ class OfficialOpportunityFactExtractor:
             raise InvalidValueObject("Official-page fact extraction requires an HTML snapshot.")
         requested_url = OfficialOpportunityPageFetcher.validate_url(snapshot.requested_url)
         source_url = OfficialOpportunityPageFetcher.validate_url(snapshot.final_url)
-        if canonicalize_http_url(requested_url) != canonicalize_http_url(source_url):
+        if requested_url != source_url:
             raise InvalidValueObject(
                 "Official-page facts require an explicitly reviewed final URL."
             )
@@ -384,93 +280,3 @@ class OfficialOpportunityFactExtractor:
             observed_at=snapshot.fetched_at,
             locator=locator,
         )
-
-
-def compare_official_page_facts(
-    rss_assessments: tuple[FieldAssertionAssessment, ...] | list[FieldAssertionAssessment],
-    official_assessments: tuple[OfficialPageFactAssessment, ...] | list[OfficialPageFactAssessment],
-) -> tuple[OfficialPageFactComparison, ...]:
-    """Compare overlapping facts conservatively; never infer eligibility or verification."""
-    rss_by_path = _unique_assessments(rss_assessments, "RSS")
-    official_by_path = _unique_assessments(official_assessments, "official-page")
-    results: list[OfficialPageFactComparison] = []
-    for field_path in sorted(set(rss_by_path) | set(official_by_path)):
-        rss = rss_by_path.get(field_path)
-        official = official_by_path.get(field_path)
-        if rss is None or official is None:
-            results.append(
-                OfficialPageFactComparison(
-                    field_path,
-                    OfficialFactComparisonStatus.UNAVAILABLE,
-                    rss.value if rss is not None else None,
-                    official.value if official is not None else None,
-                    "one_source_does_not_expose_this_field",
-                )
-            )
-            continue
-        if (
-            rss.status is AssertionStatus.CONFLICTING
-            or official.status is AssertionStatus.CONFLICTING
-            or rss.status is AssertionStatus.INFERRED
-        ):
-            status = OfficialFactComparisonStatus.REVIEW_REQUIRED
-            reason = "one_source_contains_conflicting_or_non_explicit_values"
-        elif rss.status is AssertionStatus.MISSING or official.status is AssertionStatus.MISSING:
-            status = OfficialFactComparisonStatus.UNAVAILABLE
-            reason = "one_source_has_no_explicit_value"
-        else:
-            rss_value = rss.value
-            official_value = official.value
-            equal = _values_match(field_path, rss_value, official_value)
-            if equal:
-                status = OfficialFactComparisonStatus.MATCH
-                reason = "normalized_explicit_values_match"
-            elif field_path == "application.deadline":
-                status = OfficialFactComparisonStatus.CONFLICT
-                reason = "explicit_application_deadlines_differ"
-            else:
-                status = OfficialFactComparisonStatus.REVIEW_REQUIRED
-                reason = "explicit_values_differ_and_require_human_review"
-        results.append(
-            OfficialPageFactComparison(
-                field_path=field_path,
-                status=status,
-                rss_value=rss.value,
-                official_value=official.value,
-                reason=reason,
-            )
-        )
-    return tuple(results)
-
-
-def _unique_assessments[AssessmentT: (FieldAssertionAssessment, OfficialPageFactAssessment)](
-    items: Sequence[AssessmentT], source_name: str
-) -> dict[str, AssessmentT]:
-    result: dict[str, AssessmentT] = {}
-    for item in items:
-        field_path = item.field_path
-        if field_path in result:
-            raise ValueError(f"Duplicate {source_name} assessment for field {field_path}.")
-        result[field_path] = item
-    return result
-
-
-def _values_match(
-    field_path: str,
-    rss_value: AssertionValue | None,
-    official_value: str | date | None,
-) -> bool:
-    if rss_value is None or official_value is None:
-        return False
-    if type(rss_value) is date or type(official_value) is date:
-        return (
-            type(rss_value) is date and type(official_value) is date and rss_value == official_value
-        )
-    if type(rss_value) is not str or type(official_value) is not str:
-        return False
-    if field_path == "application.url":
-        try:
-            return canonicalize_http_url(rss_value) == canonicalize_http_url(official_value)
-        except InvalidValueObject:
-            return False
-    return _normalize_for_comparison(rss_value) == _normalize_for_comparison(official_value)

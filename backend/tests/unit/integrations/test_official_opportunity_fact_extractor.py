@@ -13,12 +13,12 @@ from opportunity_agent.domain.assertions import (
     ExtractedAssertion,
     FieldAssertionAssessment,
 )
+from opportunity_agent.domain.official_verification.entities import OfficialFactComparisonStatus
+from opportunity_agent.domain.official_verification.services import compare_official_page_facts
 from opportunity_agent.domain.shared.errors import InvalidValueObject
 from opportunity_agent.domain.shared.identifiers import new_entity_id
 from opportunity_agent.integrations.official_opportunity_fact_extractor import (
-    OfficialFactComparisonStatus,
     OfficialOpportunityFactExtractor,
-    compare_official_page_facts,
 )
 from opportunity_agent.integrations.official_opportunity_page_fetcher import OfficialPageSnapshot
 
