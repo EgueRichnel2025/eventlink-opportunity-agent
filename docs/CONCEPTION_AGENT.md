@@ -1,11 +1,11 @@
 # EventLink Opportunity Agent — Document de conception
 
-> **Document de référence vivant.** Toutes les décisions de conception, exigences, limites et évolutions du projet doivent être consignées ici. Ce document précède l'implémentation. Une proposition n'est considérée comme validée que lorsqu'elle est explicitement marquée **VALIDÉE**.
+> **Document de référence vivant.** Toutes les décisions de conception, exigences, limites et évolutions du projet doivent être consignées ici. Ce document encadre l'implémentation ; le journal des travaux effectivement réalisés est tenu dans `docs/development/implementation-log.md`. Une proposition n'est considérée comme validée que lorsqu'elle est explicitement marquée **VALIDÉE**.
 
 - **Projet :** EventLink Opportunity Agent
 - **Dépôt :** `EgueRichnel2025/eventlink-opportunity-agent`
-- **Version du document :** 0.3 — conception des étapes 1 à 4 validée ; audit initial de l’étape 5 consigné
-- **État :** étapes de conception 1 à 4 terminées et validées ; audit initial de l’étape 5 réalisé le 2026-12-14 ; implémentation applicative non commencée
+- **Version du document :** 0.4 — conception des étapes 1 à 4 validée ; mise à jour du statut d’implémentation au 2026-12-24
+- **État :** étapes de conception 1 à 4 terminées et validées ; étape 5 en cours depuis le 2026-12-14 ; voir le bilan d’implémentation actualisé en fin de document et le journal dédié
 - **Langue de référence :** français
 
 ---
@@ -10236,3 +10236,36 @@ Each `MatchCandidate` is tied to the exact source-item version and canonical-opp
 Candidate evaluation is a read-only operation. It reloads the exact source-item version and canonical-opportunity snapshot recorded by retrieval, then consults only explicit Grants.gov `opportunity.identifier` assertions. One unique matching identifier on each side supports a same-opportunity suggestion; one unique but different identifier on each side supports a distinct-opportunity suggestion. Missing, conflicting, inferred, or multi-valued identifiers remain uncertain. Explicit titles can be cited to explain why a pair needs review, but title similarity is never identity proof. Application opening and closing dates are not occurrence windows.
 
 The result includes the exact assertion IDs used and one of five statuses: decisive same, decisive distinct, uncertain, insufficient evidence, or stale candidate. This evaluator does not write decisions, create cannot-link constraints, or merge canonical opportunities. A separate reviewed/policy-controlled action must record any decision through `RecordOpportunityMatchDecision`.
+
+
+## Situation réelle de la mise en œuvre — 24 décembre 2026
+
+Cette section actualise les constats historiques des audits précédents. En cas de divergence avec une note antérieure datée, le code vérifié et le journal d'implémentation daté font foi pour décrire l'état actuel. Elle ne déclare pas l'étape 5 terminée.
+
+### Fonctionnalités déjà construites dans le dépôt
+
+- Le backend Python est organisé autour de FastAPI, PostgreSQL, RabbitMQ, Dramatiq et APScheduler, avec des ports applicatifs, des adaptateurs et des migrations Alembic.
+- La gouvernance des sources sépare l'autorisation de collecte/analyse de leur état opérationnel. Grants.gov dispose d'un connecteur API dédié, avec pagination persistée et reprise de curseur.
+- Un connecteur RSS/Atom et un extracteur déterministe traitent les métadonnées explicitement libellées. Les valeurs absentes ou non interprétables ne sont pas inventées.
+- Les assertions et leurs preuves sont persistées par version de publication et par version d'analyse.
+- Le projecteur canonique consomme les assertions explicites et conserve une classification structurée et sa provenance dans les snapshots.
+- Le worker enchaîne ingestion, extraction gouvernée, projection canonique et génération de candidats de rapprochement.
+- Le rapprochement utilise des candidats versionnés ; les scores de similarité servent au classement, jamais à eux seuls à décider d'une identité.
+- L'évaluation d'identité est maintenant multi-sources au niveau des extracteurs : chaque connecteur utilise ses propres versions d'analyse. Seuls les champs déclarés comme ancres d'identité fiables par l'extracteur peuvent établir une identité. À cette date, `opportunity.identifier` est déclaré fiable pour Grants.gov ; RSS ne déclare aucun champ d'identité fiable. Les titres RSS peuvent documenter une ambiguïté, pas prouver une fusion.
+- Les décisions déterministes décisives sont persistées séparément de la génération/évaluation des candidats ; une séparation démontrée peut créer une contrainte `cannot-link` durable.
+- Un adaptateur de lecture de pages officielles existe avec limites réseau, taille, protocole HTTPS et contrôle strict des liens. La comparaison de domaine porte sur l'hôte exact et demeure un indice technique, non une certification d'authenticité.
+
+### Limites constatées et travaux encore nécessaires
+
+- Le vérificateur de pages officielles est actuellement un adaptateur isolé : aucun cas d'usage applicatif ni worker ne l'appelle encore. Il reste à construire le parcours de revue gouverné et traçable des liens de candidature avant de considérer cette vérification comme intégrée.
+- La présence d'un lien sur le même hôte ne prouve ni l'identité de l'organisateur ni l'authenticité du formulaire. La revue devra conserver des résultats explicites (confirmé, non confirmé, inaccessible ou ambigu) et ne pas promouvoir automatiquement une opportunité sur ce seul signal.
+- La stratégie de matching RSS reste volontairement prudente : les titres et les liens de flux ne sont pas des ancres d'identité fiables. D'autres champs ne pourront être ajoutés aux ancres qu'après définition de leur niveau de confiance et tests sur des sources approuvées.
+- La couverture des opportunités du Bénin et de l'Afrique francophone doit encore être élargie et mesurée sur des sources qualifiées individuellement. La liste de pistes de flux n'est pas une approbation de collecte.
+- Brave Search n'est pas considéré comme un fournisseur de production tant que son autorisation, ses conditions, ses quotas et le benchmark de couverture prévus en section 17.24 n'ont pas été validés.
+- Les validations unitaires et les essais locaux déjà consignés ne valent pas validation de bout en bout de toutes les sources, des états du cycle de vie, de l'API publique, de la synchronisation EventLink ou des parcours de recommandation.
+
+### Prochaine tranche retenue
+
+La priorité immédiate est de terminer le parcours de revue des liens officiels de candidature : définir son contrat applicatif, vérifier l'autorisation de la source et de la destination avant toute requête, exploiter le résultat borné du fetcher, conserver la preuve et la décision sans confondre correspondance d'hôte et authenticité, puis tester les cas de redirection, de refus, de liens externes et d'indisponibilité. L'activation de la collecte doit rester bloquée lorsqu'une permission manque ou que l'identité de la destination est ambiguë.
+
+Après cette tranche, reprendre l'élargissement des sources approuvées et mesurer leur couverture réelle avant d'activer un nouveau fournisseur de recherche.

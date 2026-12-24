@@ -886,3 +886,29 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 - Explicit title assertions are included only as a review basis for `UNCERTAIN_MATCH`; title similarity is never used to establish identity. Grants.gov application open/close dates are not treated as occurrence windows.
 - The evaluator returns `STALE_CANDIDATE`, `INSUFFICIENT_EVIDENCE`, `UNCERTAIN`, `DECISIVE_SAME`, or `DECISIVE_DISTINCT`, with assertion IDs in every non-empty basis. It does not persist decisions, create cannot-link constraints, or merge canonical aggregates.
 - Validation: Ruff passed; Pyright 0 errors; targeted application, matching-decision, and catalog persistence tests passed (including historical snapshot source-version lookup).
+
+
+## 24 décembre 2026 — matching multi-sources fondé sur les extracteurs
+
+### Changement réalisé
+
+- Le contrat `SourceItemAssertionExtractor` expose désormais `trusted_identity_field_paths`, qui déclare explicitement les champs autorisés à servir d'ancres d'identité pour le connecteur concerné.
+- `GrantsGovMetadataExtractor` déclare `opportunity.identifier` comme ancre fiable. `RssOpportunityMetadataExtractor` déclare un ensemble vide : un identifiant fourni par un flux RSS ne devient donc pas une preuve officielle par simple présence.
+- `EvaluateOpportunityMatchCandidate` sélectionne maintenant l'extracteur par `connector_id` et recharge les évaluations avec les versions exactes de cet extracteur (analyzer, prompt et schéma). Il peut ainsi lire les assertions de titre RSS pour produire une base de revue `UNCERTAIN_MATCH`, sans autoriser titre, similarité ou identifiant RSS à établir `SAME_OPPORTUNITY`.
+- Le worker fournit les extracteurs Grants.gov et RSS à l'évaluateur. La génération de candidats, leur évaluation et l'enregistrement séparé des décisions décisives restent inchangés.
+- Tests ajoutés pour les cas RSS/RSS, Grants.gov/RSS et pour le rejet d'un identifiant RSS même lorsqu'il est explicitement présent dans les assertions.
+
+### Validation de cette tranche
+
+- Ruff lint : succès.
+- Ruff format check : 271 fichiers déjà formatés.
+- Tests ciblés avant le dernier garde-fou : 18 réussis sur le use case d'évaluation et le worker.
+- Tests du use case d'évaluation après ajout du garde-fou RSS : 10 réussis. Les deux exécutions se recouvrent ; cela représente 19 tests distincts vérifiés sur les deux fichiers concernés.
+- Pyright strict après les derniers changements : succès, 0 erreur, 0 avertissement, 0 information.
+- Le script global `scripts/quality/check_all.sh` a passé la vérification de lock, Ruff lint, Ruff format et Pyright (0 erreur, 0 avertissement, 0 information) lors de son exécution. Sa génération SQL Alembic hors ligne n'a pas été menée à son terme dans cette session ; la suite complète des tests backend n'est donc pas déclarée validée par ce script.
+
+### État d'exécution
+
+- Les modifications sont locales ; aucun push n'a été effectué.
+- Aucun service Compose n'a été reconstruit ou redéployé pour cette tranche.
+- La vérification de pages officielles introduite séparément n'est pas encore branchée au worker ; son intégration reste une prochaine tâche distincte.
