@@ -18,6 +18,9 @@ import httpx
 
 from opportunity_agent.domain.shared.errors import InvalidValueObject
 from opportunity_agent.domain.source_governance.value_objects import normalize_approved_host
+from opportunity_agent.integrations.common.http.public_network_transport import (
+    PublicNetworkAsyncHTTPTransport,
+)
 
 _MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 _MAX_VISIBLE_TEXT = 100_000
@@ -183,10 +186,14 @@ class OfficialOpportunityPageFetcher:
             raise ValueError("At least one explicitly approved page host is required.")
         self._max_response_bytes = max_response_bytes
         self._client = http_client or httpx.AsyncClient(
+            transport=PublicNetworkAsyncHTTPTransport(
+                max_connections=2,
+                max_keepalive_connections=1,
+                keepalive_expiry=5.0,
+            ),
             timeout=httpx.Timeout(timeout_seconds),
             follow_redirects=False,
             trust_env=False,
-            limits=httpx.Limits(max_connections=2, max_keepalive_connections=1),
             headers={
                 "user-agent": "EventLinkOpportunityVerifier/1.0 (+read-only public-page inspection)"
             },

@@ -981,3 +981,14 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - La correspondance est une déclaration de gouvernance explicite, pas une preuve indépendante de propriété du domaine ni d'authenticité.
 - Tests : 152 réussis sur les modules de gouvernance, ingestion, fetcher, worker et persistance. Ruff : OK. Pyright complet : 0 erreur, 0 avertissement, 0 information.
 - Limites restantes : états `CONFIRMED / UNCONFIRMED / INACCESSIBLE / AMBIGUOUS` et décision humaine encore non persistés ; garde DNS/egress contre résolution privée et DNS rebinding encore à implémenter avant production.
+
+
+## 24 décembre 2026 — protection DNS contre les destinations privées du fetcher
+
+- Ajout d'une dépendance directe `httpcore` afin d'injecter un `AsyncNetworkBackend` contrôlé dans le transport HTTPX du fetcher de pages.
+- `PublicOnlyAsyncNetworkBackend` résout le nom une seule fois, vérifie chaque réponse A/AAAA et refuse l'ensemble si une seule adresse est privée, locale, link-local, réservée ou autrement non globale.
+- La connexion TCP est ouverte vers l'adresse IP littérale validée, pas vers le nom original ; une deuxième résolution DNS ne peut donc pas rediriger la connexion vers une adresse interne. httpcore conserve l'origine HTTP d'origine pour l'en-tête Host et le nom de serveur TLS/SNI.
+- Les proxys d'environnement restent désactivés, les sockets Unix sont refusés et les redirections HTTP ne sont toujours pas suivies.
+- Tests simulés : IP publique épinglée, mélange public/privé bloqué avant socket, plages privées/link-local/documentation/loopback bloquées, résolution vide bloquée et chemin HTTPX réellement relié au garde-fou.
+- Validation : 160 tests ciblés réussis ; Ruff lint complet OK ; formatage ciblé des fichiers modifiés OK ; Pyright complet à 0 erreur. `ruff format --check` global signale encore une mise en forme préexistante dans `migrations/versions/0006_source_discovery_cursors.py`, laissée intacte car hors périmètre.
+- Limites : ce transport protège le fetcher de pages, pas tous les connecteurs HTTP ; la politique egress au niveau infrastructure reste une défense complémentaire. Les états de vérification et décisions humaines restent à persister.
