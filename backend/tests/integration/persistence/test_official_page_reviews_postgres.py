@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,6 +29,9 @@ from opportunity_agent.persistence.database import (
 )
 from opportunity_agent.persistence.repositories.opportunity_page_verifications import (
     SqlAlchemyOpportunityPageVerificationRepository,
+)
+from opportunity_agent.persistence.repositories.source_authorizations import (
+    SqlAlchemySourceAuthorizationRepository,
 )
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
@@ -97,7 +101,7 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
                 text(
                     "INSERT INTO source_authorizations "
                     "(source_id, current_version, current_status, created_at) "
-                    "VALUES (:id, 1, 'REJECTED', :now)"
+                    "VALUES (:id, 1, 'APPROVED', :now)"
                 ),
                 {"id": operator_source_id, "now": now},
             )
@@ -105,11 +109,36 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
                 text(
                     "INSERT INTO source_authorization_versions "
                     "(source_id, version, governance_status, source_name, approved_scope, "
-                    "approved_hosts, recorded_at, decided_by, change_reason) "
-                    "VALUES (:id, 1, 'REJECTED', 'Page review integration operator', NULL, "
-                    "CAST('[]' AS jsonb), :now, 'integration-test', 'Seed page review foreign key')"
+                    "approved_hosts, policy_reference, policy_version, reviewed_at, "
+                    "recorded_at, decided_by, change_reason) "
+                    "VALUES (:id, 1, 'APPROVED', 'Page review integration operator', "
+                    "CAST(:scope AS jsonb), CAST(:hosts AS jsonb), :policy_reference, "
+                    ":policy_version, :now, :now, 'integration-test', "
+                    "'Seed exact approved page host for verification repository lookup')"
                 ),
-                {"id": operator_source_id, "now": now},
+                {
+                    "id": operator_source_id,
+                    "scope": json.dumps(
+                        [
+                            {
+                                "access_method": "PUBLIC_WEB_PAGE",
+                                "operation": "FETCH_DETAILS",
+                                "content_type": "text/html",
+                                "purpose": "opportunity_verification",
+                            },
+                            {
+                                "access_method": "PUBLIC_WEB_PAGE",
+                                "operation": "STORE_CONTENT",
+                                "content_type": "text/html",
+                                "purpose": "opportunity_verification",
+                            },
+                        ]
+                    ),
+                    "hosts": json.dumps(["funder.example.test"]),
+                    "policy_reference": "https://funder.example.test/terms",
+                    "policy_version": "integration-v1",
+                    "now": now,
+                },
             )
             await connection.execute(
                 text(
@@ -141,6 +170,19 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
                     "fingerprint": "c" * 64,
                 },
             )
+
+        async with session_factory() as session, session.begin():
+            authorization_repository = SqlAlchemySourceAuthorizationRepository(session)
+            exact_matches = await authorization_repository.find_current_approved_by_host(
+                "FUNDER.EXAMPLE.TEST."
+            )
+            subdomain_matches = await authorization_repository.find_current_approved_by_host(
+                "apply.funder.example.test"
+            )
+        assert len(exact_matches) == 1
+        assert exact_matches[0].authorization.source_id == operator_source_id
+        assert exact_matches[0].authorization.approved_hosts == frozenset({"funder.example.test"})
+        assert subdomain_matches == ()
 
         verification = OpportunityPageVerification.create(
             opportunity_id=opportunity_id,
