@@ -1082,3 +1082,12 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - L’overlay Compose a été contrôlé avec `docker compose -f compose.yaml -f compose.egress.yaml config --quiet` ; il n’a pas été appliqué. Aucun service Compose normal n’a été redémarré ou modifié.
 - Smoke test supplémentaire dans une topologie Docker temporaire équivalente : un conteneur applicatif attaché seulement au réseau `backend` interne ne peut pas ouvrir TCP vers `1.1.1.1:443` (`OSError`) ; le même conteneur, avec `EVENTLINK_EGRESS_PROXY_URL=http://egress:3128`, obtient HTTP 200 sur `https://example.com/`. Le proxy était attaché au réseau interne et au réseau sortant ; DNS, connexion IP, CONNECT et TLS de bout en bout ont fonctionné. Tous les conteneurs, réseaux et l’image de smoke ont été supprimés.
 - Suite ciblée après les derniers tests de câblage : 39 tests proxy/transport + 2 tests de configuration des clients, Ruff et Pyright ciblés passent. Restant : suite complète puis essai d’un worker avec source de test autorisée ; appliquer l’overlay uniquement en préproduction avant toute activation réelle.
+
+
+## 24 décembre 2026 — audit en lecture seule des sources configurées
+
+- La configuration Compose réelle du worker a été inspectée en masquant les URL complètes et secrets : un connecteur Grants.gov est configuré (`01a29239-ab13-711b-80ca-3e70db600b5a`, 25 résultats maximum) ; zéro flux RSS.
+- Dans la base de développement `eventlink`, le même identifiant Grants.gov est `APPROVED` / `ENABLED`. Son `approved_scope` est exclusivement `opportunity_discovery` avec `OFFICIAL_API` et `application/json` (DISCOVER, FETCH_DETAILS, ANALYZE_CONTENT, STORE_CONTENT, REDISTRIBUTE_CONTENT). Cela n'autorise pas la collecte de pages officielles d'organisateurs via `PUBLIC_WEB_PAGE` / `opportunity_verification`.
+- Brave Search API et `zitadel-auth-check` sont encore `REVIEW_REQUIRED`, sans état opérationnel.
+- La base de développement est à `0010_application_fields`; elle n'a pas les migrations `0011_source_authorization_hosts`, `0012_page_verification` ou `0013_source_hosts_gin` et n'a pas encore `approved_hosts`.
+- Conclusion : aucun opérateur de domaine tiers n'est actuellement prêt pour le workflow de page verification. Aucun droit n'a été ajouté et aucune migration n'a été exécutée. Le refus fail-closed est conservé ; revue des opérateurs/domaines exacts et préproduction sont requis avant activation.
