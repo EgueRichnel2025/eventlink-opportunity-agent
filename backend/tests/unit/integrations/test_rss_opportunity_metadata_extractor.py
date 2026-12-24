@@ -1,7 +1,7 @@
 """Tests for conservative, evidence-bound RSS opportunity metadata extraction."""
 
-from datetime import UTC, date, datetime
 import hashlib
+from datetime import UTC, date, datetime
 
 import pytest
 
