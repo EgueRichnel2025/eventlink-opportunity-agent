@@ -552,6 +552,35 @@ async def test_postgres_pair_advisory_lock_serializes_conflicting_decisions() ->
                 second_id,
             )
         assert active == (distinct_constraint,)
+
+        # Replaying the same proof for the unordered pair must reuse the existing
+        # audit decision and its active constraint instead of appending duplicates.
+        replay = await RecordOpportunityMatchDecision(
+            SqlAlchemyMatchingUnitOfWork(session_factory)
+        ).execute(
+            RecordOpportunityMatchDecisionCommand(
+                opportunity_a_id=second_id,
+                opportunity_b_id=first_id,
+                outcome=MatchOutcome.DISTINCT_OPPORTUNITY,
+                basis=distinct_decision.basis,
+                rationale="Retry after a worker redelivery.",
+                requested_by="postgres-concurrency-test-retry",
+                authority=DecisionAuthority.HUMAN_REVIEW,
+                decided_at=NOW + timedelta(minutes=2),
+            )
+        )
+        assert replay.already_recorded is True
+        assert replay.decision == distinct_decision
+        assert replay.cannot_link_constraint == distinct_constraint
+
+        async with SqlAlchemyMatchingUnitOfWork(session_factory) as transaction:
+            existing = await transaction.match_decisions.find_equivalent(
+                first_id,
+                second_id,
+                MatchOutcome.DISTINCT_OPPORTUNITY,
+                distinct_decision.basis,
+            )
+        assert existing == distinct_decision
     finally:
         await _clean_dedicated_test_database(engine)
         await engine.dispose()
