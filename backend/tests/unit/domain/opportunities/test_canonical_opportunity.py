@@ -1,6 +1,6 @@
 """Tests for canonical opportunity lifecycle and version invariants."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -363,4 +363,50 @@ def test_classification_evidence_requires_complete_versioned_provenance() -> Non
             explanation="Explicit title evidence.",
             source_item_id=new_entity_id(),
             source_item_version=1,
+        )
+
+
+def test_application_details_are_normalized_and_preserved_by_revisions() -> None:
+    opportunity = CanonicalOpportunity.create(
+        title="Fellowship",
+        category="FELLOWSHIP",
+        source_item_ids=frozenset({new_entity_id()}),
+        at=NOW,
+        application_deadline=date(2027, 1, 31),
+        application_url="HTTPS://Apply.Example.org/fellowship",
+    )
+
+    assert opportunity.application_deadline == date(2027, 1, 31)
+    assert opportunity.application_url == "https://apply.example.org/fellowship"
+
+    revised = opportunity.revise_details(
+        title=opportunity.title,
+        category=opportunity.category,
+        organizer=opportunity.organizer,
+        description=opportunity.description,
+        at=NOW + timedelta(days=1),
+    )
+    assert revised is opportunity
+
+    deadline_revision = opportunity.revise_details(
+        title=opportunity.title,
+        category=opportunity.category,
+        organizer=opportunity.organizer,
+        description=opportunity.description,
+        application_deadline=date(2027, 2, 15),
+        application_url="https://apply.example.org/updated",
+        at=NOW + timedelta(days=1),
+    )
+    assert deadline_revision.application_deadline == date(2027, 2, 15)
+    assert deadline_revision.application_url == "https://apply.example.org/updated"
+
+
+def test_application_url_must_be_absolute_http_or_https() -> None:
+    with pytest.raises(InvalidValueObject, match="HTTP or HTTPS"):
+        CanonicalOpportunity.create(
+            title="Fellowship",
+            category="FELLOWSHIP",
+            source_item_ids=frozenset({new_entity_id()}),
+            at=NOW,
+            application_url="javascript:alert(1)",
         )

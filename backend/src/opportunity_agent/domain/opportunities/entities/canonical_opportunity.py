@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import date, datetime
 
 from opportunity_agent.domain.opportunities.policies.opportunity_lifecycle_policy import (
     OpportunityLifecyclePolicy,
@@ -19,6 +19,9 @@ from opportunity_agent.domain.opportunities.value_objects.opportunity_version im
 )
 from opportunity_agent.domain.shared.errors import InvalidValueObject, InvariantViolation
 from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
+from opportunity_agent.domain.source_items.value_objects.source_identity import (
+    canonicalize_http_url,
+)
 
 
 def _require_aware(value: datetime, field: str) -> None:
@@ -51,6 +54,8 @@ class CanonicalOpportunity:
     version: OpportunityVersion = OpportunityVersion(1)
     organizer: str | None = None
     description: str | None = None
+    application_deadline: date | None = None
+    application_url: str | None = None
     status_evidence_reference: str | None = None
     classification: OpportunityClassification | None = None
 
@@ -61,6 +66,14 @@ class CanonicalOpportunity:
             object.__setattr__(self, "organizer", self.organizer.strip() or None)
         if self.description is not None:
             object.__setattr__(self, "description", self.description.strip() or None)
+        if self.application_deadline is not None and type(self.application_deadline) is not date:
+            raise InvalidValueObject("Application deadline must be a calendar date.")
+        if self.application_url is not None:
+            object.__setattr__(
+                self,
+                "application_url",
+                canonicalize_http_url(self.application_url),
+            )
         source_item_ids = frozenset(self.source_item_ids)
         object.__setattr__(self, "source_item_ids", source_item_ids)
         if not source_item_ids:
@@ -90,6 +103,8 @@ class CanonicalOpportunity:
         at: datetime,
         organizer: str | None = None,
         description: str | None = None,
+        application_deadline: date | None = None,
+        application_url: str | None = None,
         classification: OpportunityClassification | None = None,
     ) -> CanonicalOpportunity:
         """Create an unvalidated candidate; publication is a separate transition."""
@@ -103,6 +118,8 @@ class CanonicalOpportunity:
             updated_at=at,
             organizer=organizer,
             description=description,
+            application_deadline=application_deadline,
+            application_url=application_url,
             classification=classification,
         )
 
@@ -115,6 +132,8 @@ class CanonicalOpportunity:
         description: str | None,
         at: datetime,
         classification: OpportunityClassification | None = None,
+        application_deadline: date | None = None,
+        application_url: str | None = None,
     ) -> CanonicalOpportunity:
         """Update canonical descriptive fields and increment only on real change."""
         _require_aware(at, "at")
@@ -128,11 +147,17 @@ class CanonicalOpportunity:
         normalized_organizer = organizer.strip() or None if organizer is not None else None
         normalized_description = description.strip() or None if description is not None else None
         effective_classification = classification or self.classification
+        effective_application_deadline = application_deadline or self.application_deadline
+        effective_application_url = application_url or self.application_url
+        if effective_application_url is not None:
+            effective_application_url = canonicalize_http_url(effective_application_url)
         values = (
             normalized_title,
             normalized_category,
             normalized_organizer,
             normalized_description,
+            effective_application_deadline,
+            effective_application_url,
             effective_classification,
         )
         current = (
@@ -140,6 +165,8 @@ class CanonicalOpportunity:
             self.category,
             self.organizer,
             self.description,
+            self.application_deadline,
+            self.application_url,
             self.classification,
         )
         if values == current:
@@ -150,6 +177,8 @@ class CanonicalOpportunity:
             category=normalized_category,
             organizer=normalized_organizer,
             description=normalized_description,
+            application_deadline=effective_application_deadline,
+            application_url=effective_application_url,
             classification=effective_classification,
             updated_at=at,
             version=self.version.next(),
