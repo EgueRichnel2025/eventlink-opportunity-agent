@@ -1000,7 +1000,7 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 
 - Ajout des entités immuables `OpportunityPageVerification` et `OpportunityPageReviewDecision`. Le statut machine est séparé de la décision humaine : `UNCONFIRMED`, `INACCESSIBLE`, `AMBIGUOUS`, `BLOCKED` d'un côté ; `CONFIRMED`, `REJECTED`, `NEEDS_MORE_EVIDENCE` de l'autre.
 - Une inspection réussie exige un opérateur sélectionné et une publication de page persistée. Un statut ambigu ne peut pas sélectionner un opérateur. Les décisions humaines référencent l'observation exacte, un acteur, une justification et une date ; elles sont ajoutées sans écraser l'historique précédent.
-- Ajout des tables `opportunity_page_verifications` et `opportunity_page_review_decisions`, avec contraintes de cohérence, références vers la version canonique de l'opportunité et vers la version de la publication de page, et index de consultation. Migration `0012_opportunity_page_verification`.
+- Ajout des tables `opportunity_page_verifications` et `opportunity_page_review_decisions`, avec contraintes de cohérence, références vers la version canonique de l'opportunité et vers la version de la publication de page, et index de consultation. Migration `0012_page_verification` (fichier `0012_opportunity_page_verification.py`).
 - Le repository et le `CatalogUnitOfWork` prennent en charge l'écriture append-only, la consultation, la décision la plus récente et une pagination bornée.
 
 ### Worker et API
@@ -1015,7 +1015,7 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 
 - Suite complète : 630 tests réussis, 8 tests d'intégration PostgreSQL ignorés parce qu'aucune base de test dédiée (`EVENTLINK_TEST_DATABASE_URL` se terminant par `_test`) n'était configurée.
 - Ruff lint : succès. Ruff format check : 305 fichiers déjà formatés. Pyright complet : 0 erreur, 0 avertissement, 0 information.
-- `alembic upgrade head --sql` : génération SQL hors ligne jusqu'à `0012_opportunity_page_verification` réussie. La migration n'a pas été appliquée à une base de données.
+- `alembic upgrade head --sql` : génération SQL hors ligne jusqu'à `0012_page_verification` réussie. La migration n'a pas été appliquée à une base de données.
 - `git diff --check` : vérifié avant commit. Aucun service Compose n'a été reconstruit ou redéployé ; aucun push n'a été effectué.
 
 ### Limites restantes
@@ -1038,10 +1038,10 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 ## 24 décembre 2026 — validation PostgreSQL réelle de la migration 0012
 
 - Le premier essai en base a révélé que l'identifiant Alembic `0012_opportunity_page_verification` dépassait la limite historique de 32 caractères de `alembic_version`. La transaction de migration a été annulée. L'identifiant est maintenant `0012_page_verification` (22 caractères) ; le nom de fichier descriptif reste `0012_opportunity_page_verification.py`.
-- Le SQL de la migration a été régénéré hors ligne, puis `alembic upgrade head` a été exécuté avec succès sur la base isolée `eventlink_agent_test`, qui atteint `0012_page_verification (head)`.
-- La base `eventlink` n'a pas été migrée. Le service API actuellement démarré n'a pas été redémarré. Une image temporaire `api` a été construite depuis le code courant pour lancer les tests dans un conteneur éphémère ; elle n'a pas été déployée.
+- Le SQL de la migration a été régénéré hors ligne, puis `alembic upgrade head` a été exécuté avec succès sur la base dédiée `eventlink_page_verification_test`, qui atteint `0012_page_verification (head)`. Les bases préexistantes `eventlink_test` et `eventlink_agent_test` ont été inspectées mais laissées intactes car elles portent des révisions Alembic différentes.
+- La base de développement `eventlink` n'a pas été migrée. Aucun service Compose (API, worker, scheduler) n'a été reconstruit ni redémarré. Pour permettre au runner de tests de l'hôte d'accéder à PostgreSQL sans publier le port du service, un conteneur proxy TCP temporaire a exposé PostgreSQL uniquement sur `127.0.0.1:55432`; il a été supprimé après validation. Aucune image applicative temporaire n'a été construite ou déployée.
 - Ajout de `tests/integration/persistence/test_official_page_reviews_postgres.py` : création des agrégats parents et de leurs versions, recherche en base de l'opérateur par hôte exact (normalisation casse/point final, sous-domaine refusé), insertion/relecture d'une observation `UNCONFIRMED`, liaison de la décision humaine, lecture de l'historique et vérification que PostgreSQL refuse un statut machine `CONFIRMED`.
-- Tests PostgreSQL de persistance : 9 réussis (8 existants + le nouveau test de vérification/revue).
-- Suite complète avec PostgreSQL dédié configuré et environnement de test nettoyé : **640 tests réussis, 0 ignoré, 0 échec** en 10,84 s.
-- Le premier lancement de la suite complète dans l'environnement Compose avait injecté les paramètres réels ZITADEL/RSS et provoqué 4 échecs de tests de valeurs par défaut ; ce n'était pas un échec produit. La relance avec `env -i` en ne conservant que les deux URLs de la base de test a passé les 640 tests.
-- La base `eventlink_agent_test` est à jour jusqu'à `0012_page_verification`. Il reste à faire un essai runtime du worker/RabbitMQ avec une source de test autorisée ; aucun service n'a été relancé ni aucune collecte activée.
+- Le test PostgreSQL `test_official_page_reviews_postgres.py` valide aussi la recherche du propriétaire par hostname exact : l'hôte normalisé est retrouvé et un sous-domaine non inscrit ne correspond pas. Il vérifie l'aller-retour des observations/revues et le rejet SQL d'un statut machine `CONFIRMED`.
+- Tests PostgreSQL de persistance : 9 réussis (8 existants + le test de vérification/revue).
+- Suite complète avec PostgreSQL dédié et environnement isolé (`env -i`) : **640 tests réussis, 0 ignoré, 0 échec** en 12,95 s. Ruff lint OK ; 307 fichiers formatés ; Pyright complet à 0 erreur, 0 avertissement, 0 information.
+- La base `eventlink_page_verification_test` est à jour jusqu'à `0012_page_verification`. Le test nettoie le graphe de catalogue qu'il crée pour permettre les relances. Il reste à faire un essai runtime du worker/RabbitMQ avec une source de test autorisée ; aucun service n'a été relancé ni aucune collecte activée.

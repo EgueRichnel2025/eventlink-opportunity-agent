@@ -72,12 +72,24 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
 
     engine = create_postgres_async_engine(url)
     session_factory = create_async_session_factory(engine)
+
+    async def clean_dedicated_test_database() -> None:
+        """Clear this integration suite's catalogue graph in the dedicated *_test DB."""
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "TRUNCATE TABLE source_items, canonical_opportunities, "
+                    "source_authorizations CASCADE"
+                )
+            )
+
     opportunity_id = new_entity_id()
     operator_source_id = new_entity_id()
     page_source_item_id = new_entity_id()
     now = datetime.now(UTC)
     page_url = "https://funder.example.test/calls/summer-research"
     try:
+        await clean_dedicated_test_database()
         async with engine.begin() as connection:
             # The verification points to exact immutable parent versions. Seed those
             # versioned aggregates in one transaction so deferred current-version FKs hold.
@@ -258,5 +270,222 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
                         "now": now,
                     },
                 )
+    finally:
+        # The database name was checked to end in *_test before any cleanup.
+        await clean_dedicated_test_database()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_worker_page_inspection_persists_snapshot_and_unconfirmed_verification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercise worker orchestration, current governance, ingestion, and review records."""
+    from collections.abc import Iterable
+    from datetime import timedelta
+    from typing import cast
+
+    from opportunity_agent.application.ports.connectors.source_connector_registry import (
+        SourceConnectorRegistry,
+    )
+    from opportunity_agent.application.ports.integrations import OfficialPageSnapshot
+    from opportunity_agent.messaging import source_connector_task_service as task_module
+    from opportunity_agent.messaging.source_connector_task_service import SourceConnectorTaskService
+    from opportunity_agent.persistence.repositories.opportunity_page_verifications import (
+        SqlAlchemyOpportunityPageVerificationRepository,
+    )
+
+    database_url = os.environ.get("EVENTLINK_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip(
+            "Set EVENTLINK_TEST_DATABASE_URL to a dedicated PostgreSQL database ending in _test."
+        )
+
+    url = make_url(database_url)
+    if not url.database or not url.database.lower().endswith("_test"):
+        pytest.fail("Worker integration test requires a dedicated *_test PostgreSQL database.")
+    if url.drivername == "postgresql":
+        url = url.set(drivername="postgresql+psycopg")
+    if url.drivername != "postgresql+psycopg":
+        pytest.fail("PostgreSQL integration tests require the Psycopg 3 driver.")
+
+    alembic_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    alembic_config.set_main_option("script_location", str(BACKEND_ROOT / "migrations"))
+    serialized_url = url.render_as_string(hide_password=False)
+    alembic_config.set_main_option("sqlalchemy.url", serialized_url.replace("%", "%%"))
+    previous_migration_url = os.environ.get("EVENTLINK_DATABASE_URL")
+    os.environ["EVENTLINK_DATABASE_URL"] = serialized_url
+    try:
+        await asyncio.to_thread(alembic_command.upgrade, alembic_config, "head")
+    finally:
+        if previous_migration_url is None:
+            os.environ.pop("EVENTLINK_DATABASE_URL", None)
+        else:
+            os.environ["EVENTLINK_DATABASE_URL"] = previous_migration_url
+
+    engine = create_postgres_async_engine(url)
+    session_factory = create_async_session_factory(engine)
+    now = datetime.now(UTC)
+    opportunity_id = new_entity_id()
+    operator_source_id = new_entity_id()
+    discovery_source_id = new_entity_id()
+    discovery_item_id = new_entity_id()
+    page_url = "https://funder.example.test/calls/summer-research"
+    allowed_hosts: list[tuple[str, ...]] = []
+
+    class FakePageFetcher:
+        def __init__(self, *, allowed_hosts: Iterable[str]) -> None:
+            hosts = tuple(allowed_hosts)
+            allowed_hosts_list.append(hosts)
+
+        async def fetch(self, requested_url: str) -> OfficialPageSnapshot:
+            assert requested_url == page_url
+            return OfficialPageSnapshot(
+                requested_url=requested_url,
+                final_url=requested_url,
+                status_code=200,
+                content_type="text/html",
+                fetched_at=now,
+                title="Summer research fellowship",
+                description="A funded research opportunity for students.",
+                visible_text="Applications are open until the end of March.",
+                links=(("Apply now", "https://funder.example.test/apply"),),
+                bytes_received=640,
+            )
+
+        async def aclose(self) -> None:
+            return None
+
+    allowed_hosts_list = allowed_hosts
+    monkeypatch.setattr(task_module, "OfficialOpportunityPageFetcher", FakePageFetcher)
+
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO canonical_opportunities "
+                    "(opportunity_id, current_version, current_status, created_at) "
+                    "VALUES (:id, 1, 'CANDIDATE', :now)"
+                ),
+                {"id": opportunity_id, "now": now},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO canonical_opportunity_versions "
+                    "(opportunity_id, version, status, title, category, application_url, "
+                    "updated_at) "
+                    "VALUES (:id, 1, 'CANDIDATE', 'Summer research fellowship', "
+                    "'RESEARCH', :url, :now)"
+                ),
+                {"id": opportunity_id, "url": page_url, "now": now},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO source_authorizations "
+                    "(source_id, current_version, current_status, created_at) "
+                    "VALUES (:id, 1, 'APPROVED', :now)"
+                ),
+                {"id": operator_source_id, "now": now},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO source_authorization_versions "
+                    "(source_id, version, governance_status, source_name, approved_scope, "
+                    "approved_hosts, policy_reference, policy_version, reviewed_at, review_due_at, "
+                    "recorded_at, decided_by, change_reason) "
+                    "VALUES (:id, 1, 'APPROVED', 'Page inspection operator', "
+                    "CAST(:scope AS jsonb), CAST(:hosts AS jsonb), :policy_reference, "
+                    ":policy_version, :now, :review_due_at, :now, 'integration-test', "
+                    "'Seed exact page inspection permissions')"
+                ),
+                {
+                    "id": operator_source_id,
+                    "scope": json.dumps(
+                        [
+                            {
+                                "access_method": "PUBLIC_WEB_PAGE",
+                                "operation": "FETCH_DETAILS",
+                                "content_type": "text/html",
+                                "purpose": "opportunity_verification",
+                            },
+                            {
+                                "access_method": "PUBLIC_WEB_PAGE",
+                                "operation": "STORE_CONTENT",
+                                "content_type": "text/html",
+                                "purpose": "opportunity_verification",
+                            },
+                        ]
+                    ),
+                    "hosts": json.dumps(["funder.example.test"]),
+                    "policy_reference": "https://funder.example.test/terms",
+                    "policy_version": "integration-v1",
+                    "now": now,
+                    "review_due_at": now + timedelta(days=30),
+                },
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO source_operational_states "
+                    "(source_id, status, version, observed_at, observed_by, change_reason) "
+                    "VALUES (:id, 'ENABLED', 1, :now, 'integration-test', 'Approved test fixture')"
+                ),
+                {"id": operator_source_id, "now": now},
+            )
+
+        service = SourceConnectorTaskService(
+            cast(SourceConnectorRegistry, object()),
+            session_factory,
+        )
+        await service._inspect_application_page(
+            opportunity_id=opportunity_id,
+            opportunity_version=1,
+            application_url=page_url,
+            discovery_source_id=discovery_source_id,
+            source_item_id=discovery_item_id,
+        )
+
+        async with session_factory() as session, session.begin():
+            verification_repository = SqlAlchemyOpportunityPageVerificationRepository(session)
+            verifications = await verification_repository.list_for_opportunity(
+                opportunity_id,
+                limit=10,
+                offset=0,
+            )
+        assert len(verifications) == 1
+        verification = verifications[0]
+        assert verification.status is PageInspectionStatus.UNCONFIRMED
+        assert verification.status_reason == "FETCH_SUCCEEDED_REQUIRES_HUMAN_REVIEW"
+        assert verification.operator_source_id == operator_source_id
+        assert verification.page_source_item_id is not None
+        assert verification.page_source_item_version == 1
+        assert allowed_hosts == [("funder.example.test",)]
+
+        async with engine.connect() as connection:
+            page_item = await connection.execute(
+                text(
+                    "SELECT title, normalized_text, content_type "
+                    "FROM source_item_versions "
+                    "WHERE source_item_id = :id AND version = :version"
+                ),
+                {
+                    "id": verification.page_source_item_id,
+                    "version": verification.page_source_item_version,
+                },
+            )
+            page_item_row = page_item.one()
+            observation_count = await connection.scalar(
+                text(
+                    "SELECT count(*) FROM source_item_observations "
+                    "WHERE source_item_id = :id AND source_item_version = :version"
+                ),
+                {
+                    "id": verification.page_source_item_id,
+                    "version": verification.page_source_item_version,
+                },
+            )
+        assert page_item_row.title == "Summer research fellowship"
+        assert page_item_row.normalized_text == "Applications are open until the end of March."
+        assert page_item_row.content_type == "text/html"
+        assert observation_count == 1
     finally:
         await engine.dispose()
