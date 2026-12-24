@@ -28,6 +28,19 @@ Compose workflow and does not alter already-running containers.
 docker compose -f compose.yaml -f compose.egress.yaml config --quiet
 ```
 
+## Isolated topology smoke test
+
+A separate temporary Docker topology was exercised without touching the active
+Compose project. The application container was attached only to an internal
+network; the proxy was attached to that network and a second outbound bridge.
+A direct TCP connection from the application container to `1.1.1.1:443` failed,
+while an HTTPS GET to `https://example.com/` through `http://egress:3128`
+returned HTTP 200. The temporary containers, image and networks were removed.
+
+This validates the proxy path and the network-isolation behavior in an equivalent
+isolated topology. The actual project overlay remains opt-in and still requires
+pre-production verification before activation.
+
 ## Explicit activation
 
 After reviewing the environment and verifying that configured external
