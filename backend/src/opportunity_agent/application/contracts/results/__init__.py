@@ -4,6 +4,7 @@ from .match_decision_results import (
     RecordOpportunityMatchDecisionResult,
     ReleaseCannotLinkConstraintResult,
 )
+from .official_opportunity_page_review_results import ReviewOfficialOpportunityPageResult
 from .opportunity_match_candidate_results import GenerateOpportunityMatchCandidatesResult
 from .opportunity_match_evaluation_results import (
     EvaluateOpportunityMatchCandidateResult,
@@ -39,6 +40,7 @@ __all__ = [
     "RecordOpportunityMatchDecisionResult",
     "RecordSourceAuthorizationRevisionResult",
     "RecordSourceOperationalStatusResult",
+    "ReviewOfficialOpportunityPageResult",
     "ReleaseCannotLinkConstraintResult",
     "SourceGovernanceAdministrationResult",
     "SourceItemPersistenceDisposition",
