@@ -17,6 +17,9 @@ from opportunity_agent.application.use_cases.source_item_matching import (
     EvaluateOpportunityMatchCandidate,
 )
 from opportunity_agent.domain.assertions import AssertionStatus
+from opportunity_agent.domain.assertions.entities.extracted_assertion import (
+    FieldAssertionAssessment,
+)
 from opportunity_agent.domain.matching.value_objects.candidate_retrieval_method import (
     CandidateRetrievalMethod,
 )
@@ -29,8 +32,23 @@ from opportunity_agent.domain.opportunities.value_objects.opportunity_version im
     OpportunityVersion,
 )
 from opportunity_agent.domain.shared.identifiers import new_entity_id
+from opportunity_agent.domain.source_items.entities.source_item import SourceItem
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+
+
+class TestGrantsGovAssertionExtractor:
+    analyzer_version = "grants-gov-structured-metadata-v1"
+    prompt_version = "not_applicable_deterministic_extractor"
+    schema_version = "grants-gov-assertions-v1"
+
+    def extract(
+        self,
+        source_item: SourceItem,
+        *,
+        extracted_at: datetime | None = None,
+    ) -> tuple[FieldAssertionAssessment, ...]:
+        return ()
 
 
 def make_opportunity(source_item_id, title):
@@ -147,7 +165,7 @@ def make_evaluator(source_identifier, target_identifier, *, include_titles=True)
         }
     )
     return (
-        EvaluateOpportunityMatchCandidate(catalog, assertions),
+        EvaluateOpportunityMatchCandidate(catalog, assertions, TestGrantsGovAssertionExtractor()),
         EvaluateOpportunityMatchCandidateCommand(source_opportunity, candidate, NOW),
         source_opportunity,
         target_opportunity,

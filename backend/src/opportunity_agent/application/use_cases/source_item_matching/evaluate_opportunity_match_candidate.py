@@ -10,6 +10,9 @@ from opportunity_agent.application.contracts.results.opportunity_match_evaluatio
     EvaluateOpportunityMatchCandidateResult,
     OpportunityMatchEvaluationStatus,
 )
+from opportunity_agent.application.ports.extractors.source_item_assertion_extractor import (
+    SourceItemAssertionExtractor,
+)
 from opportunity_agent.application.ports.transactions.catalog_unit_of_work import CatalogUnitOfWork
 from opportunity_agent.application.ports.transactions.source_assertion_unit_of_work import (
     SourceAssertionUnitOfWork,
@@ -24,7 +27,6 @@ from opportunity_agent.domain.matching.value_objects.match_outcome import MatchO
 from opportunity_agent.domain.shared.errors import InvalidValueObject, InvariantViolation
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_items.entities.source_item import SourceItem
-from opportunity_agent.integrations.grants_gov_metadata_extractor import GrantsGovMetadataExtractor
 
 _IDENTIFIER_FIELD = "opportunity.identifier"
 _TITLE_FIELD = "opportunity.title"
@@ -50,10 +52,11 @@ class EvaluateOpportunityMatchCandidate:
         self,
         catalog_unit_of_work: CatalogUnitOfWork,
         source_assertion_unit_of_work: SourceAssertionUnitOfWork,
+        assertion_extractor: SourceItemAssertionExtractor,
     ) -> None:
         self._catalog_unit_of_work = catalog_unit_of_work
         self._source_assertion_unit_of_work = source_assertion_unit_of_work
-        self._extractor = GrantsGovMetadataExtractor()
+        self._assertion_extractor = assertion_extractor
 
     async def _read_side_facts(
         self,
@@ -73,9 +76,9 @@ class EvaluateOpportunityMatchCandidate:
                 assessments = await transaction.source_assertions.list_assessments(
                     source_item_id=source_item.source_item_id,
                     source_item_version=source_version,
-                    analyzer_version=self._extractor.analyzer_version,
-                    prompt_version=self._extractor.prompt_version,
-                    schema_version=self._extractor.schema_version,
+                    analyzer_version=self._assertion_extractor.analyzer_version,
+                    prompt_version=self._assertion_extractor.prompt_version,
+                    schema_version=self._assertion_extractor.schema_version,
                 )
                 self._accumulate_explicit_facts(facts, assessments)
         return facts
