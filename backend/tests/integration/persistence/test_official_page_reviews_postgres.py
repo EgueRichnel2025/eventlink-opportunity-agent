@@ -214,6 +214,17 @@ async def test_postgres_official_page_review_round_trip_preserves_auditable_evid
                 text("DELETE FROM official_opportunity_page_reviews WHERE review_id = :review_id"),
                 {"review_id": review_id},
             )
+            # These two aggregate roots have deferred current-version pointers
+            # and RESTRICT child foreign keys. Move each pointer off version 1
+            # before removing the version and then its stable identity, all in
+            # this same transaction so no dangling pointer can commit.
+            await connection.execute(
+                text(
+                    "UPDATE source_items SET current_version = current_version + 1 "
+                    "WHERE source_item_id = :source_item_id"
+                ),
+                {"source_item_id": source_item_id},
+            )
             await connection.execute(
                 text("DELETE FROM source_item_versions WHERE source_item_id = :source_item_id"),
                 {"source_item_id": source_item_id},
@@ -221,6 +232,16 @@ async def test_postgres_official_page_review_round_trip_preserves_auditable_evid
             await connection.execute(
                 text("DELETE FROM source_items WHERE source_item_id = :source_item_id"),
                 {"source_item_id": source_item_id},
+            )
+            await connection.execute(
+                text(
+                    "UPDATE source_authorizations SET current_version = current_version + 1 "
+                    "WHERE source_id IN (:official_source_id, :rss_source_id)"
+                ),
+                {
+                    "official_source_id": official_source_id,
+                    "rss_source_id": rss_source_id,
+                },
             )
             await connection.execute(
                 text(
