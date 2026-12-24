@@ -157,7 +157,7 @@ class OfficialOpportunityPageFetcher:
         requested_url = self.validate_url(url)
         try:
             async with self._client.stream(
-                "GET", requested_url, headers={"accept": "text/html,application/xhtml+xml"}
+                "GET", requested_url, headers={"accept": "text/html"}
             ) as response:
                 if 300 <= response.status_code < 400:
                     raise ValueError(
@@ -168,7 +168,7 @@ class OfficialOpportunityPageFetcher:
                 content_type = (
                     response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
                 )
-                if content_type not in {"text/html", "application/xhtml+xml"}:
+                if content_type != "text/html":
                     raise ValueError("Provider page content type is not HTML.")
                 content_length = response.headers.get("content-length")
                 if content_length and int(content_length) > self._max_response_bytes:

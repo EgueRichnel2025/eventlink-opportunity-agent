@@ -6,6 +6,7 @@ from opportunity_agent.domain.assertions.entities.extracted_assertion import (
     FieldAssertionAssessment,
 )
 from opportunity_agent.domain.official_verification.entities import (
+    OfficialOpportunityPageReview,
     OfficialPageFactAssessment,
     OfficialPageFactComparison,
     OfficialPageSnapshot,
@@ -20,3 +21,5 @@ class ReviewOfficialOpportunityPageResult:
     official_assessments: tuple[OfficialPageFactAssessment, ...]
     rss_assessments: tuple[FieldAssertionAssessment, ...]
     comparisons: tuple[OfficialPageFactComparison, ...]
+    review: OfficialOpportunityPageReview
+    persisted: bool

@@ -1,5 +1,6 @@
 """Run an official-provider page review only after both sources pass governance."""
 
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 from opportunity_agent.application.contracts.commands.evaluate_source_usage import (
@@ -19,12 +20,16 @@ from opportunity_agent.application.ports.official_opportunity_page_fetcher impor
 from opportunity_agent.application.ports.transactions.catalog_unit_of_work import (
     CatalogUnitOfWork,
 )
+from opportunity_agent.application.ports.transactions.official_page_review_unit_of_work import (
+    OfficialPageReviewUnitOfWork,
+)
 from opportunity_agent.application.ports.transactions.source_assertion_unit_of_work import (
     SourceAssertionUnitOfWork,
 )
 from opportunity_agent.application.use_cases.source_governance.evaluate_source_usage import (
     EvaluateSourceUsage,
 )
+from opportunity_agent.domain.official_verification.entities import OfficialOpportunityPageReview
 from opportunity_agent.domain.official_verification.services import compare_official_page_facts
 from opportunity_agent.domain.shared.errors import InvalidValueObject
 from opportunity_agent.domain.shared.identifiers import EntityId
@@ -49,12 +54,14 @@ class ReviewOfficialOpportunityPage:
         evaluate_source_usage: EvaluateSourceUsage,
         catalog_unit_of_work: CatalogUnitOfWork,
         source_assertion_unit_of_work: SourceAssertionUnitOfWork,
+        official_page_review_unit_of_work: OfficialPageReviewUnitOfWork,
         page_fetcher: OfficialOpportunityPageFetcherPort,
         fact_extractor: OfficialOpportunityFactExtractorPort,
     ) -> None:
         self._evaluate_source_usage = evaluate_source_usage
         self._catalog_unit_of_work = catalog_unit_of_work
         self._source_assertion_unit_of_work = source_assertion_unit_of_work
+        self._official_page_review_unit_of_work = official_page_review_unit_of_work
         self._page_fetcher = page_fetcher
         self._fact_extractor = fact_extractor
 
@@ -95,6 +102,13 @@ class ReviewOfficialOpportunityPage:
             source_id=command.official_source_id,
             access_method=SourceAccessMethod.PUBLIC_WEB_PAGE,
             operation=SourceOperation.ANALYZE_CONTENT,
+            content_type=_PROVIDER_CONTENT_TYPE,
+            purpose=command.official_purpose,
+        )
+        await self._require_allowed(
+            source_id=command.official_source_id,
+            access_method=SourceAccessMethod.PUBLIC_WEB_PAGE,
+            operation=SourceOperation.STORE_CONTENT,
             content_type=_PROVIDER_CONTENT_TYPE,
             purpose=command.official_purpose,
         )
@@ -142,11 +156,37 @@ class ReviewOfficialOpportunityPage:
         page = await self._page_fetcher.fetch(requested_url)
         official_assessments = self._fact_extractor.extract(page)
         comparisons = compare_official_page_facts(rss_assessments, official_assessments)
+        reviewed_at = datetime.now(UTC)
+        review = OfficialOpportunityPageReview.create(
+            official_source_id=command.official_source_id,
+            rss_source_id=command.rss_source_id,
+            source_item_id=command.source_item_id,
+            source_item_version=command.source_item_version,
+            requested_url=page.requested_url,
+            expected_hostname=expected_hostname,
+            final_url=page.final_url,
+            fetched_at=page.fetched_at,
+            reviewed_at=reviewed_at,
+            http_status=page.status_code,
+            content_type=page.content_type,
+            bytes_received=page.bytes_received,
+            official_analyzer_version=self._fact_extractor.analyzer_version,
+            rss_analyzer_version=command.rss_analyzer_version,
+            rss_prompt_version=command.rss_prompt_version,
+            rss_schema_version=command.rss_schema_version,
+            official_assessments=official_assessments,
+            comparisons=comparisons,
+        )
+        async with self._official_page_review_unit_of_work as transaction:
+            await transaction.official_page_reviews.add(review)
+            await transaction.commit()
         return ReviewOfficialOpportunityPageResult(
             page=page,
             official_assessments=official_assessments,
             rss_assessments=rss_assessments,
             comparisons=comparisons,
+            review=review,
+            persisted=True,
         )
 
     async def _require_allowed(

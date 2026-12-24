@@ -35,7 +35,7 @@ from opportunity_agent.integrations.official_opportunity_page_fetcher import (
     OfficialPageSnapshot,
 )
 
-AT = datetime(2026, 12, 24, 6, 0, tzinfo=UTC)
+AT = datetime(2026, 12, 24, 0, 0, tzinfo=UTC)
 
 
 def command(**overrides) -> ReviewOfficialOpportunityPageCommand:
@@ -85,7 +85,7 @@ def rss_assessments() -> tuple[FieldAssertionAssessment, ...]:
 
 class FakeUsageEvaluator:
     def __init__(self, decisions: list[UsageDecision] | None = None) -> None:
-        self.decisions = decisions or [UsageDecision(True)] * 3
+        self.decisions = decisions or [UsageDecision(True)] * 4
         self.commands = []
         self.execute = AsyncMock(side_effect=self._execute)
 
@@ -157,7 +157,37 @@ class FakeCatalogUnitOfWork:
         return None
 
 
+class FakeOfficialPageReviewRepository:
+    def __init__(self) -> None:
+        self.review = None
+        self.add = AsyncMock(side_effect=self._add)
+
+    async def _add(self, review) -> None:
+        self.review = review
+
+
+class FakeOfficialPageReviewUnitOfWork:
+    def __init__(self) -> None:
+        self.official_page_reviews = FakeOfficialPageReviewRepository()
+        self.commit = AsyncMock()
+        self.entered = False
+
+    async def __aenter__(self):
+        self.entered = True
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        return None
+
+
 class FakeFactExtractor:
+    analyzer_version = "official-provider-labelled-facts-v1"
+
     def extract(self, page_value):
         return OfficialOpportunityFactExtractor().extract(page_value)
 
@@ -170,36 +200,43 @@ class FakePageFetcher:
 
 
 @pytest.mark.asyncio
-async def test_approved_sources_allow_fetch_only_after_three_exact_preflights() -> None:
+async def test_approved_sources_allow_fetch_only_after_four_exact_preflights() -> None:
     request = command()
     usage = FakeUsageEvaluator()
     repository = FakeAssertionRepository()
     unit_of_work = FakeUnitOfWork(repository)
     fetcher = FakePageFetcher()
     catalog = FakeCatalogUnitOfWork(request.rss_source_id, request.rss_content_type)
+    review_uow = FakeOfficialPageReviewUnitOfWork()
 
     result = await ReviewOfficialOpportunityPage(
         evaluate_source_usage=usage,
         catalog_unit_of_work=catalog,
         source_assertion_unit_of_work=unit_of_work,
+        official_page_review_unit_of_work=review_uow,
         page_fetcher=fetcher,
         fact_extractor=FakeFactExtractor(),
     ).execute(request)
 
-    assert len(usage.commands) == 3
+    assert len(usage.commands) == 4
     assert [item.operation for item in usage.commands] == [
         SourceOperation.FETCH_DETAILS,
         SourceOperation.ANALYZE_CONTENT,
+        SourceOperation.STORE_CONTENT,
         SourceOperation.ANALYZE_CONTENT,
     ]
     assert usage.commands[0].source_id == request.official_source_id
     assert usage.commands[1].source_id == request.official_source_id
-    assert usage.commands[2].source_id == request.rss_source_id
+    assert usage.commands[2].source_id == request.official_source_id
+    assert usage.commands[3].source_id == request.rss_source_id
     assert usage.commands[0].access_method is SourceAccessMethod.PUBLIC_WEB_PAGE
     assert usage.commands[0].content_type == "text/html"
-    assert usage.commands[2].access_method is SourceAccessMethod.PUBLIC_FEED
-    assert usage.commands[2].content_type == "application/rss+xml"
-    assert usage.commands[2].purpose == "opportunity_discovery"
+    assert usage.commands[2].operation is SourceOperation.STORE_CONTENT
+    assert usage.commands[2].access_method is SourceAccessMethod.PUBLIC_WEB_PAGE
+    assert usage.commands[2].content_type == "text/html"
+    assert usage.commands[3].access_method is SourceAccessMethod.PUBLIC_FEED
+    assert usage.commands[3].content_type == "application/rss+xml"
+    assert usage.commands[3].purpose == "opportunity_discovery"
     assert catalog.source_items.request == (request.source_item_id, request.source_item_version)
     assert repository.request["source_item_id"] == request.source_item_id
     assert repository.request["source_item_version"] == request.source_item_version
@@ -207,15 +244,22 @@ async def test_approved_sources_allow_fetch_only_after_three_exact_preflights() 
     assert result.page == snapshot()
     assert result.rss_assessments == rss_assessments()
     assert result.comparisons
+    assert result.persisted is True
+    assert review_uow.entered is True
+    assert review_uow.commit.await_count == 1
+    assert review_uow.official_page_reviews.review is result.review
+    assert result.review.expected_hostname == "provider.example"
+    assert not hasattr(result.review, "visible_text")
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("denied_index", [0, 1, 2])
+@pytest.mark.parametrize("denied_index", [0, 1, 2, 3])
 async def test_any_missing_approval_prevents_network_request(denied_index: int) -> None:
-    decisions = [UsageDecision(True)] * 3
+    decisions = [UsageDecision(True)] * 4
     decisions[denied_index] = UsageDecision(False, UsageDenialReason.GOVERNANCE_NOT_APPROVED)
     usage = FakeUsageEvaluator(decisions)
     fetcher = FakePageFetcher()
+    review_uow = FakeOfficialPageReviewUnitOfWork()
 
     with pytest.raises(SourceUsageDenied):
         await ReviewOfficialOpportunityPage(
@@ -224,11 +268,13 @@ async def test_any_missing_approval_prevents_network_request(denied_index: int) 
                 command().rss_source_id, "application/rss+xml"
             ),
             source_assertion_unit_of_work=FakeUnitOfWork(FakeAssertionRepository()),
+            official_page_review_unit_of_work=review_uow,
             page_fetcher=fetcher,
             fact_extractor=FakeFactExtractor(),
         ).execute(command())
 
     fetcher.fetch.assert_not_awaited()
+    assert review_uow.entered is False
     assert len(usage.commands) == denied_index + 1
 
 
@@ -246,6 +292,7 @@ async def test_unregistered_or_unextracted_rss_item_prevents_fetch() -> None:
                 request.rss_source_id, request.rss_content_type
             ),
             source_assertion_unit_of_work=FakeUnitOfWork(repository),
+            official_page_review_unit_of_work=FakeOfficialPageReviewUnitOfWork(),
             page_fetcher=fetcher,
             fact_extractor=FakeFactExtractor(),
         ).execute(request)
@@ -265,6 +312,7 @@ async def test_candidate_url_must_match_configured_provider_hostname() -> None:
                 command().rss_source_id, "application/rss+xml"
             ),
             source_assertion_unit_of_work=FakeUnitOfWork(FakeAssertionRepository()),
+            official_page_review_unit_of_work=FakeOfficialPageReviewUnitOfWork(),
             page_fetcher=fetcher,
             fact_extractor=FakeFactExtractor(),
         ).execute(command(official_page_url="https://lookalike.example/opportunity"))
@@ -286,6 +334,7 @@ async def test_same_source_identity_cannot_be_used_as_rss_and_provider() -> None
                 command().rss_source_id, "application/rss+xml"
             ),
             source_assertion_unit_of_work=FakeUnitOfWork(FakeAssertionRepository()),
+            official_page_review_unit_of_work=FakeOfficialPageReviewUnitOfWork(),
             page_fetcher=fetcher,
             fact_extractor=FakeFactExtractor(),
         ).execute(command(rss_source_id=source_id, official_source_id=source_id))
@@ -306,6 +355,7 @@ async def test_persisted_rss_item_must_belong_to_authorized_source() -> None:
             evaluate_source_usage=usage,
             catalog_unit_of_work=catalog,
             source_assertion_unit_of_work=FakeUnitOfWork(FakeAssertionRepository()),
+            official_page_review_unit_of_work=FakeOfficialPageReviewUnitOfWork(),
             page_fetcher=fetcher,
             fact_extractor=FakeFactExtractor(),
         ).execute(request)
@@ -325,6 +375,7 @@ async def test_persisted_rss_content_type_must_match_authorized_media_type() -> 
             evaluate_source_usage=usage,
             catalog_unit_of_work=FakeCatalogUnitOfWork(request.rss_source_id, "text/html"),
             source_assertion_unit_of_work=FakeUnitOfWork(FakeAssertionRepository()),
+            official_page_review_unit_of_work=FakeOfficialPageReviewUnitOfWork(),
             page_fetcher=fetcher,
             fact_extractor=FakeFactExtractor(),
         ).execute(request)

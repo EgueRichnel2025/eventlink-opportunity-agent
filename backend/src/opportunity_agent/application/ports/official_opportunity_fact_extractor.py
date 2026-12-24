@@ -11,6 +11,8 @@ from opportunity_agent.domain.official_verification.entities import (
 class OfficialOpportunityFactExtractorPort(Protocol):
     """Extract only explicitly labelled facts from one immutable page snapshot."""
 
+    analyzer_version: str
+
     def extract(self, snapshot: OfficialPageSnapshot) -> tuple[OfficialPageFactAssessment, ...]:
         """Return field-level observations or explicit missing outcomes."""
         ...
