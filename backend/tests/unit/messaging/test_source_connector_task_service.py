@@ -18,12 +18,21 @@ from opportunity_agent.messaging import source_connector_task_service as task_mo
 from opportunity_agent.messaging.source_connector_task_service import SourceConnectorTaskService
 
 
-def make_source_item(source_id, external_item_id: str) -> SourceItem:
-    url = f"https://www.grants.gov/search-results-detail/{external_item_id}"
+def make_source_item(
+    source_id,
+    external_item_id: str,
+    *,
+    connector_id: str = "grants-gov-api-v1",
+) -> SourceItem:
+    url = (
+        f"https://feed.example/opportunities/{external_item_id}"
+        if connector_id == "rss-atom-feed-v1"
+        else f"https://www.grants.gov/search-results-detail/{external_item_id}"
+    )
     now = datetime.now(UTC)
     provenance = SourceProvenance(
         source_id=source_id,
-        connector_id="grants-gov-api-v1",
+        connector_id=connector_id,
         original_url=url,
         retrieved_at=now,
     )
@@ -37,7 +46,9 @@ def make_source_item(source_id, external_item_id: str) -> SourceItem:
         content_fingerprint="a" * 64,
         title=f"Grant {external_item_id}",
         snippet='{"cost_sharing":false}',
-        content_type="application/json",
+        content_type=(
+            "application/rss+xml" if connector_id == "rss-atom-feed-v1" else "application/json"
+        ),
     )
 
 
@@ -346,6 +357,7 @@ async def test_discovery_extracts_assertions_for_each_persisted_grants_gov_item(
     monkeypatch.setattr(task_module, "RecordSourceOperationalStatus", lambda uow: "recorder")
     monkeypatch.setattr(task_module, "PersistNormalizedSourceItem", lambda uow: "persistence")
     monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "RssOpportunityMetadataExtractor", Extractor)
     monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
     monkeypatch.setattr(task_module, "ProjectSourceItemOpportunity", ProjectionWorkflow)
     monkeypatch.setattr(
@@ -616,8 +628,29 @@ async def test_grants_gov_cursor_is_not_advanced_when_canonical_projection_fails
 
 
 @pytest.mark.asyncio
-async def test_grants_gov_worker_generates_match_candidates_after_successful_projection(
+@pytest.mark.parametrize(
+    ("connector_id", "access_method", "content_type", "requested_by"),
+    [
+        (
+            "grants-gov-api-v1",
+            SourceAccessMethod.OFFICIAL_API,
+            "application/json",
+            "grants-gov-identity-policy-v1",
+        ),
+        (
+            "rss-atom-feed-v1",
+            SourceAccessMethod.PUBLIC_FEED,
+            "application/rss+xml",
+            "rss-opportunity-identity-policy-v1",
+        ),
+    ],
+)
+async def test_source_worker_generates_match_candidates_after_successful_projection(
     monkeypatch: pytest.MonkeyPatch,
+    connector_id: str,
+    access_method: SourceAccessMethod,
+    content_type: str,
+    requested_by: str,
 ) -> None:
     from opportunity_agent.application.contracts.results import OpportunityProjectionOutcome
     from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
@@ -625,7 +658,11 @@ async def test_grants_gov_worker_generates_match_candidates_after_successful_pro
     )
 
     source_id = new_entity_id()
-    source_item = make_source_item(source_id, "candidate-123")
+    source_item = make_source_item(
+        source_id,
+        "candidate-123",
+        connector_id=connector_id,
+    )
     now = datetime.now(UTC)
     opportunity = CanonicalOpportunity.create(
         title="Grant candidate-123",
@@ -723,12 +760,12 @@ async def test_grants_gov_worker_generates_match_candidates_after_successful_pro
     )
 
     connector = SimpleNamespace(
-        connector_id="grants-gov-api-v1",
-        access_method=SourceAccessMethod.OFFICIAL_API,
-        content_type="application/json",
+        connector_id=connector_id,
+        access_method=access_method,
+        content_type=content_type,
     )
     result = SimpleNamespace(persisted_items=(SimpleNamespace(source_item=source_item),))
-    await SourceConnectorTaskService(Mock(), Mock())._extract_grants_gov_assertions(
+    await SourceConnectorTaskService(Mock(), Mock())._extract_source_item_assertions(
         connector=connector,
         result=result,
         purpose="opportunity_discovery",
@@ -748,6 +785,101 @@ async def test_grants_gov_worker_generates_match_candidates_after_successful_pro
     assert decision_command.outcome is task_module.MatchOutcome.SAME_OPPORTUNITY
     assert decision_command.basis == ("explicit-assertion-basis",)
     assert decision_command.authority is task_module.DecisionAuthority.DETERMINISTIC_POLICY
-    assert decision_command.requested_by == "grants-gov-identity-policy-v1"
+    assert decision_command.requested_by == requested_by
     assert decision_command.similarity_score == 0.91
     assert captured["decision_uows"] == ["matching-uow"]
+
+
+@pytest.mark.asyncio
+async def test_generic_source_assertion_pipeline_supports_rss_atom_items(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_id = new_entity_id()
+    retrieved_at = datetime.now(UTC)
+    article_url = "https://opportunitydesk.org/example-opportunity/"
+    source_item = SourceItem.create(
+        identity=SourceIdentity(
+            source_id=source_id,
+            external_item_id="rss-entry-001",
+            canonical_url=article_url,
+        ),
+        provenance=SourceProvenance(
+            source_id=source_id,
+            connector_id="rss-atom-feed-v1",
+            original_url="https://opportunitydesk.org/feed/",
+            retrieved_at=retrieved_at,
+        ),
+        content_fingerprint="a" * 64,
+        title="African Research Fellowship 2027",
+        snippet="Application deadline: 31 January 2027.",
+        normalized_text="Application deadline: 31 January 2027.",
+        content_type="application/rss+xml",
+    )
+    captured: dict[str, object] = {}
+
+    class Extractor:
+        analyzer_version = "rss-labelled-metadata-v1"
+        prompt_version = "not_applicable_deterministic_extractor"
+        schema_version = "rss-opportunity-assertions-v1"
+
+    class ExtractionWorkflow:
+        def __init__(self, *, extractor, evaluate_source_usage, unit_of_work) -> None:
+            captured["extractor"] = extractor
+            captured["evaluate_source_usage"] = evaluate_source_usage
+            captured["assertion_uow"] = unit_of_work
+
+        async def execute(self, command):
+            captured["extraction_command"] = command
+            return SimpleNamespace(
+                assessments=(),
+                persisted=True,
+                analyzer_version=Extractor.analyzer_version,
+            )
+
+    class ProjectionWorkflow:
+        def __init__(self, **kwargs) -> None:
+            captured["projection_kwargs"] = kwargs
+
+        async def execute(self, command):
+            captured["projection_command"] = command
+            return SimpleNamespace(
+                outcome=OpportunityProjectionOutcome.INSUFFICIENT_EXPLICIT_DATA,
+                opportunity=None,
+                candidates=(),
+                reason="rss_title_does_not_identify_an_opportunity_type",
+            )
+
+    monkeypatch.setattr(task_module, "RssOpportunityMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
+    monkeypatch.setattr(task_module, "ProjectSourceItemOpportunity", ProjectionWorkflow)
+    monkeypatch.setattr(task_module, "EvaluateSourceUsage", lambda unit_of_work: "usage-evaluator")
+    monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", lambda factory: "catalog-uow")
+    monkeypatch.setattr(
+        task_module,
+        "SqlAlchemySourceAssertionUnitOfWork",
+        lambda factory: "assertion-uow",
+    )
+
+    connector = SimpleNamespace(
+        connector_id="rss-atom-feed-v1",
+        access_method=SourceAccessMethod.PUBLIC_FEED,
+        content_type="application/rss+xml",
+    )
+    result = SimpleNamespace(persisted_items=(SimpleNamespace(source_item=source_item),))
+    await SourceConnectorTaskService(Mock(), Mock())._extract_source_item_assertions(
+        connector=connector,
+        result=result,
+        purpose="opportunity_discovery",
+    )
+
+    assert captured["extractor"].__class__ is Extractor
+    assert captured["evaluate_source_usage"] == "usage-evaluator"
+    assert captured["assertion_uow"] == "assertion-uow"
+    extraction_command = captured["extraction_command"]
+    assert extraction_command.source_item is source_item
+    assert extraction_command.access_method is SourceAccessMethod.PUBLIC_FEED
+    assert extraction_command.content_type == "application/rss+xml"
+    assert extraction_command.purpose == "opportunity_discovery"
+    assert captured["projection_kwargs"]["analyzer_version"] == Extractor.analyzer_version
+    assert captured["projection_kwargs"]["schema_version"] == Extractor.schema_version
+    assert captured["projection_command"].source_item is source_item

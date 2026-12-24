@@ -70,6 +70,9 @@ from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.integrations.grants_gov_metadata_extractor import (
     GrantsGovMetadataExtractor,
 )
+from opportunity_agent.integrations.rss_opportunity_metadata_extractor import (
+    RssOpportunityMetadataExtractor,
+)
 from opportunity_agent.persistence.errors import PersistenceConcurrencyConflict
 from opportunity_agent.persistence.transactions.catalog_unit_of_work import (
     SqlAlchemyCatalogUnitOfWork,
@@ -98,18 +101,23 @@ class SourceConnectorTaskService:
     def _unit_of_work(self) -> SqlAlchemyCatalogUnitOfWork:
         return SqlAlchemyCatalogUnitOfWork(self._session_factory)
 
-    async def _extract_grants_gov_assertions(
+    async def _extract_source_item_assertions(
         self,
         *,
         connector: SourceConnector,
         result: DiscoverSourceItemsResult,
         purpose: str,
     ) -> None:
-        """Extract and persist structured assertions only for the governed Grants.gov adapter."""
-        if connector.connector_id != "grants-gov-api-v1":
+        """Extract governed assertions for source adapters with a deterministic extractor."""
+        extractor_types = {
+            "grants-gov-api-v1": GrantsGovMetadataExtractor,
+            "rss-atom-feed-v1": RssOpportunityMetadataExtractor,
+        }
+        extractor_type = extractor_types.get(connector.connector_id)
+        if extractor_type is None:
             return
 
-        extractor = GrantsGovMetadataExtractor()
+        extractor = extractor_type()
         workflow = ExtractSourceItemAssertions(
             extractor=extractor,
             evaluate_source_usage=EvaluateSourceUsage(self._unit_of_work()),
@@ -232,7 +240,11 @@ class SourceConnectorTaskService:
                                 outcome=suggested_outcome,
                                 basis=evaluation.basis,
                                 rationale=evaluation.rationale,
-                                requested_by="grants-gov-identity-policy-v1",
+                                requested_by=(
+                                    "grants-gov-identity-policy-v1"
+                                    if connector.connector_id == "grants-gov-api-v1"
+                                    else "rss-opportunity-identity-policy-v1"
+                                ),
                                 authority=DecisionAuthority.DETERMINISTIC_POLICY,
                                 decided_at=evaluated_at,
                                 similarity_score=(
@@ -331,7 +343,7 @@ class SourceConnectorTaskService:
 
         # The discovery cursor advances only after all governed post-ingestion
         # processing succeeds, so a retry cannot skip publications.
-        await self._extract_grants_gov_assertions(
+        await self._extract_source_item_assertions(
             connector=connector,
             result=result,
             purpose=purpose,
