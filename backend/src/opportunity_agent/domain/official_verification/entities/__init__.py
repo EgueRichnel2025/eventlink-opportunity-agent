@@ -1,5 +1,6 @@
 """Official-provider page review domain entities."""
 
+from .official_opportunity_page_review import OfficialOpportunityPageReview
 from .official_page_review import (
     OfficialFactComparisonStatus,
     OfficialPageFact,
@@ -10,6 +11,7 @@ from .official_page_review import (
 
 __all__ = [
     "OfficialFactComparisonStatus",
+    "OfficialOpportunityPageReview",
     "OfficialPageFact",
     "OfficialPageFactAssessment",
     "OfficialPageFactComparison",

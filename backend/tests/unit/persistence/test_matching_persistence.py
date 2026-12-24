@@ -155,6 +155,7 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
         "extracted_assertions",
         "source_evidence",
         "extracted_assertion_evidence",
+        "official_opportunity_page_reviews",
         "canonical_opportunities",
         "canonical_opportunity_versions",
         "canonical_opportunity_source_links",

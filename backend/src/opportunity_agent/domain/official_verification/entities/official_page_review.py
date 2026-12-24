@@ -36,7 +36,7 @@ class OfficialPageSnapshot:
         if type(self.status_code) is not int or self.status_code < 100 or self.status_code > 599:
             raise InvalidValueObject("Official-page HTTP status code is invalid.")
         content_type = self.content_type.strip().lower()
-        if content_type not in {"text/html", "application/xhtml+xml"}:
+        if content_type != "text/html":
             raise InvalidValueObject("Official-page snapshot must contain HTML content.")
         object.__setattr__(self, "content_type", content_type)
         if self.fetched_at.tzinfo is None or self.fetched_at.utcoffset() is None:
