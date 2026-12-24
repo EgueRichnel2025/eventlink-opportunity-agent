@@ -65,6 +65,9 @@ def authorization_for(
     *,
     operation: SourceOperation = SourceOperation.FETCH_DETAILS,
     due_at: datetime | None = NOW + timedelta(days=30),
+    access_method: SourceAccessMethod = SourceAccessMethod.PUBLIC_FEED,
+    purpose: str = "opportunity_discovery",
+    approved_hosts: frozenset[str] = frozenset(),
 ) -> SourceAuthorizationRevision:
     authorization = SourceAuthorization(
         source_id=source_id,
@@ -74,14 +77,15 @@ def authorization_for(
             uses=frozenset(
                 {
                     ApprovedUse(
-                        access_method=SourceAccessMethod.PUBLIC_FEED,
+                        access_method=access_method,
                         operation=operation,
                         content_type="text/html",
-                        purpose="opportunity_discovery",
+                        purpose=purpose,
                     )
                 }
             )
         ),
+        approved_hosts=approved_hosts,
         policy_reference="https://example.org/terms",
         policy_version="test-v1",
         reviewed_at=NOW - timedelta(days=1),
@@ -101,13 +105,17 @@ def command(
     *,
     operation: SourceOperation = SourceOperation.FETCH_DETAILS,
     content_type: str | None = "text/html",
+    destination_host: str | None = None,
+    access_method: SourceAccessMethod = SourceAccessMethod.PUBLIC_FEED,
+    purpose: str = "opportunity_discovery",
 ) -> EvaluateSourceUsageCommand:
     return EvaluateSourceUsageCommand(
         source_id=source_id,
-        access_method=SourceAccessMethod.PUBLIC_FEED,
+        access_method=access_method,
         operation=operation,
         content_type=content_type,
-        purpose="opportunity_discovery",
+        purpose=purpose,
+        destination_host=destination_host,
     )
 
 
@@ -453,3 +461,38 @@ async def test_new_source_cannot_be_registered_as_already_approved() -> None:
 
     assert unit_of_work.commit_count == 0
     assert not unit_of_work.source_authorizations.records
+
+
+@pytest.mark.asyncio
+async def test_evaluate_source_usage_enforces_the_approved_destination_host() -> None:
+    source_id = new_entity_id()
+    unit_of_work = MemoryGovernanceUnitOfWork()
+    await unit_of_work.source_authorizations.add_initial(
+        authorization_for(
+            source_id,
+            access_method=SourceAccessMethod.PUBLIC_WEB_PAGE,
+            purpose="opportunity_verification",
+            approved_hosts=frozenset({"provider.example"}),
+        )
+    )
+    unit_of_work.source_operational_states.records[source_id] = operational_state(source_id)
+
+    allowed = await EvaluateSourceUsage(unit_of_work).execute(
+        command(
+            source_id,
+            access_method=SourceAccessMethod.PUBLIC_WEB_PAGE,
+            purpose="opportunity_verification",
+            destination_host="provider.example",
+        )
+    )
+    denied = await EvaluateSourceUsage(unit_of_work).execute(
+        command(
+            source_id,
+            access_method=SourceAccessMethod.PUBLIC_WEB_PAGE,
+            purpose="opportunity_verification",
+            destination_host="evil.example",
+        )
+    )
+
+    assert allowed.decision.allowed
+    assert denied.decision.denial_reason.value == "DESTINATION_HOST_NOT_APPROVED"

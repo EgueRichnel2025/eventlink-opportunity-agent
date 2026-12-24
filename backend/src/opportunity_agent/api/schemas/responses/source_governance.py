@@ -38,6 +38,7 @@ class SourceGovernanceRevisionResponse(SourceGovernanceResponseModel):
     decided_by: str
     change_reason: str
     approved_uses: list[ApprovedUseResponse] | None
+    approved_hosts: list[str]
     policy_reference: str | None
     policy_version: str | None
     reviewed_at: datetime | None

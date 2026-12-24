@@ -934,4 +934,30 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 
 ### Limites maintenues
 
-Cette allow-list est un garde-fou du composant HTTP, pas une autorisation de collecte. Elle est actuellement passée explicitement au constructeur et n'est pas encore issue d'une autorisation persistée, versionnée et approuvée du Source Registry. Aucun workflow métier ni worker n'appelle encore ce fetcher. La protection contre la résolution DNS vers des adresses privées/réservées doit aussi être appliquée au niveau réseau (egress) en environnement de production.
+Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autorisation de collecte. Le commit ultérieur sur les hôtes approuvés au Source Registry (documenté ci-dessous) apporte maintenant la permission persistée et versionnée. Aucun workflow métier ni worker n'appelle encore ce fetcher. La protection contre la résolution DNS vers des adresses privées/réservées doit aussi être appliquée au niveau réseau (egress) en environnement de production.
+
+
+## 24 décembre 2026 — hôtes exacts intégrés aux autorisations du Source Registry
+
+### Changement réalisé
+
+- L'agrégat SourceAuthorization porte désormais approved_hosts. Le normaliseur partagé accepte uniquement des noms DNS exacts, normalisés en IDNA, et refuse les URL, ports, IP littérales, noms locaux, labels invalides et doublons après normalisation.
+- Chaque révision de gouvernance conserve sa propre liste d'hôtes ; la migration 0011_source_authorization_hosts ajoute le champ JSONB non nul avec une liste vide par défaut aux anciennes révisions.
+- L'API d'administration accepte approved_hosts lors de l'approbation, les normalise dans le domaine, et les restitue dans la réponse de la révision. L'approbation d'un usage PUBLIC_WEB_PAGE / FETCH_DETAILS est refusée en HTTP 422 si la liste est vide.
+- EvaluateSourceUsageCommand accepte destination_host. SourceUsagePolicy exige un hôte valide pour PUBLIC_WEB_PAGE / FETCH_DETAILS et vérifie son égalité exacte avec la liste de la révision courante. Aucun élargissement implicite aux sous-domaines ou domaines suffixes ; les autres connecteurs et opérations gardent leur politique existante.
+- Le dépôt JSONB vérifie strictement le type et la validité de chaque entrée ; des valeurs persistées malformées ou des doublons normalisés provoquent une erreur de mapping.
+
+### Validation
+
+- Suite ciblée transversale (domaine, politique, application, persistance, API et fetcher) : 117 tests réussis.
+- Ruff lint et format : succès.
+- Pyright strict : 0 erreur, 0 avertissement, 0 information.
+- alembic upgrade head --sql : génération SQL hors ligne réussie jusqu'à 0011_source_authorization_hosts. Cette commande n'a ni ouvert de connexion PostgreSQL ni modifié une base.
+- git diff --check : à vérifier au moment du commit.
+
+### Limites restantes
+
+- Le cas d'usage applicatif et le worker de revue des pages officielles ne sont pas encore branchés. Le prochain développement doit charger l'autorisation persistée du propriétaire/opérateur réel du site cible, évaluer PUBLIC_WEB_PAGE / FETCH_DETAILS avec l'hôte candidat, puis appeler le fetcher uniquement avec les hôtes autorisés par cette révision.
+- Une source agrégatrice (par exemple un flux RSS) ne peut pas conférer d'autorisation sur le domaine tiers vers lequel pointe une opportunité.
+- La politique applicative et l'allow-list ne remplacent pas la protection DNS/egress contre les résolutions vers des adresses privées/réservées.
+- La migration a été validée en génération SQL hors ligne uniquement ; aucune base locale ou de test n'a été migrée, et aucun service Compose n'a été redéployé.

@@ -1,5 +1,6 @@
 """Source governance approval scopes, enums, and immutable value objects."""
 
+from .approved_host import normalize_approved_host
 from .approved_scope import ApprovedScope, ApprovedUse
 from .source_access_status import (
     GovernanceStatus,
@@ -9,6 +10,7 @@ from .source_access_status import (
 )
 
 __all__ = [
+    "normalize_approved_host",
     "ApprovedScope",
     "ApprovedUse",
     "GovernanceStatus",

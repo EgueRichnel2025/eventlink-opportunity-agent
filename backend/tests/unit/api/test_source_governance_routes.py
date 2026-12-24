@@ -173,7 +173,14 @@ async def test_complete_owner_lifecycle_through_http_routes() -> None:
                     "content_type": "text/html",
                     "purpose": "opportunity_discovery",
                 },
+                {
+                    "access_method": "PUBLIC_WEB_PAGE",
+                    "operation": "FETCH_DETAILS",
+                    "content_type": "text/html",
+                    "purpose": "opportunity_verification",
+                },
             ],
+            "approved_hosts": ["OFFICIAL.EXAMPLE.TEST."],
             "policy_reference": "https://official.example.test/terms",
             "policy_version": "2026-12",
             "review_due_at": (datetime.now(UTC) + timedelta(days=90)).isoformat(),
@@ -184,7 +191,8 @@ async def test_complete_owner_lifecycle_through_http_routes() -> None:
     approval_body = approval.json()
     assert approval_body["governance_status"] == GovernanceStatus.APPROVED.value
     assert approval_body["version"] == 2
-    assert len(approval_body["approved_uses"]) == 2
+    assert len(approval_body["approved_uses"]) == 3
+    assert approval_body["approved_hosts"] == ["official.example.test"]
     assert approval_body["decided_by"] == make_actor().audit_reference
 
     suspended = await request(
@@ -196,7 +204,7 @@ async def test_complete_owner_lifecycle_through_http_routes() -> None:
     assert suspended.status_code == 200
     assert suspended.json()["governance_status"] == GovernanceStatus.SUSPENDED.value
     assert suspended.json()["version"] == 3
-    assert len(suspended.json()["approved_uses"]) == 2
+    assert len(suspended.json()["approved_uses"]) == 3
 
     review = await request(
         app,
@@ -346,3 +354,36 @@ async def test_missing_governance_service_returns_503() -> None:
     )
 
     assert response.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_web_page_detail_approval_requires_explicit_approved_hosts() -> None:
+    app, _ = make_app()
+    registered = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources",
+        body={"source_name": "Provider", "change_reason": "Register provider."},
+    )
+    source_id = registered.json()["source_id"]
+
+    response = await request(
+        app,
+        "POST",
+        f"/api/v1/admin/sources/{source_id}/approve",
+        body={
+            "approved_uses": [
+                {
+                    "access_method": "PUBLIC_WEB_PAGE",
+                    "operation": "FETCH_DETAILS",
+                    "content_type": "text/html",
+                    "purpose": "opportunity_verification",
+                }
+            ],
+            "policy_reference": "https://provider.example/terms",
+            "policy_version": "2026-12",
+            "change_reason": "Attempt approval without an exact host.",
+        },
+    )
+
+    assert response.status_code == 422

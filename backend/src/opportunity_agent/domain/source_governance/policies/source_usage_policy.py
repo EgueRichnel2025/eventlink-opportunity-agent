@@ -9,6 +9,7 @@ from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_governance.entities.source_authorization import (
     SourceAuthorization,
 )
+from opportunity_agent.domain.source_governance.value_objects import normalize_approved_host
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
     OperationalStatus,
@@ -29,6 +30,8 @@ class UsageDenialReason(StrEnum):
     CONTENT_TYPE_MISSING = "CONTENT_TYPE_MISSING"
     INVALID_USE_REQUEST = "INVALID_USE_REQUEST"
     OPERATION_OUTSIDE_SCOPE = "OPERATION_OUTSIDE_SCOPE"
+    DESTINATION_HOST_REQUIRED = "DESTINATION_HOST_REQUIRED"
+    DESTINATION_HOST_NOT_APPROVED = "DESTINATION_HOST_NOT_APPROVED"
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +63,7 @@ class SourceUsagePolicy:
         purpose: str,
         at: datetime,
         is_health_probe: bool = False,
+        destination_host: str | None = None,
     ) -> UsageDecision:
         """Allow only explicitly scoped, current use; fail closed when evidence is absent."""
         if at.tzinfo is None or at.utcoffset() is None:
@@ -111,4 +115,16 @@ class SourceUsagePolicy:
             return UsageDecision(False, UsageDenialReason.INVALID_USE_REQUEST)
         if not is_allowed:
             return UsageDecision(False, UsageDenialReason.OPERATION_OUTSIDE_SCOPE)
+        if (
+            method is SourceAccessMethod.PUBLIC_WEB_PAGE
+            and operation is SourceOperation.FETCH_DETAILS
+        ):
+            if destination_host is None or not destination_host.strip():
+                return UsageDecision(False, UsageDenialReason.DESTINATION_HOST_REQUIRED)
+            try:
+                normalized_host = normalize_approved_host(destination_host)
+            except InvalidValueObject:
+                return UsageDecision(False, UsageDenialReason.DESTINATION_HOST_NOT_APPROVED)
+            if normalized_host not in authorization.approved_hosts:
+                return UsageDecision(False, UsageDenialReason.DESTINATION_HOST_NOT_APPROVED)
         return UsageDecision(True)

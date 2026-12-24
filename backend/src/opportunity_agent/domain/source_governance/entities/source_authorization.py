@@ -8,6 +8,7 @@ from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
 from opportunity_agent.domain.source_governance.value_objects import (
     ApprovedScope,
     GovernanceStatus,
+    normalize_approved_host,
 )
 
 
@@ -24,6 +25,7 @@ class SourceAuthorization:
     source_name: str
     governance_status: GovernanceStatus
     approved_scope: ApprovedScope | None = None
+    approved_hosts: frozenset[str] = frozenset()
     policy_reference: str | None = None
     policy_version: str | None = None
     reviewed_at: datetime | None = None
@@ -34,6 +36,15 @@ class SourceAuthorization:
         if not name:
             raise InvalidValueObject("Source name must not be blank.")
         object.__setattr__(self, "source_name", name)
+        try:
+            normalized_hosts = frozenset(
+                normalize_approved_host(host) for host in self.approved_hosts
+            )
+        except TypeError as error:
+            raise InvalidValueObject(
+                "Approved hosts must be an iterable of DNS hostnames."
+            ) from error
+        object.__setattr__(self, "approved_hosts", normalized_hosts)
         if self.reviewed_at is not None:
             _require_aware(self.reviewed_at, "reviewed_at")
         if self.review_due_at is not None:
@@ -76,12 +87,14 @@ class SourceAuthorization:
         policy_version: str,
         reviewed_at: datetime,
         review_due_at: datetime | None = None,
+        approved_hosts: frozenset[str] = frozenset(),
     ) -> SourceAuthorization:
         """Record a new documented approval; never infer one from availability."""
         return replace(
             self,
             governance_status=GovernanceStatus.APPROVED,
             approved_scope=scope,
+            approved_hosts=approved_hosts,
             policy_reference=policy_reference,
             policy_version=policy_version,
             reviewed_at=reviewed_at,

@@ -184,3 +184,44 @@ def test_approved_scope_does_not_create_cross_product_permissions() -> None:
         content_type="application/rss+xml",
         purpose="opportunity_discovery",
     )
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (" PROVIDER.EXAMPLE. ", "provider.example"),
+        ("xn--bcher-kva.example", "xn--bcher-kva.example"),
+    ],
+)
+def test_approved_hosts_are_normalized_as_exact_dns_names(value: str, expected: str) -> None:
+    authorization = SourceAuthorization.register("Official provider").approve(
+        scope=make_scope(),
+        policy_reference="https://provider.example/terms",
+        policy_version="2026-12",
+        reviewed_at=NOW,
+        approved_hosts=frozenset({value}),
+    )
+
+    assert authorization.approved_hosts == frozenset({expected})
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://provider.example/path",
+        "127.0.0.1",
+        "localhost",
+        "internal.local",
+        "provider.example:8443",
+        "attacker..example",
+    ],
+)
+def test_approved_hosts_reject_urls_ips_and_invalid_dns_names(value: str) -> None:
+    with pytest.raises(InvalidValueObject):
+        SourceAuthorization.register("Invalid provider").approve(
+            scope=make_scope(),
+            policy_reference="terms",
+            policy_version="2026-12",
+            reviewed_at=NOW,
+            approved_hosts=frozenset({value}),
+        )

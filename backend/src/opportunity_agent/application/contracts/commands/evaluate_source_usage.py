@@ -19,3 +19,4 @@ class EvaluateSourceUsageCommand:
     content_type: str | None
     purpose: str
     is_health_probe: bool = False
+    destination_host: str | None = None

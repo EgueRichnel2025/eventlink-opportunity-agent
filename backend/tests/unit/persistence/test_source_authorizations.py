@@ -37,6 +37,8 @@ from opportunity_agent.persistence.models.source_governance import (
 )
 from opportunity_agent.persistence.repositories.source_authorizations import (
     SqlAlchemySourceAuthorizationRepository,
+    _approved_hosts_from_json,
+    _approved_hosts_to_json,
     _scope_from_json,
     _scope_to_json,
     source_authorization_revision_from_models,
@@ -115,6 +117,7 @@ def models_for(revision: SourceAuthorizationRevision):
         governance_status=authorization.governance_status.value,
         source_name=authorization.source_name,
         approved_scope=_scope_to_json(authorization.approved_scope),
+        approved_hosts=_approved_hosts_to_json(authorization.approved_hosts),
         policy_reference=authorization.policy_reference,
         policy_version=authorization.policy_version,
         reviewed_at=authorization.reviewed_at,
@@ -357,3 +360,54 @@ async def test_get_version_returns_exact_historical_authorization_snapshot() -> 
     )
 
     assert restored == revision
+
+
+def test_approved_hosts_json_round_trips_in_deterministic_order() -> None:
+    payload = _approved_hosts_to_json(frozenset({"zeta.example", "provider.example"}))
+
+    assert payload == ["provider.example", "zeta.example"]
+    assert _approved_hosts_from_json(payload) == frozenset({"provider.example", "zeta.example"})
+    assert _approved_hosts_from_json([]) == frozenset()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "not-an-array",
+        [17],
+        ["https://provider.example/apply"],
+        ["127.0.0.1"],
+        ["localhost"],
+        ["provider.example", "PROVIDER.EXAMPLE."],
+    ],
+)
+def test_invalid_persisted_approved_hosts_are_rejected(payload: object) -> None:
+    with pytest.raises(PersistenceMappingError):
+        _approved_hosts_from_json(payload)
+
+
+def test_authorization_revision_mapping_preserves_approved_hosts() -> None:
+    original = make_authorization()
+    authorization = SourceAuthorization(
+        source_id=original.source_id,
+        source_name=original.source_name,
+        governance_status=original.governance_status,
+        approved_scope=original.approved_scope,
+        approved_hosts=frozenset({"provider.example"}),
+        policy_reference=original.policy_reference,
+        policy_version=original.policy_version,
+        reviewed_at=original.reviewed_at,
+        review_due_at=original.review_due_at,
+    )
+    revision = SourceAuthorizationRevision(
+        authorization=authorization,
+        version=1,
+        recorded_at=NOW,
+        decided_by="governance-reviewer",
+        change_reason="Reviewed official provider host.",
+    )
+    aggregate, version = models_for(revision)
+
+    restored = source_authorization_revision_from_models(aggregate, version)
+
+    assert restored.authorization.approved_hosts == frozenset({"provider.example"})

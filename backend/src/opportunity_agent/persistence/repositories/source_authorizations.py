@@ -17,6 +17,7 @@ from opportunity_agent.domain.source_governance.entities.source_authorization im
 from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
     SourceAuthorizationRevision,
 )
+from opportunity_agent.domain.source_governance.value_objects import normalize_approved_host
 from opportunity_agent.domain.source_governance.value_objects.approved_scope import (
     ApprovedScope,
     ApprovedUse,
@@ -105,6 +106,30 @@ def _scope_from_json(value: object) -> ApprovedScope | None:
         raise PersistenceMappingError("Stored approved scope is invalid.") from error
 
 
+def _approved_hosts_to_json(hosts: frozenset[str]) -> list[str]:
+    """Return normalized exact hosts in deterministic order."""
+    return sorted(hosts)
+
+
+def _approved_hosts_from_json(value: object) -> frozenset[str]:
+    """Restore a strict JSON array of approved exact hostnames."""
+    if not isinstance(value, list):
+        raise PersistenceMappingError("Stored approved hosts must be a JSON string array.")
+    items = cast(list[object], value)
+    if not all(isinstance(item, str) for item in items):
+        raise PersistenceMappingError("Stored approved hosts must be a JSON string array.")
+    string_items = cast(list[str], items)
+    try:
+        normalized = frozenset(normalize_approved_host(item) for item in string_items)
+    except DomainError as error:
+        raise PersistenceMappingError(
+            "Stored approved hosts contain an invalid hostname."
+        ) from error
+    if len(normalized) != len(string_items):
+        raise PersistenceMappingError("Stored approved hosts contain duplicate normalized names.")
+    return normalized
+
+
 def _authorization_revision_to_model(
     revision: SourceAuthorizationRevision,
 ) -> SourceAuthorizationVersionModel:
@@ -115,6 +140,7 @@ def _authorization_revision_to_model(
         governance_status=authorization.governance_status.value,
         source_name=authorization.source_name,
         approved_scope=_scope_to_json(authorization.approved_scope),
+        approved_hosts=_approved_hosts_to_json(authorization.approved_hosts),
         policy_reference=authorization.policy_reference,
         policy_version=authorization.policy_version,
         reviewed_at=authorization.reviewed_at,
@@ -146,6 +172,7 @@ def source_authorization_revision_from_models(
             source_name=version.source_name,
             governance_status=GovernanceStatus(version.governance_status),
             approved_scope=_scope_from_json(version.approved_scope),
+            approved_hosts=_approved_hosts_from_json(version.approved_hosts),
             policy_reference=version.policy_reference,
             policy_version=version.policy_version,
             reviewed_at=version.reviewed_at,

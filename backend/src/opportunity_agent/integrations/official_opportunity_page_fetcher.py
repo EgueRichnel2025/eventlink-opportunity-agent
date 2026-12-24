@@ -16,6 +16,9 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from opportunity_agent.domain.shared.errors import InvalidValueObject
+from opportunity_agent.domain.source_governance.value_objects import normalize_approved_host
+
 _MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 _MAX_VISIBLE_TEXT = 100_000
 _MAX_LINKS = 500
@@ -122,30 +125,11 @@ def _normalize(value: str) -> str:
 
 
 def _normalize_allowed_host(value: str) -> str:
-    """Normalize one explicitly configured public DNS hostname."""
-    host = value.strip().casefold().rstrip(".")
-    if not host or any(character in host for character in "/\\:@?#"):
-        raise ValueError("Allowed page hosts must be hostnames without URL components.")
-    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
-        raise ValueError("Local hostnames cannot be added to the page allow-list.")
+    """Adapt the shared governance hostname rule to this HTTP adapter's error contract."""
     try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        pass
-    else:
-        raise ValueError("The page allow-list accepts DNS hostnames, not IP literals.")
-    try:
-        ascii_host = host.encode("idna").decode("ascii")
-    except UnicodeError as error:
-        raise ValueError("Allowed page hostname is invalid.") from error
-    labels = ascii_host.split(".")
-    if (
-        len(ascii_host) > 253
-        or len(labels) < 2
-        or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)
-    ):
-        raise ValueError("Allowed page hostname is invalid.")
-    return ascii_host
+        return normalize_approved_host(value)
+    except InvalidValueObject as error:
+        raise ValueError(error.message) from error
 
 
 def _is_http_url(value: str) -> bool:

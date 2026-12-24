@@ -357,3 +357,65 @@ def test_malformed_content_type_is_denied_with_a_stable_reason() -> None:
     decision = evaluate(approved_source(), content_type="text/")
 
     assert decision.denial_reason is UsageDenialReason.INVALID_USE_REQUEST
+
+
+def approved_web_page_source() -> SourceAuthorization:
+    return SourceAuthorization.register("Official provider page").approve(
+        scope=ApprovedScope(
+            uses=frozenset(
+                {
+                    ApprovedUse(
+                        access_method=SourceAccessMethod.PUBLIC_WEB_PAGE,
+                        operation=SourceOperation.FETCH_DETAILS,
+                        content_type="text/html",
+                        purpose="opportunity_verification",
+                    )
+                }
+            )
+        ),
+        policy_reference="https://provider.example/terms",
+        policy_version="2026-12",
+        reviewed_at=NOW,
+        approved_hosts=frozenset({"provider.example"}),
+    )
+
+
+def evaluate_web_page(source: SourceAuthorization, destination_host: str | None):
+    return SourceUsagePolicy.evaluate(
+        source,
+        source_id=source.source_id,
+        operational_status=OperationalStatus.ENABLED,
+        method=SourceAccessMethod.PUBLIC_WEB_PAGE,
+        operation=SourceOperation.FETCH_DETAILS,
+        content_type="text/html",
+        purpose="opportunity_verification",
+        at=NOW,
+        destination_host=destination_host,
+    )
+
+
+def test_public_web_page_fetch_requires_the_exact_approved_host() -> None:
+    source = approved_web_page_source()
+
+    assert evaluate_web_page(source, "provider.example").allowed
+    assert evaluate_web_page(source, "PROVIDER.EXAMPLE.").allowed
+    assert evaluate_web_page(source, "apply.provider.example").denial_reason is (
+        UsageDenialReason.DESTINATION_HOST_NOT_APPROVED
+    )
+    assert evaluate_web_page(source, "provider.example.attacker.example").denial_reason is (
+        UsageDenialReason.DESTINATION_HOST_NOT_APPROVED
+    )
+
+
+def test_public_web_page_fetch_fails_closed_without_a_valid_approved_host() -> None:
+    source = approved_web_page_source()
+
+    assert evaluate_web_page(source, None).denial_reason is (
+        UsageDenialReason.DESTINATION_HOST_REQUIRED
+    )
+    assert evaluate_web_page(source, "https://provider.example/apply").denial_reason is (
+        UsageDenialReason.DESTINATION_HOST_NOT_APPROVED
+    )
+    assert evaluate_web_page(source, "127.0.0.1").denial_reason is (
+        UsageDenialReason.DESTINATION_HOST_NOT_APPROVED
+    )

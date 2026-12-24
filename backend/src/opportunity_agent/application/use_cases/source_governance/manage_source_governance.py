@@ -95,6 +95,7 @@ class ManageSourceGovernance:
         now = datetime.now(UTC)
         authorization = current.authorization.approve(
             scope=command.approved_scope,
+            approved_hosts=command.approved_hosts,
             policy_reference=command.policy_reference,
             policy_version=command.policy_version,
             reviewed_at=now,

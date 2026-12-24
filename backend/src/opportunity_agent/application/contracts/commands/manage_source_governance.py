@@ -32,6 +32,7 @@ class ApproveSourceCommand:
     policy_version: str
     change_reason: str
     review_due_at: datetime | None = None
+    approved_hosts: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
