@@ -13,6 +13,8 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    func,
+    literal_column,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -199,6 +201,12 @@ class CanonicalOpportunityVersionModel(Base):
             "ix_canonical_opportunity_versions_status_updated",
             "status",
             "updated_at",
+        ),
+        Index(
+            "ix_canonical_opportunity_versions_title_trgm",
+            func.lower(literal_column("title")).label("lower_title"),
+            postgresql_using="gin",
+            postgresql_ops={"lower_title": "gin_trgm_ops"},
         ),
     )
 

@@ -154,6 +154,22 @@ def source_models(item: SourceItem) -> tuple[SourceItemModel, SourceItemVersionM
     return parent, version
 
 
+def test_metadata_declares_indexes_created_by_historical_migrations() -> None:
+    version_indexes = {
+        index.name: index
+        for index in Base.metadata.tables["canonical_opportunity_versions"].indexes
+    }
+    cursor_indexes = {
+        index.name: index for index in Base.metadata.tables["source_discovery_cursors"].indexes
+    }
+
+    trigram = version_indexes["ix_canonical_opportunity_versions_title_trgm"]
+    assert trigram.dialect_options["postgresql"]["using"] == "gin"
+    assert str(trigram.expressions[0]) == "lower(title)"
+    assert trigram.dialect_options["postgresql"]["ops"] == {"lower_title": "gin_trgm_ops"}
+    assert "ix_source_discovery_cursors_updated_at" in cursor_indexes
+
+
 def test_catalog_tables_compile_with_versioned_parent_pointers_and_source_links() -> None:
     dialect = postgresql.dialect()
     expected = {

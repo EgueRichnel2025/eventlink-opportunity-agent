@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKeyConstraint, Integer, String, Uuid
+from sqlalchemy import CheckConstraint, DateTime, ForeignKeyConstraint, Index, Integer, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from opportunity_agent.persistence.models.base import Base
@@ -36,6 +36,7 @@ class SourceDiscoveryCursorModel(Base):
             name="fk_source_discovery_cursors_source",
             ondelete="RESTRICT",
         ),
+        Index("ix_source_discovery_cursors_updated_at", "updated_at"),
     )
 
     source_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
