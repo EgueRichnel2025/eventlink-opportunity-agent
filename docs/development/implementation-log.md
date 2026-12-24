@@ -1023,3 +1023,13 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Le workflow est relié au worker et la revue est exposée par l'API, mais il reste à effectuer un essai runtime contrôlé avec PostgreSQL/RabbitMQ/Dramatiq après application de la migration sur une base de test dédiée.
 - La protection DNS épinglée au transport couvre le fetcher de pages ; une politique egress au niveau infrastructure et l'extension de ces protections aux autres clients HTTP restent nécessaires.
 - Une entrée `approved_hosts` est une déclaration de gouvernance du projet, pas une preuve indépendante de propriété du domaine. L'inspection automatique ne certifie ni l'identité de l'organisateur ni l'authenticité d'un formulaire.
+
+
+## 24 décembre 2026 — transport DNS public-only partagé par les clients HTTP sortants
+
+- Le transport `PublicNetworkAsyncHTTPTransport` est maintenant utilisé par les clients HTTP par défaut de quatre adaptateurs sortants : fetcher de pages de candidature, RSS/Atom, Grants.gov et JWKS/OIDC.
+- Toute réponse DNS est vérifiée avant connexion ; une seule adresse privée, loopback, link-local, réservée ou non globale entraîne le refus de l'ensemble des résultats. Le socket est ensuite ouvert directement vers une adresse publique validée, sans deuxième résolution de nom ; le nom d'origine reste employé pour Host/TLS/SNI.
+- Les clients par défaut conservent `follow_redirects=False` et `trust_env=False`. Les limites de connexions restent spécifiques à chaque adaptateur.
+- Les clients explicitement injectés remplacent volontairement le transport par défaut et doivent être considérés comme des overrides de confiance ; les suites unitaires utilisent `httpx.MockTransport` à cette fin. Une politique réseau egress au niveau infrastructure reste nécessaire en défense en profondeur.
+- Test dédié : vérifie que les quatre clients par défaut sont tous construits avec `PublicNetworkAsyncHTTPTransport`. Tests combinés des connecteurs RSS/Atom, Grants.gov, JWKS/OIDC et du fetcher : 87 réussis ; test spécifique des clients par défaut : 1 réussi.
+- Validation globale finale : 631 tests réussis, 8 tests PostgreSQL ignorés faute de base dédiée ; Ruff lint OK ; contrôle de formatage de 306 fichiers OK ; Pyright complet à 0 erreur, 0 avertissement et 0 information.

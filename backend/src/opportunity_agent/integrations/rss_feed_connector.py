@@ -41,6 +41,9 @@ from opportunity_agent.domain.source_items.value_objects.source_identity import 
 from opportunity_agent.domain.source_items.value_objects.source_provenance import (
     SourceProvenance,
 )
+from opportunity_agent.integrations.common.http.public_network_transport import (
+    PublicNetworkAsyncHTTPTransport,
+)
 
 if TYPE_CHECKING:
     from xml.etree.ElementTree import Element
@@ -149,8 +152,9 @@ class RssFeedConnector:
 
     The endpoint is trusted deployment configuration, not a field from a discovery
     request. HTTPS is required by default; redirects and environment proxy settings
-    are disabled. Deployments must additionally enforce outbound network policy so
-    configured hostnames cannot resolve to private or infrastructure addresses.
+    are disabled. The default transport resolves once, rejects any private/reserved
+    DNS answer, and pins the socket to a verified globally routable address. An
+    injected HTTP client is an explicit trusted override of that default transport.
     """
 
     connector_id = "rss-atom-feed-v1"
@@ -185,10 +189,13 @@ class RssFeedConnector:
         self._content_type = normalized_content_type
         self._max_feed_bytes = max_feed_bytes
         self._http_client = http_client or httpx.AsyncClient(
+            transport=PublicNetworkAsyncHTTPTransport(
+                max_connections=4,
+                max_keepalive_connections=2,
+            ),
             timeout=httpx.Timeout(request_timeout_seconds),
             follow_redirects=False,
             trust_env=False,
-            limits=httpx.Limits(max_connections=4, max_keepalive_connections=2),
         )
         self._owns_http_client = http_client is None
 

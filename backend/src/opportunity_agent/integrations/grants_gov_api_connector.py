@@ -31,6 +31,9 @@ from opportunity_agent.domain.source_items.entities.source_item import (
 )
 from opportunity_agent.domain.source_items.value_objects.source_identity import SourceIdentity
 from opportunity_agent.domain.source_items.value_objects.source_provenance import SourceProvenance
+from opportunity_agent.integrations.common.http.public_network_transport import (
+    PublicNetworkAsyncHTTPTransport,
+)
 
 _SEARCH_URL = "https://api.grants.gov/v1/api/search2"
 _DETAIL_URL = "https://api.grants.gov/v1/api/fetchOpportunity"
@@ -89,7 +92,8 @@ class GrantsGovApiConnector:
 
     The connector never accepts URLs from API responses or task messages. It calls
     only the two documented Grants.gov endpoints and stores normalized source items
-    with their official public detail URL as provenance.
+    with their official public detail URL as provenance. Its default HTTP transport
+    pins DNS to globally routable addresses and rejects private/reserved answers.
     """
 
     connector_id = "grants-gov-api-v1"
@@ -117,10 +121,13 @@ class GrantsGovApiConnector:
         self._source_id = source_id
         self._max_results = max_results_per_discovery
         self._http_client = http_client or httpx.AsyncClient(
+            transport=PublicNetworkAsyncHTTPTransport(
+                max_connections=4,
+                max_keepalive_connections=2,
+            ),
             timeout=httpx.Timeout(request_timeout_seconds),
             follow_redirects=False,
             trust_env=False,
-            limits=httpx.Limits(max_connections=4, max_keepalive_connections=2),
         )
         self._owns_http_client = http_client is None
 

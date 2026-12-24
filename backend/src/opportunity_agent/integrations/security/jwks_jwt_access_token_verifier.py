@@ -18,6 +18,9 @@ from opportunity_agent.application.errors import (
     AccessTokenVerificationUnavailable,
     InvalidAccessToken,
 )
+from opportunity_agent.integrations.common.http.public_network_transport import (
+    PublicNetworkAsyncHTTPTransport,
+)
 
 _MAX_TOKEN_LENGTH = 16_384
 _MAX_JWKS_BYTES = 1_048_576
@@ -32,7 +35,9 @@ class JwksJwtAccessTokenVerifier:
     one refresh during the configured cooldown, allowing ordinary key rotation
     without making attacker-controlled key IDs an unbounded JWKS-fetch primitive.
     Redirects are disabled, the JWKS response is size-limited, and stale keys are
-    not used after the cache expires if the trusted endpoint is unavailable.
+    not used after the cache expires if the trusted endpoint is unavailable. Its
+    default HTTP transport pins DNS to globally routable addresses and rejects
+    private/reserved answers before opening a socket.
     """
 
     def __init__(
@@ -78,9 +83,13 @@ class JwksJwtAccessTokenVerifier:
             raise ValueError("Required OAuth scopes must be non-empty individual scope tokens.")
         self._required_scopes = frozenset(normalized_scopes)
         self._http_client = http_client or httpx.AsyncClient(
+            transport=PublicNetworkAsyncHTTPTransport(
+                max_connections=5,
+                max_keepalive_connections=2,
+            ),
             timeout=httpx.Timeout(request_timeout_seconds),
             follow_redirects=False,
-            limits=httpx.Limits(max_connections=5, max_keepalive_connections=2),
+            trust_env=False,
         )
         self._owns_http_client = http_client is None
         self._keys: dict[tuple[str, str], PyJWK] = {}
