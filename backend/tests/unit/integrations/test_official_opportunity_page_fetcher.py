@@ -138,3 +138,32 @@ async def test_unsafe_link_destinations_are_not_exposed(href: str) -> None:
         await client.aclose()
 
     assert page.links == ()
+
+
+@pytest.mark.parametrize(
+    ("destination_url", "expected"),
+    [
+        ("https://provider.example/application", True),
+        ("https://PROVIDER.EXAMPLE./apply", True),
+        ("https://apply.provider.example/form", False),
+        ("https://forms.external.example/provider", False),
+        ("https://provider.example.attacker.example/apply", False),
+        ("javascript:alert(1)", False),
+        ("https://user:pass@provider.example/apply", False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_same_host_destination_requires_exact_safe_host(
+    destination_url: str, expected: bool
+) -> None:
+    adapter, client = fetcher(
+        lambda request: httpx.Response(
+            200, headers={"content-type": "text/html"}, content=HTML
+        )
+    )
+    try:
+        page = await adapter.fetch("https://provider.example/fellowship")
+    finally:
+        await client.aclose()
+
+    assert page.is_same_host_destination(destination_url) is expected

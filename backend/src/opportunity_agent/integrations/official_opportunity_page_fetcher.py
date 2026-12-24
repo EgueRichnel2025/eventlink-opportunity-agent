@@ -35,6 +35,24 @@ class OfficialPageSnapshot:
     links: tuple[tuple[str, str], ...]
     bytes_received: int
 
+    def is_same_host_destination(self, destination_url: str) -> bool:
+        """Return whether a safe HTTP(S) destination has this page's exact host.
+
+        This deliberately does not treat subdomains or lookalike suffixes as
+        equivalent. A same-host result is only a URL relationship, not proof
+        that the page or application endpoint is authentic.
+        """
+        if not _is_http_url(destination_url):
+            return False
+        try:
+            page_host = urlsplit(self.final_url).hostname
+            destination_host = urlsplit(destination_url).hostname
+        except ValueError:
+            return False
+        if page_host is None or destination_host is None:
+            return False
+        return page_host.casefold().rstrip(".") == destination_host.casefold().rstrip(".")
+
 
 class _PageParser(HTMLParser):
     def __init__(self, base_url: str) -> None:
@@ -58,9 +76,10 @@ class _PageParser(HTMLParser):
             return
         if normalized == "title":
             self.in_title = True
-        elif normalized == "meta" and values.get("name", "").lower() == "description":
+        elif normalized == "meta":
+            meta_name = values.get("name")
             content = values.get("content")
-            if content:
+            if meta_name is not None and meta_name.lower() == "description" and content:
                 self.description = _normalize(content)
         elif normalized == "a" and values.get("href") and len(self.links) < _MAX_LINKS:
             from urllib.parse import urljoin
