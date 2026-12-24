@@ -724,6 +724,37 @@ class SqlAlchemyCanonicalOpportunityRepository:
         )
         return canonical_opportunity_from_models(aggregate, version, source_item_ids)
 
+    async def get_version(
+        self,
+        opportunity_id: EntityId,
+        version: int,
+    ) -> CanonicalOpportunity | None:
+        """Return one immutable canonical snapshot with the links attached by that version."""
+        if type(version) is not int or version < 1:
+            raise ValueError("Canonical opportunity version must be a positive integer.")
+        statement = (
+            select(CanonicalOpportunityModel, CanonicalOpportunityVersionModel)
+            .join(
+                CanonicalOpportunityVersionModel,
+                CanonicalOpportunityVersionModel.opportunity_id
+                == CanonicalOpportunityModel.opportunity_id,
+            )
+            .where(
+                CanonicalOpportunityModel.opportunity_id == _uuid(opportunity_id),
+                CanonicalOpportunityVersionModel.version == version,
+            )
+        )
+        result = await self._session.execute(statement)
+        row = result.one_or_none()
+        if row is None:
+            return None
+        aggregate, snapshot = row
+        source_item_ids = await self._source_links(
+            EntityId(aggregate.opportunity_id),
+            snapshot.version,
+        )
+        return canonical_opportunity_from_models(aggregate, snapshot, source_item_ids)
+
     async def list_current_for_source_item(
         self,
         source_item_id: EntityId,

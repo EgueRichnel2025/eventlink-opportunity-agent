@@ -780,6 +780,36 @@ def test_canonical_classification_snapshot_reads_legacy_explanation_only_evidenc
 
 
 @pytest.mark.asyncio
+async def test_get_version_returns_exact_historical_canonical_snapshot() -> None:
+    source_item_id = new_entity_id()
+    opportunity = make_opportunity({source_item_id})
+    aggregate = CanonicalOpportunityModel(
+        opportunity_id=opportunity.opportunity_id,
+        current_version=2,
+        current_status=opportunity.status.value,
+        created_at=opportunity.created_at,
+    )
+    snapshot = _opportunity_version_to_model(opportunity)
+    snapshot.version = 1
+    row_result = SimpleNamespace(one_or_none=Mock(return_value=(aggregate, snapshot)))
+    links_result = SimpleNamespace(
+        scalars=Mock(return_value=SimpleNamespace(all=Mock(return_value=[source_item_id])))
+    )
+    session = SimpleNamespace(execute=AsyncMock(side_effect=[row_result, links_result]))
+    repository = SqlAlchemyCanonicalOpportunityRepository(session)
+
+    restored = await repository.get_version(opportunity.opportunity_id, 1)
+
+    assert restored is not None
+    assert restored.opportunity_id == opportunity.opportunity_id
+    assert restored.version == opportunity.version
+    assert restored.source_item_ids == frozenset({source_item_id})
+    statement = session.execute.await_args_list[0].args[0]
+    compiled = str(statement.compile(dialect=postgresql.dialect()))
+    assert "canonical_opportunity_versions.version" in compiled
+
+
+@pytest.mark.asyncio
 async def test_get_linked_source_item_version_reads_current_snapshot_version() -> None:
     opportunity_id = new_entity_id()
     source_item_id = new_entity_id()
