@@ -20,6 +20,7 @@ from opportunity_agent.domain.shared.errors import InvalidValueObject
 from opportunity_agent.domain.source_governance.value_objects import normalize_approved_host
 from opportunity_agent.integrations.common.http.public_network_transport import (
     PublicNetworkAsyncHTTPTransport,
+    configured_egress_proxy_url,
 )
 
 _MAX_RESPONSE_BYTES = 2 * 1024 * 1024
@@ -153,6 +154,7 @@ class OfficialOpportunityPageFetcher:
         self._max_response_bytes = max_response_bytes
         self._client = http_client or httpx.AsyncClient(
             transport=PublicNetworkAsyncHTTPTransport(
+                proxy_url=configured_egress_proxy_url(),
                 max_connections=2,
                 max_keepalive_connections=1,
                 keepalive_expiry=5.0,

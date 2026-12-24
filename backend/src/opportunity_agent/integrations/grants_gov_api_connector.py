@@ -33,6 +33,7 @@ from opportunity_agent.domain.source_items.value_objects.source_identity import 
 from opportunity_agent.domain.source_items.value_objects.source_provenance import SourceProvenance
 from opportunity_agent.integrations.common.http.public_network_transport import (
     PublicNetworkAsyncHTTPTransport,
+    configured_egress_proxy_url,
 )
 
 _SEARCH_URL = "https://api.grants.gov/v1/api/search2"
@@ -122,6 +123,7 @@ class GrantsGovApiConnector:
         self._max_results = max_results_per_discovery
         self._http_client = http_client or httpx.AsyncClient(
             transport=PublicNetworkAsyncHTTPTransport(
+                proxy_url=configured_egress_proxy_url(),
                 max_connections=4,
                 max_keepalive_connections=2,
             ),

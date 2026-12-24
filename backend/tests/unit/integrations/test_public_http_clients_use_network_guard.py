@@ -55,3 +55,42 @@ async def test_all_default_outbound_clients_use_public_only_transport() -> None:
         await rss.aclose()
         await pages.aclose()
         await jwks.aclose()
+
+
+@pytest.mark.asyncio
+async def test_all_default_outbound_clients_use_configured_egress_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("EVENTLINK_EGRESS_PROXY_URL", "http://egress:3128")
+    grants = GrantsGovApiConnector(source_id=new_entity_id())
+    rss = RssFeedConnector(
+        source_id=new_entity_id(),
+        feed_url="https://feed.example.test/opportunities.xml",
+    )
+    pages = OfficialOpportunityPageFetcher(allowed_hosts=("pages.example.test",))
+    jwks = JwksJwtAccessTokenVerifier(
+        issuer="https://identity.example.test/realms/eventlink",
+        audience="eventlink-api",
+        jwks_url="https://identity.example.test/realms/eventlink/protocol/openid-connect/certs",
+    )
+
+    try:
+        clients = (
+            (grants, "_http_client"),
+            (rss, "_http_client"),
+            (pages, "_client"),
+            (jwks, "_http_client"),
+        )
+        transports = tuple(
+            configured_transport(adapter, client_attribute) for adapter, client_attribute in clients
+        )
+        assert all(
+            isinstance(transport, PublicNetworkAsyncHTTPTransport) for transport in transports
+        )
+        assert all(vars(transport).get("_proxy_transport") is not None for transport in transports)
+        assert all(vars(transport).get("_pool") is None for transport in transports)
+    finally:
+        await grants.aclose()
+        await rss.aclose()
+        await pages.aclose()
+        await jwks.aclose()

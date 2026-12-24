@@ -2,7 +2,7 @@
 
 import socket
 from collections.abc import Iterable
-from typing import cast
+from typing import Any, cast
 
 import anyio
 import httpcore
@@ -12,6 +12,7 @@ import pytest
 from opportunity_agent.integrations.common.http.public_network_transport import (
     PublicNetworkAsyncHTTPTransport,
     PublicOnlyAsyncNetworkBackend,
+    configured_egress_proxy_url,
 )
 
 
@@ -85,7 +86,7 @@ async def test_backend_rejects_mixed_public_and_private_dns_answers_before_conne
 
     monkeypatch.setattr(anyio, "getaddrinfo", resolve)
 
-    with pytest.raises(httpcore.ConnectError, match="private or reserved"):
+    with pytest.raises(httpcore.ConnectError, match="private, reserved or non-unicast"):
         await PublicOnlyAsyncNetworkBackend(backend=backend).connect_tcp(
             host="approved.example",
             port=443,
@@ -95,7 +96,19 @@ async def test_backend_rejects_mixed_public_and_private_dns_answers_before_conne
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("address", ["10.0.0.8", "169.254.1.2", "192.0.2.20", "::1"])
+@pytest.mark.parametrize(
+    "address",
+    [
+        "10.0.0.8",
+        "169.254.1.2",
+        "192.0.2.20",
+        "224.0.0.1",
+        "239.255.255.250",
+        "255.255.255.255",
+        "::1",
+        "ff02::1",
+    ],
+)
 async def test_backend_rejects_non_public_address_ranges(
     monkeypatch: pytest.MonkeyPatch,
     address: str,
@@ -107,7 +120,7 @@ async def test_backend_rejects_non_public_address_ranges(
 
     monkeypatch.setattr(anyio, "getaddrinfo", resolve)
 
-    with pytest.raises(httpcore.ConnectError, match="private or reserved"):
+    with pytest.raises(httpcore.ConnectError, match="private, reserved or non-unicast"):
         await PublicOnlyAsyncNetworkBackend(backend=backend).connect_tcp(
             host="approved.example",
             port=443,
@@ -120,7 +133,12 @@ async def test_backend_rejects_non_public_address_ranges(
 async def test_backend_fails_closed_when_dns_returns_no_addresses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def resolve(_host: str, _port: int, *, type: int):
+    async def resolve(
+        _host: str,
+        _port: int,
+        *,
+        type: int,
+    ) -> list[tuple[Any, ...]]:
         return []
 
     monkeypatch.setattr(anyio, "getaddrinfo", resolve)
@@ -144,5 +162,44 @@ async def test_httpx_transport_blocks_private_dns_before_opening_a_socket(
         transport=PublicNetworkAsyncHTTPTransport(),
         trust_env=False,
     ) as client:
-        with pytest.raises(httpx.NetworkError, match="private or reserved"):
+        with pytest.raises(httpx.NetworkError, match="private, reserved or non-unicast"):
             await client.get("https://approved.example/health")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://egress:3128",
+        "socks5://egress:1080",
+        "http://user:password@egress:3128",
+        "http://egress:3128/path",
+        "http://egress",
+        "http://egress:70000",
+    ],
+)
+def test_configured_egress_proxy_rejects_unsafe_or_ambiguous_urls(
+    monkeypatch: pytest.MonkeyPatch,
+    value: str,
+) -> None:
+    monkeypatch.setenv("EVENTLINK_EGRESS_PROXY_URL", value)
+
+    with pytest.raises(ValueError):
+        configured_egress_proxy_url()
+
+
+def test_configured_egress_proxy_accepts_internal_http_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("EVENTLINK_EGRESS_PROXY_URL", "http://egress:3128")
+
+    assert configured_egress_proxy_url() == "http://egress:3128"
+
+
+@pytest.mark.asyncio
+async def test_transport_can_be_constructed_with_the_internal_egress_proxy() -> None:
+    transport = PublicNetworkAsyncHTTPTransport(proxy_url="http://egress:3128")
+    try:
+        assert vars(transport).get("_proxy_transport") is not None
+        assert vars(transport).get("_pool") is None
+    finally:
+        await transport.aclose()

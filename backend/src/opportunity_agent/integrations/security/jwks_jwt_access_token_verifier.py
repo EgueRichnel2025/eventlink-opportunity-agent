@@ -20,6 +20,7 @@ from opportunity_agent.application.errors import (
 )
 from opportunity_agent.integrations.common.http.public_network_transport import (
     PublicNetworkAsyncHTTPTransport,
+    configured_egress_proxy_url,
 )
 
 _MAX_TOKEN_LENGTH = 16_384
@@ -84,6 +85,7 @@ class JwksJwtAccessTokenVerifier:
         self._required_scopes = frozenset(normalized_scopes)
         self._http_client = http_client or httpx.AsyncClient(
             transport=PublicNetworkAsyncHTTPTransport(
+                proxy_url=configured_egress_proxy_url(),
                 max_connections=5,
                 max_keepalive_connections=2,
             ),

@@ -43,6 +43,7 @@ from opportunity_agent.domain.source_items.value_objects.source_provenance impor
 )
 from opportunity_agent.integrations.common.http.public_network_transport import (
     PublicNetworkAsyncHTTPTransport,
+    configured_egress_proxy_url,
 )
 
 if TYPE_CHECKING:
@@ -190,6 +191,7 @@ class RssFeedConnector:
         self._max_feed_bytes = max_feed_bytes
         self._http_client = http_client or httpx.AsyncClient(
             transport=PublicNetworkAsyncHTTPTransport(
+                proxy_url=configured_egress_proxy_url(),
                 max_connections=4,
                 max_keepalive_connections=2,
             ),

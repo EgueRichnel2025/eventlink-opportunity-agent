@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import ipaddress
+import os
 import socket
 import ssl
 from collections.abc import AsyncIterable, AsyncIterator, Iterable
 from typing import Protocol, cast
+from urllib.parse import urlsplit
 
 import anyio
 import httpcore
@@ -50,9 +52,9 @@ class PublicOnlyAsyncNetworkBackend(httpcore.AsyncNetworkBackend):
                 raise httpcore.ConnectError(
                     "Destination hostname resolved to an invalid address."
                 ) from error
-            if not address.is_global:
+            if not address.is_global or address.is_multicast or address.is_unspecified:
                 raise httpcore.ConnectError(
-                    "Destination hostname resolved to a private or reserved address."
+                    "Destination hostname resolved to a private, reserved or non-unicast address."
                 )
             if address not in addresses:
                 addresses.append(address)
@@ -113,8 +115,39 @@ class _HttpcoreResponseStream(httpx.AsyncByteStream):
         await self._stream.aclose()
 
 
+def _validate_egress_proxy_url(value: str) -> str:
+    """Validate the internal HTTP proxy endpoint without consulting environment state."""
+    try:
+        parsed = urlsplit(value)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError as error:
+        raise ValueError("EVENTLINK_EGRESS_PROXY_URL is invalid.") from error
+    if (
+        parsed.scheme != "http"
+        or hostname is None
+        or port is None
+        or not 1 <= port <= 65535
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(
+            "EVENTLINK_EGRESS_PROXY_URL must be an internal http://host:port endpoint."
+        )
+    return value
+
+
+def configured_egress_proxy_url() -> str | None:
+    """Read the optional internal Egress proxy endpoint, failing closed if malformed."""
+    value = os.environ.get("EVENTLINK_EGRESS_PROXY_URL", "").strip()
+    return _validate_egress_proxy_url(value) if value else None
+
+
 class PublicNetworkAsyncHTTPTransport(httpx.AsyncBaseTransport):
-    """Small HTTPX adapter around an httpcore pool with DNS pinning enabled."""
+    """HTTPX transport using either a trusted Egress proxy or direct DNS pinning."""
 
     def __init__(
         self,
@@ -122,24 +155,47 @@ class PublicNetworkAsyncHTTPTransport(httpx.AsyncBaseTransport):
         max_connections: int = 2,
         max_keepalive_connections: int = 1,
         keepalive_expiry: float = 5.0,
+        proxy_url: str | None = None,
     ) -> None:
         if max_connections < 1 or not 0 <= max_keepalive_connections <= max_connections:
             raise ValueError("HTTP connection limits are invalid.")
         if keepalive_expiry < 0:
             raise ValueError("HTTP keep-alive expiry must not be negative.")
-        self._pool = httpcore.AsyncConnectionPool(
-            ssl_context=ssl.create_default_context(),
-            max_connections=max_connections,
-            max_keepalive_connections=max_keepalive_connections,
-            keepalive_expiry=keepalive_expiry,
-            http1=True,
-            http2=False,
-            retries=0,
-            network_backend=PublicOnlyAsyncNetworkBackend(),
-        )
+        self._proxy_transport: httpx.AsyncHTTPTransport | None = None
+        self._pool: httpcore.AsyncConnectionPool | None = None
+        if proxy_url is not None:
+            _validate_egress_proxy_url(proxy_url)
+            self._proxy_transport = httpx.AsyncHTTPTransport(
+                verify=ssl.create_default_context(),
+                proxy=proxy_url,
+                trust_env=False,
+                limits=httpx.Limits(
+                    max_connections=max_connections,
+                    max_keepalive_connections=max_keepalive_connections,
+                    keepalive_expiry=keepalive_expiry,
+                ),
+                http1=True,
+                http2=False,
+                retries=0,
+            )
+        else:
+            self._pool = httpcore.AsyncConnectionPool(
+                ssl_context=ssl.create_default_context(),
+                max_connections=max_connections,
+                max_keepalive_connections=max_keepalive_connections,
+                keepalive_expiry=keepalive_expiry,
+                http1=True,
+                http2=False,
+                retries=0,
+                network_backend=PublicOnlyAsyncNetworkBackend(),
+            )
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        """Execute one HTTPX request through the pinned-address httpcore pool."""
+        """Execute a request through the configured public-only network backend."""
+        if self._proxy_transport is not None:
+            return await self._proxy_transport.handle_async_request(request)
+        if self._pool is None:
+            raise RuntimeError("Public network transport has no configured backend.")
         core_request = httpcore.Request(
             method=request.method,
             url=httpcore.URL(
@@ -169,4 +225,7 @@ class PublicNetworkAsyncHTTPTransport(httpx.AsyncBaseTransport):
 
     async def aclose(self) -> None:
         """Close all pooled connections."""
-        await self._pool.aclose()
+        if self._proxy_transport is not None:
+            await self._proxy_transport.aclose()
+        if self._pool is not None:
+            await self._pool.aclose()
