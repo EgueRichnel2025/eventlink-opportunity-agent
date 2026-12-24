@@ -5,15 +5,27 @@ from decimal import Decimal
 from typing import Protocol
 
 from opportunity_agent.domain.matching.entities.cannot_link_constraint import CannotLinkConstraint
+from opportunity_agent.domain.matching.entities.match_basis import MatchBasis
 from opportunity_agent.domain.matching.entities.opportunity_match_decision import (
     OpportunityMatchDecision,
 )
 from opportunity_agent.domain.matching.value_objects.match_candidate import MatchCandidate
+from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
 from opportunity_agent.domain.shared.identifiers import EntityId
 
 
 class OpportunityMatchDecisionRepository(Protocol):
     """Append-only storage for reviewed or policy-produced match decisions."""
+
+    async def find_equivalent(
+        self,
+        opportunity_a_id: EntityId,
+        opportunity_b_id: EntityId,
+        outcome: MatchOutcome,
+        basis: tuple[MatchBasis, ...],
+    ) -> OpportunityMatchDecision | None:
+        """Find an identical decision basis, serializing concurrent pair evaluations."""
+        ...
 
     async def add(self, decision: OpportunityMatchDecision) -> None:
         """Append a decision without overwriting earlier audit records."""

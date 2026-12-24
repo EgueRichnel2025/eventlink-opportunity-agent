@@ -31,6 +31,27 @@ class RecordOpportunityMatchDecision:
     ) -> RecordOpportunityMatchDecisionResult:
         """Record a decision atomically with a new constraint when distinctness is proven."""
         async with self._unit_of_work as transaction:
+            existing = await transaction.match_decisions.find_equivalent(
+                command.opportunity_a_id,
+                command.opportunity_b_id,
+                command.outcome,
+                command.basis,
+            )
+            if existing is not None:
+                constraints = (
+                    await transaction.cannot_link_constraints.list_active_for_pair(
+                        command.opportunity_a_id,
+                        command.opportunity_b_id,
+                    )
+                    if command.outcome is MatchOutcome.DISTINCT_OPPORTUNITY
+                    else ()
+                )
+                return RecordOpportunityMatchDecisionResult(
+                    decision=existing,
+                    cannot_link_constraint=constraints[0] if constraints else None,
+                    already_recorded=True,
+                )
+
             active_constraints = await transaction.cannot_link_constraints.list_active_for_pair(
                 command.opportunity_a_id,
                 command.opportunity_b_id,

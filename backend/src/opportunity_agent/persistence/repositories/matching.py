@@ -200,6 +200,44 @@ class SqlAlchemyOpportunityMatchDecisionRepository(OpportunityMatchDecisionRepos
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    async def find_equivalent(
+        self,
+        opportunity_a_id: EntityId,
+        opportunity_b_id: EntityId,
+        outcome: MatchOutcome,
+        basis: tuple[MatchBasis, ...],
+    ) -> OpportunityMatchDecision | None:
+        """Serialize pair decisions and find the same outcome with the same proof basis."""
+        first, second = sorted(
+            (_uuid(opportunity_a_id), _uuid(opportunity_b_id)),
+            key=lambda identifier: identifier.int,
+        )
+        pair_key = f"{first.hex}:{second.hex}"
+        await self._session.execute(
+            text(
+                "SELECT pg_advisory_xact_lock("
+                "hashtextextended('matching-cannot-link:' || :pair_key, 0))"
+            ),
+            {"pair_key": pair_key},
+        )
+        statement = (
+            select(OpportunityMatchDecisionModel)
+            .where(
+                OpportunityMatchDecisionModel.opportunity_a_id == first,
+                OpportunityMatchDecisionModel.opportunity_b_id == second,
+                OpportunityMatchDecisionModel.outcome == outcome.value,
+                OpportunityMatchDecisionModel.basis == _basis_to_json(basis),
+            )
+            .order_by(
+                OpportunityMatchDecisionModel.decided_at.desc(),
+                OpportunityMatchDecisionModel.decision_id,
+            )
+            .limit(1)
+        )
+        result = await self._session.execute(statement)
+        model = result.scalar_one_or_none()
+        return decision_from_model(model) if model is not None else None
+
     async def add(self, decision: OpportunityMatchDecision) -> None:
         self._session.add(_decision_to_model(decision))
         await self._session.flush()

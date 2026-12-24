@@ -700,3 +700,28 @@ async def test_candidate_retrieval_maps_trigram_and_structured_signals() -> None
     assert "gin_trgm_ops" not in sql
     assert "canonical_opportunity_source_links" in sql
     assert "canonical_opportunities.current_version" in sql
+
+
+@pytest.mark.asyncio
+async def test_decision_repository_finds_equivalent_outcome_and_basis() -> None:
+    decision = make_decision()
+    stored = _decision_to_model(decision)
+    lock_result = SimpleNamespace()
+    query_result = SimpleNamespace(scalar_one_or_none=Mock(return_value=stored))
+    session = Mock()
+    session.execute = AsyncMock(side_effect=[lock_result, query_result])
+    repository = SqlAlchemyOpportunityMatchDecisionRepository(session)
+
+    found = await repository.find_equivalent(
+        decision.opportunity_b_id,
+        decision.opportunity_a_id,
+        decision.outcome,
+        decision.basis,
+    )
+
+    assert found == decision
+    assert session.execute.await_count == 2
+    statement = session.execute.await_args_list[1].args[0]
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    assert "opportunity_match_decisions.opportunity_a_id" in sql
+    assert "opportunity_match_decisions.basis" in sql

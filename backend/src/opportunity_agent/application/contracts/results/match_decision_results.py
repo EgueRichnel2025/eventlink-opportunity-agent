@@ -14,6 +14,7 @@ class RecordOpportunityMatchDecisionResult:
 
     decision: OpportunityMatchDecision
     cannot_link_constraint: CannotLinkConstraint | None
+    already_recorded: bool = False
 
 
 @dataclass(frozen=True, slots=True)

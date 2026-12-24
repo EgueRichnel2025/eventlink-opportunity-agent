@@ -68,6 +68,25 @@ class MemoryMatchDecisionRepository:
     def __init__(self) -> None:
         self.decisions: list[OpportunityMatchDecision] = []
 
+    async def find_equivalent(
+        self,
+        opportunity_a_id: EntityId,
+        opportunity_b_id: EntityId,
+        outcome: MatchOutcome,
+        basis: tuple[MatchBasis, ...],
+    ) -> OpportunityMatchDecision | None:
+        pair = {opportunity_a_id, opportunity_b_id}
+        return next(
+            (
+                item
+                for item in self.decisions
+                if {item.opportunity_a_id, item.opportunity_b_id} == pair
+                and item.outcome is outcome
+                and item.basis == basis
+            ),
+            None,
+        )
+
     async def add(self, decision: OpportunityMatchDecision) -> None:
         self.decisions.append(decision)
 
@@ -515,3 +534,32 @@ async def test_release_use_case_rejects_non_unique_current_pair_state() -> None:
     assert len(unit_of_work.match_decisions.decisions) == 1
     assert unit_of_work.commit_count == 1
     assert unit_of_work.rollback_count == 1
+
+
+@pytest.mark.asyncio
+async def test_identical_pair_outcome_and_assertion_basis_are_recorded_only_once() -> None:
+    unit_of_work = MemoryMatchingUnitOfWork()
+    use_case = RecordOpportunityMatchDecision(unit_of_work)
+    first = new_entity_id()
+    second = new_entity_id()
+    basis = make_basis(MatchCriterion.CONFLICTING_TRUSTED_EVENT_IDENTIFIERS)
+    command = RecordOpportunityMatchDecisionCommand(
+        opportunity_a_id=first,
+        opportunity_b_id=second,
+        outcome=MatchOutcome.DISTINCT_OPPORTUNITY,
+        basis=(basis,),
+        rationale="The official identifiers differ.",
+        requested_by="grants-gov-identity-policy-v1",
+        authority=DecisionAuthority.DETERMINISTIC_POLICY,
+        decided_at=NOW,
+    )
+
+    first_result = await use_case.execute(command)
+    repeated_result = await use_case.execute(command)
+
+    assert repeated_result.decision == first_result.decision
+    assert repeated_result.already_recorded is True
+    assert repeated_result.cannot_link_constraint == first_result.cannot_link_constraint
+    assert len(unit_of_work.match_decisions.decisions) == 1
+    assert len(unit_of_work.cannot_link_constraints.revisions) == 1
+    assert unit_of_work.commit_count == 1
