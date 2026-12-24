@@ -1056,3 +1056,14 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Les deux tests d'intégration page-review nettoient le graphe de catalogue de leur base `*_test` avant/après exécution ; après test, les tables de vérification, de revue, source et de gouvernance concernées sont vides.
 - La migration `0013_source_hosts_gin` a été appliquée sur `eventlink_page_verification_test`; PostgreSQL confirme l'index GIN `jsonb_path_ops` et la version `0013_source_hosts_gin`.
 - Validation ciblée avant la suite complète : 63 tests unitaires de persistance/gouvernance réussis ; 2 tests d'intégration PostgreSQL réussis. Le test du worker valide l'orchestration applicative avec PostgreSQL, mais pas encore le processus Dramatiq/RabbitMQ démarré comme service.
+
+
+## 24 décembre 2026 — smoke test runtime du worker Dramatiq/RabbitMQ
+
+- Construction locale d'une image éphémère `eventlink-opportunity-agent:worker-smoke` depuis la branche courante ; aucune reconstruction de l'image Compose `:local` et aucun redémarrage du worker applicatif.
+- Création d'un vhost RabbitMQ temporaire `eventlink_worker_smoke`, avec permissions limitées au compte applicatif. Un processus Dramatiq éphémère (1 processus, 1 thread) a démarré avec ce vhost.
+- Publication d'un message réel `check_source_connector_health` avec un UUID volontairement absent de `SOURCE_CONNECTOR_*`. Le consumer a reçu le message et le log applicatif a enregistré `Source connector task skipped because the source is not configured.`
+- Le chemin de refus vérifie la configuration du connecteur avant de construire le moteur SQL ou d'ouvrir une session ; ce smoke test n'a donc déclenché ni requête PostgreSQL, ni HTTP, ni collecte. Les trois queues Dramatiq (`source-connectors`, `source-connectors.DQ`, `source-connectors.XQ`) ont été observées à 0 message prêt et 0 non acquitté après traitement.
+- Le premier consumer a rencontré un 404 transitoire sur la queue de délai au démarrage du vhost neuf ; Dramatiq a réessayé, les queues ont été déclarées et la tâche a ensuite été consommée correctement. Aucun message n'est resté en attente.
+- Nettoyage effectué : conteneur worker éphémère, image locale `worker-smoke` et vhost RabbitMQ supprimés. Les services Compose normaux sont restés actifs sans redémarrage. La base de test dédiée reste à `0013_source_hosts_gin`; les tables de test de page et de source sont vides après nettoyage.
+- Portée du test : validation du démarrage worker, connexion RabbitMQ, consommation d'un message et chemin de source absente. Le flux métier complet de vérification est validé séparément par son test d'intégration PostgreSQL (fetcher simulé, autorisation actuelle, persistance `UNCONFIRMED`) ; aucune collecte Internet réelle n'a été effectuée.
