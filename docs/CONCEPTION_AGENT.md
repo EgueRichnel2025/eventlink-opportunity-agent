@@ -10269,3 +10269,11 @@ Cette section actualise les constats historiques des audits précédents. En cas
 La priorité immédiate est de terminer le parcours de revue des liens officiels de candidature : définir son contrat applicatif, vérifier l'autorisation de la source et de la destination avant toute requête, exploiter le résultat borné du fetcher, conserver la preuve et la décision sans confondre correspondance d'hôte et authenticité, puis tester les cas de redirection, de refus, de liens externes et d'indisponibilité. L'activation de la collecte doit rester bloquée lorsqu'une permission manque ou que l'identité de la destination est ambiguë.
 
 Après cette tranche, reprendre l'élargissement des sources approuvées et mesurer leur couverture réelle avant d'activer un nouveau fournisseur de recherche.
+
+### Inspection des pages candidates — orchestration applicative
+
+Le cas d'utilisation `InspectOfficialOpportunityPage` relie désormais le Source Registry au fetcher : il reçoit l'identifiant explicite de la source opératrice du domaine cible, charge sa dernière autorisation et son état opérationnel, puis exige l'autorisation `PUBLIC_WEB_PAGE / FETCH_DETAILS` pour l'hôte exact avant tout accès réseau. L'autorisation du flux RSS découvreur ne peut donc pas être réutilisée pour un lien tiers.
+
+Après inspection, la page est transformée en publication d'observation versionnée et sa persistance passe par le cas d'utilisation d'ingestion, qui contrôle indépendamment le droit `STORE_CONTENT`. La provenance et une empreinte couvrant les éléments visibles et les liens sont conservées. Cette observation n'est pas une certification de propriété du domaine ni d'authenticité du formulaire.
+
+**Ce qui reste avant activation complète :** exposer ce cas d'utilisation dans un workflow/API/worker; persister les états de vérification et les décisions de revue; ajouter une protection réseau DNS/egress contre les IP privées/réservées et le DNS rebinding; tester le workflow bout en bout avec des autorisations réelles et les redirections/inaccessibilités.

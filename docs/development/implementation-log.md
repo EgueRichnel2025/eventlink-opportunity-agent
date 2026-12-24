@@ -961,3 +961,12 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Une source agrégatrice (par exemple un flux RSS) ne peut pas conférer d'autorisation sur le domaine tiers vers lequel pointe une opportunité.
 - La politique applicative et l'allow-list ne remplacent pas la protection DNS/egress contre les résolutions vers des adresses privées/réservées.
 - La migration a été validée en génération SQL hors ligne uniquement ; aucune base locale ou de test n'a été migrée, et aucun service Compose n'a été redéployé.
+
+## 24 décembre 2026 — orchestration applicative de l'inspection des pages
+
+- Ajout du cas d'utilisation `InspectOfficialOpportunityPage` : il reçoit explicitement l'identifiant de la source opératrice du domaine, charge sa révision d'autorisation courante et son état opérationnel, puis applique `PUBLIC_WEB_PAGE / FETCH_DETAILS` avec le nom d'hôte exact avant toute requête réseau.
+- Le domaine du flux RSS découvreur n'est jamais utilisé comme autorisation implicite pour le domaine externe de candidature.
+- Après récupération, la page est convertie en publication d'observation versionnée avec provenance `official_opportunity_page_fetcher`, empreinte SHA-256 couvrant titre, description, texte visible et liens. La persistance passe par `PersistNormalizedSourceItem`, qui revérifie séparément le droit `STORE_CONTENT`.
+- La limitation de confiance est inscrite dans l'évaluation de complétude : une observation HTML ne certifie ni la propriété du domaine ni l'authenticité du formulaire.
+- Validation : 129 tests ciblés réussis, Ruff OK, Pyright ciblé à 0 erreur.
+- Limites restantes : le cas d'utilisation n'est pas encore exposé par une route/API ou un worker; les états explicites `CONFIRMED / UNCONFIRMED / INACCESSIBLE / AMBIGUOUS` et la décision humaine ne sont pas encore persistés comme workflow distinct; la protection DNS/egress contre les résolutions privées et le DNS rebinding reste à implémenter avant activation réseau en production.
