@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.schema import CreateTable
+from sqlalchemy.schema import CreateIndex, CreateTable
 
 from opportunity_agent.domain.shared.errors import InvalidValueObject, InvariantViolation
 from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
@@ -465,3 +465,15 @@ async def test_find_current_approved_by_host_rejects_invalid_destination_host() 
         )
 
     session.execute.assert_not_awaited()
+
+
+def test_approved_hosts_has_gin_index_for_jsonb_containment() -> None:
+    indexes = {index.name: index for index in SourceAuthorizationVersionModel.__table__.indexes}
+    approved_hosts = indexes["ix_source_authorization_versions_approved_hosts_gin"]
+
+    assert approved_hosts.dialect_options["postgresql"]["using"] == "gin"
+    assert approved_hosts.dialect_options["postgresql"]["ops"] == {
+        "approved_hosts": "jsonb_path_ops"
+    }
+    compiled = str(CreateIndex(approved_hosts).compile(dialect=postgresql.dialect()))
+    assert "USING gin (approved_hosts jsonb_path_ops)" in compiled

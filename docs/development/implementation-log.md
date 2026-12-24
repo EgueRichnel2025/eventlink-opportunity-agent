@@ -1045,3 +1045,14 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Tests PostgreSQL de persistance : 9 réussis (8 existants + le test de vérification/revue).
 - Suite complète avec PostgreSQL dédié et environnement isolé (`env -i`) : **640 tests réussis, 0 ignoré, 0 échec** en 12,95 s. Ruff lint OK ; 307 fichiers formatés ; Pyright complet à 0 erreur, 0 avertissement, 0 information.
 - La base `eventlink_page_verification_test` est à jour jusqu'à `0012_page_verification`. Le test nettoie le graphe de catalogue qu'il crée pour permettre les relances. Il reste à faire un essai runtime du worker/RabbitMQ avec une source de test autorisée ; aucun service n'a été relancé ni aucune collecte activée.
+
+
+## 24 décembre 2026 — index GIN et exercice PostgreSQL du worker de vérification
+
+- Ajout de la migration `0013_source_hosts_gin`, qui crée `ix_source_authorization_versions_approved_hosts_gin` avec `USING gin (approved_hosts jsonb_path_ops)`. Elle accélère le prédicat JSONB `approved_hosts @> [...]` utilisé pour résoudre le propriétaire déclaré d'un domaine.
+- Le mapping SQLAlchemy et les tests de persistance déclarent le même index et son opérateur `jsonb_path_ops`.
+- Le test d'intégration PostgreSQL vérifie la définition réelle de l'index dans `pg_indexes`, la normalisation casse/point terminal du hostname et l'absence de correspondance implicite pour un sous-domaine.
+- Ajout d'un test d'intégration du worker qui utilise une autorisation et un état opérationnel réellement persistés dans PostgreSQL, injecte un fetcher HTML simulé, appelle `SourceConnectorTaskService.inspect_application_page`, puis vérifie la publication de page enregistrée et l'état `UNCONFIRMED`. Aucune requête à un domaine externe n'est effectuée.
+- Les deux tests d'intégration page-review nettoient le graphe de catalogue de leur base `*_test` avant/après exécution ; après test, les tables de vérification, de revue, source et de gouvernance concernées sont vides.
+- La migration `0013_source_hosts_gin` a été appliquée sur `eventlink_page_verification_test`; PostgreSQL confirme l'index GIN `jsonb_path_ops` et la version `0013_source_hosts_gin`.
+- Validation ciblée avant la suite complète : 63 tests unitaires de persistance/gouvernance réussis ; 2 tests d'intégration PostgreSQL réussis. Le test du worker valide l'orchestration applicative avec PostgreSQL, mais pas encore le processus Dramatiq/RabbitMQ démarré comme service.

@@ -99,6 +99,12 @@ class SourceAuthorizationVersionModel(Base):
             "review_due_at",
             postgresql_where=(mapped_column("review_due_at", DateTime(timezone=True)).is_not(None)),
         ),
+        Index(
+            "ix_source_authorization_versions_approved_hosts_gin",
+            "approved_hosts",
+            postgresql_using="gin",
+            postgresql_ops={"approved_hosts": "jsonb_path_ops"},
+        ),
     )
 
     source_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)

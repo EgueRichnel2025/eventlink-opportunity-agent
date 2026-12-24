@@ -194,7 +194,7 @@ class SourceConnectorTaskService:
                 OpportunityProjectionOutcome.UNCHANGED,
             }:
                 if projection_result.opportunity.application_url is not None:
-                    await self._inspect_application_page(
+                    await self.inspect_application_page(
                         opportunity_id=projection_result.opportunity.opportunity_id,
                         opportunity_version=projection_result.opportunity.version.value,
                         application_url=projection_result.opportunity.application_url,
@@ -339,7 +339,7 @@ class SourceConnectorTaskService:
             )
         )
 
-    async def _inspect_application_page(
+    async def inspect_application_page(
         self,
         *,
         opportunity_id: EntityId,

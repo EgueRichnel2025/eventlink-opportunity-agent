@@ -15,6 +15,7 @@ from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from opportunity_agent.domain.opportunities.entities.page_verification import (
     OpportunityPageReviewDecision,
@@ -35,6 +36,17 @@ from opportunity_agent.persistence.repositories.source_authorizations import (
 )
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
+
+
+async def _clean_dedicated_test_database(engine: AsyncEngine) -> None:
+    """Clear this integration suite's catalogue graph in the dedicated *_test DB."""
+    async with engine.begin() as connection:
+        await connection.execute(
+            text(
+                "TRUNCATE TABLE source_items, canonical_opportunities, "
+                "source_authorizations CASCADE"
+            )
+        )
 
 
 @pytest.mark.asyncio
@@ -72,24 +84,13 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
 
     engine = create_postgres_async_engine(url)
     session_factory = create_async_session_factory(engine)
-
-    async def clean_dedicated_test_database() -> None:
-        """Clear this integration suite's catalogue graph in the dedicated *_test DB."""
-        async with engine.begin() as connection:
-            await connection.execute(
-                text(
-                    "TRUNCATE TABLE source_items, canonical_opportunities, "
-                    "source_authorizations CASCADE"
-                )
-            )
-
     opportunity_id = new_entity_id()
     operator_source_id = new_entity_id()
     page_source_item_id = new_entity_id()
     now = datetime.now(UTC)
     page_url = "https://funder.example.test/calls/summer-research"
     try:
-        await clean_dedicated_test_database()
+        await _clean_dedicated_test_database(engine)
         async with engine.begin() as connection:
             # The verification points to exact immutable parent versions. Seed those
             # versioned aggregates in one transaction so deferred current-version FKs hold.
@@ -196,6 +197,18 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
         assert exact_matches[0].authorization.approved_hosts == frozenset({"funder.example.test"})
         assert subdomain_matches == ()
 
+        async with engine.connect() as connection:
+            index_definition = await connection.scalar(
+                text(
+                    "SELECT indexdef FROM pg_indexes "
+                    "WHERE schemaname = 'public' "
+                    "AND indexname = 'ix_source_authorization_versions_approved_hosts_gin'"
+                )
+            )
+        assert index_definition is not None
+        assert "USING gin" in index_definition
+        assert "jsonb_path_ops" in index_definition
+
         verification = OpportunityPageVerification.create(
             opportunity_id=opportunity_id,
             opportunity_version=1,
@@ -272,7 +285,7 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
                 )
     finally:
         # The database name was checked to end in *_test before any cleanup.
-        await clean_dedicated_test_database()
+        await _clean_dedicated_test_database(engine)
         await engine.dispose()
 
 
@@ -325,6 +338,7 @@ async def test_worker_page_inspection_persists_snapshot_and_unconfirmed_verifica
 
     engine = create_postgres_async_engine(url)
     session_factory = create_async_session_factory(engine)
+    await _clean_dedicated_test_database(engine)
     now = datetime.now(UTC)
     opportunity_id = new_entity_id()
     operator_source_id = new_entity_id()
@@ -436,7 +450,7 @@ async def test_worker_page_inspection_persists_snapshot_and_unconfirmed_verifica
             cast(SourceConnectorRegistry, object()),
             session_factory,
         )
-        await service._inspect_application_page(
+        await service.inspect_application_page(
             opportunity_id=opportunity_id,
             opportunity_version=1,
             application_url=page_url,
@@ -488,4 +502,5 @@ async def test_worker_page_inspection_persists_snapshot_and_unconfirmed_verifica
         assert page_item_row.content_type == "text/html"
         assert observation_count == 1
     finally:
+        await _clean_dedicated_test_database(engine)
         await engine.dispose()

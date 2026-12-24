@@ -954,7 +954,7 @@ async def test_page_inspection_persists_unconfirmed_status_and_exact_page_eviden
     monkeypatch.setattr(task_module, "RecordOpportunityPageVerification", Recorder)
 
     service = SourceConnectorTaskService(object(), Mock())
-    await service._inspect_application_page(
+    await service.inspect_application_page(
         opportunity_id=opportunity_id,
         opportunity_version=3,
         application_url="https://Funder.Example/apply",
@@ -1033,7 +1033,7 @@ async def test_page_inspection_persists_ambiguous_status_without_selecting_opera
         ForbiddenInspector,
     )
 
-    await SourceConnectorTaskService(object(), Mock())._inspect_application_page(
+    await SourceConnectorTaskService(object(), Mock()).inspect_application_page(
         opportunity_id=opportunity_id,
         opportunity_version=2,
         application_url="https://funder.example/apply",
@@ -1084,7 +1084,7 @@ async def test_page_inspection_records_missing_operator_as_ambiguous(
             return object()
 
     monkeypatch.setattr(task_module, "RecordOpportunityPageVerification", Recorder)
-    await SourceConnectorTaskService(object(), Mock())._inspect_application_page(
+    await SourceConnectorTaskService(object(), Mock()).inspect_application_page(
         opportunity_id=new_entity_id(),
         opportunity_version=1,
         application_url="https://unregistered.example/apply",
@@ -1157,7 +1157,7 @@ async def test_page_inspection_persists_governance_denial_as_blocked(
     )
     monkeypatch.setattr(task_module, "RecordOpportunityPageVerification", Recorder)
 
-    await SourceConnectorTaskService(object(), Mock())._inspect_application_page(
+    await SourceConnectorTaskService(object(), Mock()).inspect_application_page(
         opportunity_id=opportunity_id,
         opportunity_version=2,
         application_url="https://funder.example/apply",
@@ -1223,7 +1223,7 @@ async def test_page_inspection_persists_fetch_failure_as_inaccessible(
     )
     monkeypatch.setattr(task_module, "RecordOpportunityPageVerification", Recorder)
 
-    await SourceConnectorTaskService(object(), Mock())._inspect_application_page(
+    await SourceConnectorTaskService(object(), Mock()).inspect_application_page(
         opportunity_id=new_entity_id(),
         opportunity_version=1,
         application_url="https://funder.example/apply",
