@@ -102,11 +102,32 @@ def _normalize(value: str) -> str:
 
 
 def _is_http_url(value: str) -> bool:
+    """Keep only ordinary public HTTP(S) destinations as page-link observations."""
     try:
         parts = urlsplit(value)
-        return parts.scheme.lower() in {"http", "https"} and bool(parts.hostname)
+        scheme = parts.scheme.lower()
+        host = parts.hostname
+        port = parts.port
     except ValueError:
         return False
+
+    if scheme not in {"http", "https"} or not host:
+        return False
+    if parts.username is not None or parts.password is not None:
+        return False
+    if port is not None and port != (80 if scheme == "http" else 443):
+        return False
+
+    normalized_host = host.lower().rstrip(".")
+    if normalized_host == "localhost" or normalized_host.endswith(
+        (".localhost", ".local", ".internal")
+    ):
+        return False
+    try:
+        address = ipaddress.ip_address(normalized_host)
+    except ValueError:
+        address = None
+    return address is None or address.is_global
 
 
 class OfficialOpportunityPageFetcher:

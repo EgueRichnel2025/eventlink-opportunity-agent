@@ -109,3 +109,32 @@ async def test_rejects_oversized_response() -> None:
 def test_rejects_unsafe_or_non_https_urls(url: str) -> None:
     with pytest.raises(ValueError):
         OfficialOpportunityPageFetcher.validate_url(url)
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "javascript:alert(1)",
+        "data:text/html,unsafe",
+        "https://127.0.0.1/admin",
+        "https://[::1]/admin",
+        "https://localhost./admin",
+        "https://service.internal/apply",
+        "https://user:pass@provider.example/apply",
+        "https://provider.example:8443/apply",
+    ],
+)
+@pytest.mark.asyncio
+async def test_unsafe_link_destinations_are_not_exposed(href: str) -> None:
+    html = f'<html><body><a href="{href}">Apply now</a></body></html>'.encode()
+    adapter, client = fetcher(
+        lambda request: httpx.Response(
+            200, headers={"content-type": "text/html"}, content=html
+        )
+    )
+    try:
+        page = await adapter.fetch("https://provider.example/opportunity")
+    finally:
+        await client.aclose()
+
+    assert page.links == ()
