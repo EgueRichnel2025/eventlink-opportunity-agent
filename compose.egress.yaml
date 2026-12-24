@@ -1,0 +1,60 @@
+# Optional network-isolation overlay. Nothing changes unless this file is
+# explicitly included in a Compose command.
+services:
+  egress:
+    image: eventlink-opportunity-agent:local
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["python", "-m", "opportunity_agent.egress.proxy"]
+    restart: unless-stopped
+    init: true
+    environment:
+      EVENTLINK_EGRESS_PROXY_HOST: 0.0.0.0
+      EVENTLINK_EGRESS_PROXY_PORT: "3128"
+      LOG_LEVEL: INFO
+    networks: [backend, egress_outbound]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import socket; connection = socket.create_connection(('127.0.0.1', 3128), timeout=2); connection.close()"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    stop_grace_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
+    pids_limit: 96
+    mem_limit: 128m
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  api:
+    environment:
+      EVENTLINK_EGRESS_PROXY_URL: http://egress:3128
+    depends_on:
+      egress:
+        condition: service_healthy
+
+  worker:
+    environment:
+      EVENTLINK_EGRESS_PROXY_URL: http://egress:3128
+    depends_on:
+      egress:
+        condition: service_healthy
+
+networks:
+  backend:
+    internal: true
+  egress_outbound:
+    driver: bridge
