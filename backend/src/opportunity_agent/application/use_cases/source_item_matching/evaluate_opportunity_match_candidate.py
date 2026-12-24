@@ -159,10 +159,13 @@ class EvaluateOpportunityMatchCandidate:
                 candidate.opportunity_id,
                 candidate.opportunity_version.value,
             )
+            current_target = await transaction.opportunities.get_current(candidate.opportunity_id)
             if (
                 current_source is None
                 or current_source.version != source_opportunity.version
                 or target_version is None
+                or current_target is None
+                or current_target.version != candidate.opportunity_version
             ):
                 return EvaluateOpportunityMatchCandidateResult(
                     candidate=candidate,
@@ -211,7 +214,7 @@ class EvaluateOpportunityMatchCandidate:
                 basis = (
                     MatchBasis(
                         criterion=MatchCriterion.SAME_TRUSTED_EVENT_IDENTIFIER,
-                        assertion_ids=tuple(dict.fromkeys(all_identifiers)),
+                        assertion_ids=tuple(sorted(set(all_identifiers), key=str)),
                         explanation=(
                             "The two canonical snapshots contain the same explicit Grants.gov "
                             "opportunity identifier."
@@ -233,7 +236,7 @@ class EvaluateOpportunityMatchCandidate:
             basis = (
                 MatchBasis(
                     criterion=MatchCriterion.CONFLICTING_TRUSTED_EVENT_IDENTIFIERS,
-                    assertion_ids=tuple(dict.fromkeys(all_identifiers)),
+                    assertion_ids=tuple(sorted(set(all_identifiers), key=str)),
                     explanation=(
                         "The two canonical snapshots contain different explicit Grants.gov "
                         "opportunity identifiers."
@@ -254,10 +257,13 @@ class EvaluateOpportunityMatchCandidate:
             )
 
         review_assertions = tuple(
-            dict.fromkeys(
-                source_facts.title_assertion_ids
-                + target_facts.title_assertion_ids
-                + all_identifiers
+            sorted(
+                set(
+                    source_facts.title_assertion_ids
+                    + target_facts.title_assertion_ids
+                    + all_identifiers
+                ),
+                key=str,
             )
         )
         if not review_assertions:

@@ -237,3 +237,19 @@ async def test_source_version_mismatch_marks_candidate_stale():
 
     assert result.status is OpportunityMatchEvaluationStatus.STALE_CANDIDATE
     assert result.suggested_outcome is None
+
+
+@pytest.mark.asyncio
+async def test_candidate_with_noncurrent_target_canonical_version_is_stale():
+    evaluator, command, source, target, candidate, catalog, _ = make_evaluator(
+        "GRANT-2026-01", "GRANT-2026-01"
+    )
+    catalog.opportunities.get_current.side_effect = lambda opportunity_id: (
+        source
+        if opportunity_id == source.opportunity_id
+        else SimpleNamespace(version=OpportunityVersion(2))
+    )
+    result = await evaluator.execute(command)
+
+    assert result.status is OpportunityMatchEvaluationStatus.STALE_CANDIDATE
+    assert result.suggested_outcome is None
