@@ -228,6 +228,39 @@ class SqlAlchemySourceAuthorizationRepository:
         aggregate, version = row
         return source_authorization_revision_from_models(aggregate, version)
 
+    async def find_current_approved_by_host(
+        self,
+        host: str,
+    ) -> tuple[SourceAuthorizationRevision, ...]:
+        """Find current approved entries with exact JSON-array hostname membership."""
+        normalized_host = normalize_approved_host(host)
+        statement = (
+            select(SourceAuthorizationModel, SourceAuthorizationVersionModel)
+            .join(
+                SourceAuthorizationVersionModel,
+                (SourceAuthorizationVersionModel.source_id == SourceAuthorizationModel.source_id)
+                & (
+                    SourceAuthorizationVersionModel.version
+                    == SourceAuthorizationModel.current_version
+                )
+                & (
+                    SourceAuthorizationVersionModel.governance_status
+                    == SourceAuthorizationModel.current_status
+                ),
+            )
+            .where(
+                SourceAuthorizationModel.current_status == GovernanceStatus.APPROVED.value,
+                SourceAuthorizationVersionModel.approved_hosts.contains([normalized_host]),
+            )
+            .order_by(SourceAuthorizationModel.source_id)
+        )
+        result = await self._session.execute(statement)
+        rows = result.all()
+        return tuple(
+            source_authorization_revision_from_models(aggregate, version)
+            for aggregate, version in rows
+        )
+
     async def get_version(
         self,
         source_id: EntityId,

@@ -2,6 +2,7 @@
 
 import logging
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -20,6 +21,9 @@ from opportunity_agent.application.contracts.commands.extract_source_item_assert
 from opportunity_agent.application.contracts.commands.generate_opportunity_match_candidates import (
     GenerateOpportunityMatchCandidatesCommand,
 )
+from opportunity_agent.application.contracts.commands.inspect_official_opportunity_page import (
+    InspectOfficialOpportunityPageCommand,
+)
 from opportunity_agent.application.contracts.commands.project_source_item_opportunity import (
     ProjectSourceItemOpportunityCommand,
 )
@@ -37,12 +41,16 @@ from opportunity_agent.application.contracts.results.source_connector_results im
     DiscoverSourceItemsResult,
 )
 from opportunity_agent.application.contracts.source_discovery_cursor import SourceDiscoveryCursor
+from opportunity_agent.application.errors import SourceUsageDenied
 from opportunity_agent.application.ports.connectors.source_connector import SourceConnector
 from opportunity_agent.application.ports.connectors.source_connector_registry import (
     SourceConnectorRegistry,
 )
 from opportunity_agent.application.use_cases.opportunity_projection import (
     ProjectSourceItemOpportunity,
+)
+from opportunity_agent.application.use_cases.page_verification import (
+    inspect_official_opportunity_page,
 )
 from opportunity_agent.application.use_cases.source_connectors import (
     CheckSourceConnectorHealth,
@@ -65,8 +73,9 @@ from opportunity_agent.application.use_cases.source_item_matching import (
 )
 from opportunity_agent.domain.matching.value_objects.decision_authority import DecisionAuthority
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
-from opportunity_agent.domain.shared.errors import InvariantViolation
+from opportunity_agent.domain.shared.errors import InvalidValueObject, InvariantViolation
 from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.domain.source_governance.value_objects import normalize_approved_host
 from opportunity_agent.integrations.grants_gov_metadata_extractor import (
     GrantsGovMetadataExtractor,
 )
@@ -176,6 +185,13 @@ class SourceConnectorTaskService:
                 OpportunityProjectionOutcome.UPDATED,
                 OpportunityProjectionOutcome.UNCHANGED,
             }:
+                if projection_result.opportunity.application_url is not None:
+                    await self._inspect_application_page(
+                        application_url=projection_result.opportunity.application_url,
+                        discovery_source_id=persisted.source_item.identity.source_id,
+                        purpose=purpose,
+                        source_item_id=persisted.source_item.source_item_id,
+                    )
                 candidate_result = await GenerateOpportunityMatchCandidates(
                     SqlAlchemyMatchingUnitOfWork(self._session_factory)
                 ).execute(
@@ -285,6 +301,98 @@ class SourceConnectorTaskService:
                         **evaluated_counts,
                     },
                 )
+
+    async def _inspect_application_page(
+        self,
+        *,
+        application_url: str,
+        discovery_source_id: EntityId,
+        purpose: str,
+        source_item_id: EntityId,
+    ) -> None:
+        """Inspect only when one separate approved registry entry owns the exact host."""
+        try:
+            host = urlsplit(application_url).hostname
+            if host is None:
+                raise InvalidValueObject("Application URL has no hostname.")
+            host = normalize_approved_host(host)
+        except InvalidValueObject, ValueError:
+            logger.info(
+                "Skipped candidate page inspection because its hostname is invalid.",
+                extra={"source_item_id": str(source_item_id)},
+            )
+            return
+
+        async with self._unit_of_work() as transaction:
+            matches = await transaction.source_authorizations.find_current_approved_by_host(host)
+            await transaction.commit()
+
+        # Never treat the discovery feed as the authority for a third-party destination.
+        operators = tuple(
+            revision
+            for revision in matches
+            if revision.authorization.source_id != discovery_source_id
+        )
+        if len(operators) != 1:
+            logger.info(
+                "Skipped candidate page inspection: operator authorization is absent or ambiguous.",
+                extra={
+                    "source_item_id": str(source_item_id),
+                    "destination_host": host,
+                    "matching_operator_count": len(operators),
+                },
+            )
+            return
+
+        operator_source_id = operators[0].authorization.source_id
+        inspector = inspect_official_opportunity_page.InspectOfficialOpportunityPage(
+            unit_of_work=self._unit_of_work(),
+            persist_source_item=PersistNormalizedSourceItem(self._unit_of_work()),
+        )
+        try:
+            result = await inspector.execute(
+                InspectOfficialOpportunityPageCommand(
+                    operator_source_id=operator_source_id,
+                    page_url=application_url,
+                    purpose=purpose,
+                )
+            )
+        except SourceUsageDenied as error:
+            logger.info(
+                "Skipped candidate page inspection because current governance denied it.",
+                extra={
+                    "source_item_id": str(source_item_id),
+                    "operator_source_id": str(operator_source_id),
+                    "destination_host": host,
+                    "denial_reason": error.reason.value,
+                },
+            )
+            return
+        except ValueError as error:
+            logger.info(
+                "Candidate page could not be inspected.",
+                extra={
+                    "source_item_id": str(source_item_id),
+                    "operator_source_id": str(operator_source_id),
+                    "destination_host": host,
+                    "inspection_error": str(error),
+                },
+            )
+            return
+
+        logger.info(
+            "Persisted authorized candidate page observation.",
+            extra={
+                "discovery_source_item_id": str(source_item_id),
+                "operator_source_id": str(operator_source_id),
+                "page_source_item_id": str(result.persisted_item.source_item.source_item_id),
+                "page_source_item_version": result.persisted_item.source_item.version,
+                "destination_host": host,
+                "http_status": result.snapshot.status_code,
+                "bytes_received": result.snapshot.bytes_received,
+                "authenticity_certified": False,
+            },
+        )
 
     async def check_health(self, source_id: EntityId) -> CheckSourceConnectorHealthResult:
         """Run a governance-preflighted health probe for one configured source."""

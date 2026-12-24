@@ -20,6 +20,17 @@ class SourceAuthorizationRepository(Protocol):
         """Return the current authorization snapshot, optionally locking its aggregate."""
         ...
 
+    async def find_current_approved_by_host(
+        self,
+        host: str,
+    ) -> tuple[SourceAuthorizationRevision, ...]:
+        """Return current approved registry entries that explicitly list this exact host.
+
+        Multiple results are intentionally preserved so callers can refuse ambiguous
+        ownership instead of selecting an arbitrary source entry.
+        """
+        ...
+
     async def get_version(
         self,
         source_id: EntityId,

@@ -887,3 +887,116 @@ async def test_generic_source_assertion_pipeline_supports_rss_atom_items(
     assert captured["projection_kwargs"]["analyzer_version"] == Extractor.analyzer_version
     assert captured["projection_kwargs"]["schema_version"] == Extractor.schema_version
     assert captured["projection_command"].source_item is source_item
+
+
+@pytest.mark.asyncio
+async def test_page_inspection_uses_single_explicit_operator_authorization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    discovery_source_id = new_entity_id()
+    operator_source_id = new_entity_id()
+    revision = SimpleNamespace(authorization=SimpleNamespace(source_id=operator_source_id))
+    repository = SimpleNamespace(find_current_approved_by_host=AsyncMock(return_value=(revision,)))
+    unit_of_work = SimpleNamespace(
+        source_authorizations=repository,
+        commit=AsyncMock(),
+    )
+
+    class UnitOfWorkContext:
+        async def __aenter__(self):
+            return unit_of_work
+
+        async def __aexit__(self, *_args):
+            return None
+
+    monkeypatch.setattr(
+        task_module, "SqlAlchemyCatalogUnitOfWork", lambda _factory: UnitOfWorkContext()
+    )
+    monkeypatch.setattr(task_module, "PersistNormalizedSourceItem", lambda _uow: "persistence")
+
+    captured: dict[str, object] = {}
+
+    class Inspector:
+        def __init__(self, *, unit_of_work, persist_source_item) -> None:
+            captured["unit_of_work"] = unit_of_work
+            captured["persistence"] = persist_source_item
+
+        async def execute(self, command):
+            captured["command"] = command
+            return SimpleNamespace(
+                persisted_item=SimpleNamespace(
+                    source_item=SimpleNamespace(source_item_id=new_entity_id(), version=1)
+                ),
+                snapshot=SimpleNamespace(status_code=200, bytes_received=123),
+            )
+
+    monkeypatch.setattr(
+        task_module.inspect_official_opportunity_page,
+        "InspectOfficialOpportunityPage",
+        Inspector,
+    )
+
+    service = SourceConnectorTaskService(object(), Mock())
+    await service._inspect_application_page(
+        application_url="https://Funder.Example/apply",
+        discovery_source_id=discovery_source_id,
+        purpose="opportunity_discovery",
+        source_item_id=new_entity_id(),
+    )
+
+    repository.find_current_approved_by_host.assert_awaited_once_with("funder.example")
+    command = captured["command"]
+    assert command.operator_source_id == operator_source_id
+    assert command.operator_source_id != discovery_source_id
+    assert command.page_url == "https://Funder.Example/apply"
+    assert command.purpose == "opportunity_discovery"
+
+
+@pytest.mark.asyncio
+async def test_page_inspection_skips_when_operator_mapping_is_ambiguous(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    discovery_source_id = new_entity_id()
+    operator_a = new_entity_id()
+    operator_b = new_entity_id()
+    revisions = (
+        SimpleNamespace(authorization=SimpleNamespace(source_id=discovery_source_id)),
+        SimpleNamespace(authorization=SimpleNamespace(source_id=operator_a)),
+        SimpleNamespace(authorization=SimpleNamespace(source_id=operator_b)),
+    )
+    repository = SimpleNamespace(find_current_approved_by_host=AsyncMock(return_value=revisions))
+    unit_of_work = SimpleNamespace(
+        source_authorizations=repository,
+        commit=AsyncMock(),
+    )
+
+    class UnitOfWorkContext:
+        async def __aenter__(self):
+            return unit_of_work
+
+        async def __aexit__(self, *_args):
+            return None
+
+    monkeypatch.setattr(
+        task_module, "SqlAlchemyCatalogUnitOfWork", lambda _factory: UnitOfWorkContext()
+    )
+
+    class ForbiddenInspector:
+        def __init__(self, **_kwargs) -> None:
+            raise AssertionError("Ambiguous host ownership must not trigger a fetch.")
+
+    monkeypatch.setattr(
+        task_module.inspect_official_opportunity_page,
+        "InspectOfficialOpportunityPage",
+        ForbiddenInspector,
+    )
+
+    service = SourceConnectorTaskService(object(), Mock())
+    await service._inspect_application_page(
+        application_url="https://funder.example/apply",
+        discovery_source_id=discovery_source_id,
+        purpose="opportunity_discovery",
+        source_item_id=new_entity_id(),
+    )
+
+    repository.find_current_approved_by_host.assert_awaited_once_with("funder.example")

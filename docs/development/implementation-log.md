@@ -970,3 +970,14 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - La limitation de confiance est inscrite dans l'évaluation de complétude : une observation HTML ne certifie ni la propriété du domaine ni l'authenticité du formulaire.
 - Validation : 129 tests ciblés réussis, Ruff OK, Pyright ciblé à 0 erreur.
 - Limites restantes : le cas d'utilisation n'est pas encore exposé par une route/API ou un worker; les états explicites `CONFIRMED / UNCONFIRMED / INACCESSIBLE / AMBIGUOUS` et la décision humaine ne sont pas encore persistés comme workflow distinct; la protection DNS/egress contre les résolutions privées et le DNS rebinding reste à implémenter avant activation réseau en production.
+
+
+## 24 décembre 2026 — déclenchement de l'inspection depuis le worker de découverte
+
+- Ajout de `SourceAuthorizationRepository.find_current_approved_by_host` : la recherche s'effectue uniquement sur les révisions courantes dont le statut courant est `APPROVED` et dont le tableau JSONB `approved_hosts` contient exactement le nom normalisé. Les résultats multiples sont conservés pour interdire toute sélection implicite.
+- `SourceConnectorTaskService` tente désormais l'inspection après la projection canonique, uniquement lorsqu'une `application_url` existe.
+- Le worker exclut explicitement l'identifiant de la source ayant découvert la publication. Il ne passe au fetcher que si une seule autre source du registre déclare l'hôte ; zéro ou plusieurs entrées entraînent un skip journalisé.
+- Le cas d'utilisation recontrôle ensuite le statut de gouvernance, l'échéance, le scope `FETCH_DETAILS` et l'état opérationnel. La persistance recontrôle séparément `STORE_CONTENT`. Les erreurs de politique, redirections, pages indisponibles ou contenus non HTML ne font pas échouer l'ingestion de la publication d'origine.
+- La correspondance est une déclaration de gouvernance explicite, pas une preuve indépendante de propriété du domaine ni d'authenticité.
+- Tests : 152 réussis sur les modules de gouvernance, ingestion, fetcher, worker et persistance. Ruff : OK. Pyright complet : 0 erreur, 0 avertissement, 0 information.
+- Limites restantes : états `CONFIRMED / UNCONFIRMED / INACCESSIBLE / AMBIGUOUS` et décision humaine encore non persistés ; garde DNS/egress contre résolution privée et DNS rebinding encore à implémenter avant production.

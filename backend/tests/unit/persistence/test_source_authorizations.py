@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateTable
 
-from opportunity_agent.domain.shared.errors import InvariantViolation
+from opportunity_agent.domain.shared.errors import InvalidValueObject, InvariantViolation
 from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
 from opportunity_agent.domain.source_governance.entities.source_authorization import (
     SourceAuthorization,
@@ -51,6 +51,7 @@ def make_authorization(
     *,
     source_id: EntityId | None = None,
     status: GovernanceStatus = GovernanceStatus.APPROVED,
+    approved_hosts: frozenset[str] = frozenset(),
 ) -> SourceAuthorization:
     identifier = source_id or new_entity_id()
     if status is GovernanceStatus.APPROVED:
@@ -80,6 +81,7 @@ def make_authorization(
             policy_version="2026-12",
             reviewed_at=NOW - timedelta(days=1),
             review_due_at=NOW + timedelta(days=90),
+            approved_hosts=approved_hosts,
         )
     return SourceAuthorization(
         source_id=identifier,
@@ -93,9 +95,14 @@ def make_revision(
     version: int = 1,
     status: GovernanceStatus = GovernanceStatus.APPROVED,
     source_id: EntityId | None = None,
+    approved_hosts: frozenset[str] = frozenset(),
 ) -> SourceAuthorizationRevision:
     return SourceAuthorizationRevision(
-        authorization=make_authorization(source_id=source_id, status=status),
+        authorization=make_authorization(
+            source_id=source_id,
+            status=status,
+            approved_hosts=approved_hosts,
+        ),
         version=version,
         recorded_at=NOW + timedelta(days=version - 1),
         decided_by="governance-reviewer",
@@ -411,3 +418,50 @@ def test_authorization_revision_mapping_preserves_approved_hosts() -> None:
     restored = source_authorization_revision_from_models(aggregate, version)
 
     assert restored.authorization.approved_hosts == frozenset({"provider.example"})
+
+
+@pytest.mark.asyncio
+async def test_find_current_approved_by_host_uses_exact_current_json_host_membership() -> None:
+    revision = make_revision(approved_hosts=frozenset({"funder.example"}))
+    aggregate, version = models_for(revision)
+    rows = [(aggregate, version)]
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(all=Mock(return_value=rows)))
+    )
+
+    found = await SqlAlchemySourceAuthorizationRepository(session).find_current_approved_by_host(
+        "FUNDER.EXAMPLE."
+    )
+
+    assert found == (revision,)
+    statement = session.execute.await_args.args[0]
+    compiled = statement.compile(dialect=postgresql.dialect())
+    sql = str(compiled)
+    assert "approved_hosts @>" in sql
+    assert GovernanceStatus.APPROVED.value in compiled.params.values()
+    assert any("funder.example" in str(value) for value in compiled.params.values())
+
+
+@pytest.mark.asyncio
+async def test_find_current_approved_by_host_returns_empty_when_no_exact_match() -> None:
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(all=Mock(return_value=[])))
+    )
+
+    found = await SqlAlchemySourceAuthorizationRepository(session).find_current_approved_by_host(
+        "unregistered.example"
+    )
+
+    assert found == ()
+
+
+@pytest.mark.asyncio
+async def test_find_current_approved_by_host_rejects_invalid_destination_host() -> None:
+    session = SimpleNamespace(execute=AsyncMock())
+
+    with pytest.raises(InvalidValueObject):
+        await SqlAlchemySourceAuthorizationRepository(session).find_current_approved_by_host(
+            "https://funder.example/apply"
+        )
+
+    session.execute.assert_not_awaited()
