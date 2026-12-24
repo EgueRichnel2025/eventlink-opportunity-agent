@@ -10,12 +10,18 @@ from opportunity_agent.application.contracts.commands.review_official_opportunit
     ReviewOfficialOpportunityPageCommand,
 )
 from opportunity_agent.application.contracts.results import ReviewOfficialOpportunityPageResult
+from opportunity_agent.application.contracts.security.source_governance_permission import (
+    SourceGovernancePermission,
+)
 from opportunity_agent.application.errors import ApplicationResourceNotFound, SourceUsageDenied
 from opportunity_agent.application.ports.official_opportunity_fact_extractor import (
     OfficialOpportunityFactExtractorPort,
 )
 from opportunity_agent.application.ports.official_opportunity_page_fetcher import (
     OfficialOpportunityPageFetcherPort,
+)
+from opportunity_agent.application.ports.security.source_governance_authorizer import (
+    SourceGovernanceAuthorizer,
 )
 from opportunity_agent.application.ports.transactions.catalog_unit_of_work import (
     CatalogUnitOfWork,
@@ -52,6 +58,7 @@ class ReviewOfficialOpportunityPage:
         self,
         *,
         evaluate_source_usage: EvaluateSourceUsage,
+        authorizer: SourceGovernanceAuthorizer,
         catalog_unit_of_work: CatalogUnitOfWork,
         source_assertion_unit_of_work: SourceAssertionUnitOfWork,
         official_page_review_unit_of_work: OfficialPageReviewUnitOfWork,
@@ -59,6 +66,7 @@ class ReviewOfficialOpportunityPage:
         fact_extractor: OfficialOpportunityFactExtractorPort,
     ) -> None:
         self._evaluate_source_usage = evaluate_source_usage
+        self._authorizer = authorizer
         self._catalog_unit_of_work = catalog_unit_of_work
         self._source_assertion_unit_of_work = source_assertion_unit_of_work
         self._official_page_review_unit_of_work = official_page_review_unit_of_work
@@ -70,6 +78,10 @@ class ReviewOfficialOpportunityPage:
         command: ReviewOfficialOpportunityPageCommand,
     ) -> ReviewOfficialOpportunityPageResult:
         """Preflight all required scopes, load persisted RSS evidence, then make one GET."""
+        self._authorizer.require_permission(
+            command.actor,
+            SourceGovernancePermission.REVIEW_OFFICIAL_OPPORTUNITY_PAGE,
+        )
         requested_url = self._page_fetcher.validate_url(command.official_page_url)
         expected_hostname = command.official_expected_hostname.strip().lower().rstrip(".")
         if (

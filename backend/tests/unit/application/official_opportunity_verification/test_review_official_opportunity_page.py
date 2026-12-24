@@ -12,7 +12,18 @@ from opportunity_agent.application.contracts.commands.review_official_opportunit
 from opportunity_agent.application.contracts.results.source_usage_results import (
     EvaluateSourceUsageResult,
 )
-from opportunity_agent.application.errors import ApplicationResourceNotFound, SourceUsageDenied
+from opportunity_agent.application.contracts.security.authenticated_actor import AuthenticatedActor
+from opportunity_agent.application.contracts.security.source_governance_permission import (
+    SourceGovernancePermission,
+)
+from opportunity_agent.application.errors import (
+    ApplicationResourceNotFound,
+    SourceGovernancePermissionDenied,
+    SourceUsageDenied,
+)
+from opportunity_agent.application.security.project_owner_authorizer import (
+    ProjectOwnerSourceGovernanceAuthorizer,
+)
 from opportunity_agent.application.use_cases.official_opportunity_verification import (
     ReviewOfficialOpportunityPage,
 )
@@ -38,8 +49,32 @@ from opportunity_agent.integrations.official_opportunity_page_fetcher import (
 AT = datetime(2026, 12, 24, 0, 0, tzinfo=UTC)
 
 
+def actor() -> AuthenticatedActor:
+    return AuthenticatedActor(
+        issuer="https://identity.example.test",
+        subject="project-owner-01",
+        authenticated_at=AT,
+        authentication_method="test-verifier",
+    )
+
+
+class FakeAuthorizer:
+    def __init__(self, *, allowed: bool = True) -> None:
+        self.allowed = allowed
+        self.calls = []
+
+    def require_permission(self, actor_value, permission) -> None:
+        self.calls.append((actor_value, permission))
+        if not self.allowed:
+            raise SourceGovernancePermissionDenied(
+                permission=permission,
+                reason="ACTOR_IS_NOT_PROJECT_OWNER",
+            )
+
+
 def command(**overrides) -> ReviewOfficialOpportunityPageCommand:
     values = {
+        "actor": actor(),
         "official_source_id": new_entity_id(),
         "official_expected_hostname": "provider.example",
         "official_page_url": "https://provider.example/opportunity",
@@ -209,8 +244,10 @@ async def test_approved_sources_allow_fetch_only_after_four_exact_preflights() -
     catalog = FakeCatalogUnitOfWork(request.rss_source_id, request.rss_content_type)
     review_uow = FakeOfficialPageReviewUnitOfWork()
 
+    authorizer = FakeAuthorizer()
     result = await ReviewOfficialOpportunityPage(
         evaluate_source_usage=usage,
+        authorizer=authorizer,
         catalog_unit_of_work=catalog,
         source_assertion_unit_of_work=unit_of_work,
         official_page_review_unit_of_work=review_uow,
@@ -218,6 +255,9 @@ async def test_approved_sources_allow_fetch_only_after_four_exact_preflights() -
         fact_extractor=FakeFactExtractor(),
     ).execute(request)
 
+    assert authorizer.calls == [
+        (request.actor, SourceGovernancePermission.REVIEW_OFFICIAL_OPPORTUNITY_PAGE)
+    ]
     assert len(usage.commands) == 4
     assert [item.operation for item in usage.commands] == [
         SourceOperation.FETCH_DETAILS,
@@ -260,18 +300,20 @@ async def test_any_missing_approval_prevents_network_request(denied_index: int) 
     usage = FakeUsageEvaluator(decisions)
     fetcher = FakePageFetcher()
     review_uow = FakeOfficialPageReviewUnitOfWork()
+    request = command()
 
     with pytest.raises(SourceUsageDenied):
         await ReviewOfficialOpportunityPage(
             evaluate_source_usage=usage,
+            authorizer=FakeAuthorizer(),
             catalog_unit_of_work=FakeCatalogUnitOfWork(
-                command().rss_source_id, "application/rss+xml"
+                request.rss_source_id, request.rss_content_type
             ),
             source_assertion_unit_of_work=FakeUnitOfWork(FakeAssertionRepository()),
             official_page_review_unit_of_work=review_uow,
             page_fetcher=fetcher,
             fact_extractor=FakeFactExtractor(),
-        ).execute(command())
+        ).execute(request)
 
     fetcher.fetch.assert_not_awaited()
     assert review_uow.entered is False
@@ -288,6 +330,7 @@ async def test_unregistered_or_unextracted_rss_item_prevents_fetch() -> None:
     with pytest.raises(ApplicationResourceNotFound, match="RSS assertion batch"):
         await ReviewOfficialOpportunityPage(
             evaluate_source_usage=usage,
+            authorizer=FakeAuthorizer(),
             catalog_unit_of_work=FakeCatalogUnitOfWork(
                 request.rss_source_id, request.rss_content_type
             ),
@@ -302,20 +345,22 @@ async def test_unregistered_or_unextracted_rss_item_prevents_fetch() -> None:
 
 @pytest.mark.asyncio
 async def test_candidate_url_must_match_configured_provider_hostname() -> None:
+    request = command(official_page_url="https://lookalike.example/opportunity")
     usage = FakeUsageEvaluator()
     fetcher = FakePageFetcher()
 
     with pytest.raises(InvalidValueObject, match="hostname"):
         await ReviewOfficialOpportunityPage(
             evaluate_source_usage=usage,
+            authorizer=FakeAuthorizer(),
             catalog_unit_of_work=FakeCatalogUnitOfWork(
-                command().rss_source_id, "application/rss+xml"
+                request.rss_source_id, request.rss_content_type
             ),
             source_assertion_unit_of_work=FakeUnitOfWork(FakeAssertionRepository()),
             official_page_review_unit_of_work=FakeOfficialPageReviewUnitOfWork(),
             page_fetcher=fetcher,
             fact_extractor=FakeFactExtractor(),
-        ).execute(command(official_page_url="https://lookalike.example/opportunity"))
+        ).execute(request)
 
     usage.execute.assert_not_awaited()
     fetcher.fetch.assert_not_awaited()
@@ -324,20 +369,22 @@ async def test_candidate_url_must_match_configured_provider_hostname() -> None:
 @pytest.mark.asyncio
 async def test_same_source_identity_cannot_be_used_as_rss_and_provider() -> None:
     source_id: EntityId = new_entity_id()
+    request = command(rss_source_id=source_id, official_source_id=source_id)
     usage = FakeUsageEvaluator()
     fetcher = FakePageFetcher()
 
     with pytest.raises(InvalidValueObject, match="distinct sources"):
         await ReviewOfficialOpportunityPage(
             evaluate_source_usage=usage,
+            authorizer=FakeAuthorizer(),
             catalog_unit_of_work=FakeCatalogUnitOfWork(
-                command().rss_source_id, "application/rss+xml"
+                request.rss_source_id, request.rss_content_type
             ),
             source_assertion_unit_of_work=FakeUnitOfWork(FakeAssertionRepository()),
             official_page_review_unit_of_work=FakeOfficialPageReviewUnitOfWork(),
             page_fetcher=fetcher,
             fact_extractor=FakeFactExtractor(),
-        ).execute(command(rss_source_id=source_id, official_source_id=source_id))
+        ).execute(request)
 
     usage.execute.assert_not_awaited()
     fetcher.fetch.assert_not_awaited()
@@ -353,6 +400,7 @@ async def test_persisted_rss_item_must_belong_to_authorized_source() -> None:
     with pytest.raises(InvalidValueObject, match="does not own"):
         await ReviewOfficialOpportunityPage(
             evaluate_source_usage=usage,
+            authorizer=FakeAuthorizer(),
             catalog_unit_of_work=catalog,
             source_assertion_unit_of_work=FakeUnitOfWork(FakeAssertionRepository()),
             official_page_review_unit_of_work=FakeOfficialPageReviewUnitOfWork(),
@@ -373,6 +421,7 @@ async def test_persisted_rss_content_type_must_match_authorized_media_type() -> 
     with pytest.raises(InvalidValueObject, match="content type"):
         await ReviewOfficialOpportunityPage(
             evaluate_source_usage=usage,
+            authorizer=FakeAuthorizer(),
             catalog_unit_of_work=FakeCatalogUnitOfWork(request.rss_source_id, "text/html"),
             source_assertion_unit_of_work=FakeUnitOfWork(FakeAssertionRepository()),
             official_page_review_unit_of_work=FakeOfficialPageReviewUnitOfWork(),
@@ -381,3 +430,38 @@ async def test_persisted_rss_content_type_must_match_authorized_media_type() -> 
         ).execute(request)
 
     fetcher.fetch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_non_owner_is_denied_before_any_source_usage_or_network_access() -> None:
+    request = command(
+        actor=AuthenticatedActor(
+            issuer="https://identity.example.test",
+            subject="ordinary-user-99",
+            authenticated_at=AT,
+            authentication_method="test-verifier",
+        )
+    )
+    usage = FakeUsageEvaluator()
+    fetcher = FakePageFetcher()
+    authorizer = ProjectOwnerSourceGovernanceAuthorizer(
+        owner_issuer="https://identity.example.test",
+        owner_subject="project-owner-01",
+    )
+
+    with pytest.raises(SourceGovernancePermissionDenied):
+        await ReviewOfficialOpportunityPage(
+            evaluate_source_usage=usage,
+            authorizer=authorizer,
+            catalog_unit_of_work=FakeCatalogUnitOfWork(
+                request.rss_source_id, request.rss_content_type
+            ),
+            source_assertion_unit_of_work=FakeUnitOfWork(FakeAssertionRepository()),
+            official_page_review_unit_of_work=FakeOfficialPageReviewUnitOfWork(),
+            page_fetcher=fetcher,
+            fact_extractor=FakeFactExtractor(),
+        ).execute(request)
+
+    assert usage.execute.await_count == 0
+    fetcher.fetch.assert_not_awaited()
+    # The real project-owner policy rejects a verified but non-owner identity.

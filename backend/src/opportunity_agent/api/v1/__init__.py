@@ -1,5 +1,5 @@
 """Versioned HTTP API routes."""
 
-from .admin import source_governance_router
+from .admin import official_opportunity_page_review_router, source_governance_router
 
-__all__ = ["source_governance_router"]
+__all__ = ["official_opportunity_page_review_router", "source_governance_router"]

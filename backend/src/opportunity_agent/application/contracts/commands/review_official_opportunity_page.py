@@ -2,6 +2,9 @@
 
 from dataclasses import dataclass
 
+from opportunity_agent.application.contracts.security.authenticated_actor import (
+    AuthenticatedActor,
+)
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     SourceAccessMethod,
@@ -12,6 +15,7 @@ from opportunity_agent.domain.source_governance.value_objects.source_access_stat
 class ReviewOfficialOpportunityPageCommand:
     """One page review bound to explicit source identities and analyzer versions."""
 
+    actor: AuthenticatedActor
     official_source_id: EntityId
     official_expected_hostname: str
     official_page_url: str
