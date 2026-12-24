@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -120,6 +121,33 @@ def _normalize(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip()
 
 
+def _normalize_allowed_host(value: str) -> str:
+    """Normalize one explicitly configured public DNS hostname."""
+    host = value.strip().casefold().rstrip(".")
+    if not host or any(character in host for character in "/\\:@?#"):
+        raise ValueError("Allowed page hosts must be hostnames without URL components.")
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        raise ValueError("Local hostnames cannot be added to the page allow-list.")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("The page allow-list accepts DNS hostnames, not IP literals.")
+    try:
+        ascii_host = host.encode("idna").decode("ascii")
+    except UnicodeError as error:
+        raise ValueError("Allowed page hostname is invalid.") from error
+    labels = ascii_host.split(".")
+    if (
+        len(ascii_host) > 253
+        or len(labels) < 2
+        or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)
+    ):
+        raise ValueError("Allowed page hostname is invalid.")
+    return ascii_host
+
+
 def _is_http_url(value: str) -> bool:
     """Keep only ordinary public HTTP(S) destinations as page-link observations."""
     try:
@@ -155,6 +183,7 @@ class OfficialOpportunityPageFetcher:
     def __init__(
         self,
         *,
+        allowed_hosts: Iterable[str],
         http_client: httpx.AsyncClient | None = None,
         timeout_seconds: float = 10.0,
         max_response_bytes: int = _MAX_RESPONSE_BYTES,
@@ -165,6 +194,9 @@ class OfficialOpportunityPageFetcher:
             raise ValueError("Page response limit must be between 1 KiB and 10 MiB.")
         if http_client is not None and http_client.follow_redirects:
             raise ValueError("Injected page HTTP clients must disable redirects.")
+        self._allowed_hosts = frozenset(_normalize_allowed_host(host) for host in allowed_hosts)
+        if not self._allowed_hosts:
+            raise ValueError("At least one explicitly approved page host is required.")
         self._max_response_bytes = max_response_bytes
         self._client = http_client or httpx.AsyncClient(
             timeout=httpx.Timeout(timeout_seconds),
@@ -210,6 +242,12 @@ class OfficialOpportunityPageFetcher:
 
     async def fetch(self, url: str) -> OfficialPageSnapshot:
         requested_url = self.validate_url(url)
+        requested_host = urlsplit(requested_url).hostname
+        if (
+            requested_host is None
+            or _normalize_allowed_host(requested_host) not in self._allowed_hosts
+        ):
+            raise ValueError("Candidate page host is outside the exact-host allow-list.")
         try:
             async with self._client.stream(
                 "GET", requested_url, headers={"accept": "text/html,application/xhtml+xml"}

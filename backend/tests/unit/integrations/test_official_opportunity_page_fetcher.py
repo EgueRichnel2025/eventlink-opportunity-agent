@@ -18,7 +18,14 @@ def fetcher(handler, *, max_bytes: int = 128 * 1024):
     client = httpx.AsyncClient(
         transport=httpx.MockTransport(handler), follow_redirects=False, trust_env=False
     )
-    return OfficialOpportunityPageFetcher(http_client=client, max_response_bytes=max_bytes), client
+    return (
+        OfficialOpportunityPageFetcher(
+            allowed_hosts={"provider.example"},
+            http_client=client,
+            max_response_bytes=max_bytes,
+        ),
+        client,
+    )
 
 
 @pytest.mark.asyncio
@@ -65,6 +72,35 @@ async def test_redirects_are_not_followed_or_trusted() -> None:
     finally:
         await client.aclose()
     assert requested == ["https://provider.example/opportunity"]
+
+
+@pytest.mark.asyncio
+async def test_rejects_page_host_outside_allow_list_before_network_request() -> None:
+    requested = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        return httpx.Response(200, headers={"content-type": "text/html"}, content=HTML)
+
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), follow_redirects=False, trust_env=False
+    )
+    adapter = OfficialOpportunityPageFetcher(
+        allowed_hosts={"trusted.provider.example"},
+        http_client=client,
+    )
+    try:
+        with pytest.raises(ValueError, match="exact-host allow-list"):
+            await adapter.fetch("https://provider.example/opportunity")
+    finally:
+        await client.aclose()
+
+    assert requested == []
+
+
+def test_page_fetcher_requires_at_least_one_approved_host() -> None:
+    with pytest.raises(ValueError, match="At least one"):
+        OfficialOpportunityPageFetcher(allowed_hosts=set())
 
 
 @pytest.mark.asyncio

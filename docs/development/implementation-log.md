@@ -912,3 +912,26 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 - Les modifications sont locales ; aucun push n'a été effectué.
 - Aucun service Compose n'a été reconstruit ou redéployé pour cette tranche.
 - La vérification de pages officielles introduite séparément n'est pas encore branchée au worker ; son intégration reste une prochaine tâche distincte.
+
+
+## 24 décembre 2026 — liste d'hôtes exacte pour l'inspection des pages
+
+### Changement réalisé
+
+- `OfficialOpportunityPageFetcher` exige désormais une liste non vide d'hôtes DNS explicitement autorisés à sa construction.
+- Les hôtes sont normalisés (casse, point terminal et IDNA) et validés comme noms DNS ; les URL, ports, IP littérales, noms locaux et valeurs malformées sont rejetés dans la configuration.
+- Avant tout GET, l'hôte demandé doit correspondre exactement à un hôte de la liste. Les sous-domaines et domaines ressemblants ne bénéficient d'aucune correspondance implicite.
+- L'absence de liste ou un hôte hors liste fait échouer l'appel avant l'accès réseau.
+- Les tests couvrent le refus avant réseau et l'obligation de fournir au moins un hôte autorisé.
+
+### Validation
+
+- Ruff lint : succès.
+- Ruff format check : 271 fichiers déjà formatés.
+- Tests du fetcher : 26 réussis.
+- Pyright ciblé sur `official_opportunity_page_fetcher.py` : 0 erreur, 0 avertissement, 0 information.
+- `git diff --check` : succès.
+
+### Limites maintenues
+
+Cette allow-list est un garde-fou du composant HTTP, pas une autorisation de collecte. Elle est actuellement passée explicitement au constructeur et n'est pas encore issue d'une autorisation persistée, versionnée et approuvée du Source Registry. Aucun workflow métier ni worker n'appelle encore ce fetcher. La protection contre la résolution DNS vers des adresses privées/réservées doit aussi être appliquée au niveau réseau (egress) en environnement de production.
