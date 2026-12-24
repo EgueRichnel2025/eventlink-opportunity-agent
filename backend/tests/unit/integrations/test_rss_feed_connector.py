@@ -279,3 +279,32 @@ async def test_insecure_http_requires_explicit_development_opt_in() -> None:
         assert health.bytes_received == len(RSS)
     finally:
         await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_rss_item_preserves_only_explicitly_labelled_application_anchor_urls() -> None:
+    document = b"""<?xml version=\"1.0\" encoding=\"utf-8\"?>
+<rss version=\"2.0\"><channel><title>Open opportunities</title>
+<item><guid>grant-application-link</guid><title>Research Fellowship</title>
+<link>https://feed.example/fellowships/001</link>
+<description><![CDATA[<p>Learn more <a href=\"https://feed.example/details\">here</a>.</p>
+<p><a href=\"https://apply.example.org/form\">Official application form</a></p>]]></description>
+</item></channel></rss>"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/rss+xml"},
+            content=document,
+        )
+
+    connector, client = connector_for(handler)
+    try:
+        result = await connector.discover(ConnectorDiscoveryRequest(None, None, limit=1))
+    finally:
+        await client.aclose()
+
+    assert len(result.items) == 1
+    assert result.items[0].normalized_text is not None
+    assert "Application: https://apply.example.org/form" in result.items[0].normalized_text
+    assert "Application: https://feed.example/details" not in result.items[0].normalized_text

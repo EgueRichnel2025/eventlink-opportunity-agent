@@ -142,3 +142,13 @@ def test_extractor_requires_timezone_aware_timestamp() -> None:
 
     with pytest.raises(InvalidValueObject, match="timezone-aware"):
         RssOpportunityMetadataExtractor().extract(item, extracted_at=datetime(2026, 12, 24, 8))
+
+
+def test_extracts_organizer_from_explicit_organized_by_language() -> None:
+    item = make_source_item(
+        body="The fellowship is organized by African Research Foundation.",
+    )
+
+    assessments = by_path(RssOpportunityMetadataExtractor().extract(item, extracted_at=NOW))
+
+    assert assessments["opportunity.organizer"].value == "African Research Foundation"

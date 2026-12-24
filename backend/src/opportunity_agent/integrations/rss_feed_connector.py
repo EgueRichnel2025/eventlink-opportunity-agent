@@ -62,20 +62,34 @@ class _VisibleTextParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self._hidden_depth = 0
         self._parts: list[str] = []
+        self._anchor_stack: list[tuple[str, list[str]]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag.lower() in {"script", "style"}:
+        normalized_tag = tag.lower()
+        if normalized_tag in {"script", "style"}:
             self._hidden_depth += 1
+        elif normalized_tag == "a" and not self._hidden_depth:
+            href = next((value for name, value in attrs if name.lower() == "href"), None)
+            if href and _is_http_url(href):
+                self._anchor_stack.append((href.strip(), []))
 
     def handle_endtag(self, tag: str) -> None:
-        if tag.lower() in {"script", "style"} and self._hidden_depth:
+        normalized_tag = tag.lower()
+        if normalized_tag in {"script", "style"} and self._hidden_depth:
             self._hidden_depth -= 1
-        elif tag.lower() in {"p", "br", "div", "li"} and not self._hidden_depth:
+        elif normalized_tag == "a" and self._anchor_stack and not self._hidden_depth:
+            href, label_parts = self._anchor_stack.pop()
+            label = " ".join(" ".join(label_parts).split())
+            if re.search(r"\b(?:apply|application|submit)\b", label, re.IGNORECASE):
+                self._parts.append(f" Application: {href} ")
+        elif normalized_tag in {"p", "br", "div", "li"} and not self._hidden_depth:
             self._parts.append(" ")
 
     def handle_data(self, data: str) -> None:
         if not self._hidden_depth:
             self._parts.append(data)
+            for _, label_parts in self._anchor_stack:
+                label_parts.append(data)
 
     def text(self) -> str:
         return " ".join(" ".join(self._parts).split())

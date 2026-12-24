@@ -30,7 +30,7 @@ _CONFIDENCE = Decimal("1")
 _SPACE = re.compile(r"\s+")
 _ORGANIZER_PATTERNS = (
     re.compile(r"\b(?:organizer|organiser)\s*[:\-]\s*([^.;\n]{2,120})", re.IGNORECASE),
-    re.compile(r"\b(?:organ[i]?s[ae]d|hosted)\s+by\s+([^.;\n]{2,120})", re.IGNORECASE),
+    re.compile(r"\b(?:organized|organised|hosted)\s+by\s+([^.;\n]{2,120})", re.IGNORECASE),
 )
 _ELIGIBILITY_PATTERN = re.compile(
     r"\b(?:eligibility|eligible applicants?|who can apply)\s*[:\-]\s*"
