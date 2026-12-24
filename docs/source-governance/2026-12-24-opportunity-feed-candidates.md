@@ -24,17 +24,27 @@ These are third-party aggregators, not the original funding providers. Their ite
 - Opportunities for Africans' `/robots.txt` has an empty `Disallow` for all user agents, but that is a crawl instruction, not a copyright licence or an explicit AI-processing grant. The obvious `/terms-and-conditions/` and `/terms-of-use/` paths returned 404 during this assessment. No AI-processing or content-reuse permission is inferred.
 - Keep both sources unregistered or in `REVIEW_REQUIRED` until an authorized owner reviews their terms, content reuse, storage, AI-processing, attribution, and source-linking conditions. Do not infer approval from HTTP 200 or RSS availability.
 
-## Integration requirements
+## Implementation status — 2026-12-24
 
-The generic RSS connector already supports these endpoints; no new network adapter is required for the feed format. However, the current RSS worker path only normalizes and persists `SourceItem` records. `SourceConnectorTaskService._extract_grants_gov_assertions` deliberately processes only `grants-gov-api-v1`; RSS items do not yet enter canonical opportunity projection or evidence-backed matching.
+The generic RSS processing path has now been implemented and deployed, but the candidate feeds remain unregistered and inactive.
 
-Before activating these feeds in production:
+- `RssOpportunityMetadataExtractor` creates source-versioned assertions only from explicit, labelled text. Missing or ambiguous deadlines and eligibility remain missing; an aggregator's author label is not treated as the opportunity organizer.
+- The RSS parser preserves an HTML anchor as an application link only when its visible label says `Apply`, `Application`, or `Submit`. Generic `Learn more` links are not promoted to application links. A link found in an aggregator item is still a lead, not proof that the destination is the organizer's official application endpoint.
+- The shared worker pipeline now runs RSS and Grants.gov items through governed assertion extraction, canonical projection, candidate retrieval, and evidence-backed identity evaluation. A discovery cursor is advanced only after post-ingestion processing succeeds.
+- Canonical opportunity snapshots now store an application deadline and application URL. Alembic migration `0010_application_fields` adds those fields to `canonical_opportunity_versions`.
+- RSS items whose titles remain unclassified do not create canonical candidates. Other RSS candidates remain in the `CANDIDATE` lifecycle state; no user-facing publication or automatic merge is performed.
+- Cross-source overlap is handled through match-candidate retrieval and evidence-backed `SAME`/`DISTINCT` evaluation. This records identity decisions but does not merge canonical opportunity aggregates automatically.
+- Validation completed: 526 unit tests passed, 8 PostgreSQL integration tests passed against the dedicated `eventlink_test` database, Ruff passed, and Pyright reported 0 errors, 0 warnings, and 0 informational messages.
+- The production database is at Alembic revision `0010_application_fields`; the API is healthy and the worker and scheduler are running the rebuilt image.
+- The effective RSS connector configuration is empty (`0` feeds) in both API and worker. No candidate feed was registered, approved, queried by the deployed scheduler, or ingested.
 
-1. Register each source through the authenticated source-governance workflow; registration alone must leave it `REVIEW_REQUIRED`.
-2. Obtain explicit approval for the narrow uses required by the feed workflow: `PUBLIC_FEED / DISCOVER / application/rss+xml / opportunity_discovery` and `PUBLIC_FEED / STORE_CONTENT / application/rss+xml / opportunity_discovery`. Add `PUBLIC_FEED / CHECK_HEALTH / application/rss+xml / source_health_monitoring` only if scheduled feed health probes are enabled. Do not add `ANALYZE_CONTENT` until a dedicated extraction use and its data rights have been reviewed.
-3. Implement and test a generic RSS opportunity extraction/projection path before claiming RSS publications are searchable canonical opportunities. Keep source article URLs as provenance and resolve the original provider URL separately.
-4. Add cross-source deduplication and eligibility/deadline validation. Treat uncertain or missing fields as unknown, not as positive eligibility claims.
-5. Run a bounded pilot (one feed page per source), compare stored counts, duplicate rates, deadline parsing, and source links, then decide whether to increase limits.
+## Remaining requirements before activating these feeds
+
+1. Verify rights for discovery, storage, and AI processing with an authorized source owner. Register each source through the authenticated governance workflow; registration alone must leave it `REVIEW_REQUIRED`.
+2. Approve only the required scope: `PUBLIC_FEED / DISCOVER / application/rss+xml / opportunity_discovery`, `PUBLIC_FEED / STORE_CONTENT / application/rss+xml / opportunity_discovery`, and a separately reviewed `PUBLIC_FEED / ANALYZE_CONTENT / application/rss+xml / opportunity_discovery`. Add `PUBLIC_FEED / CHECK_HEALTH / application/rss+xml / source_health_monitoring` only when scheduled health probes are intended.
+3. Add an official-provider verification step before treating an aggregator lead as verified. Resolve the original organizer page and confirm the application URL, deadline, eligible countries, study/career level, and funding conditions. The current RSS extractor does not fetch or independently verify those official pages.
+4. Keep unparseable, missing, or conflicting facts unknown; do not turn an aggregator headline into an eligibility determination.
+5. Run a bounded pilot only after governance approval (one feed page per source). Compare persisted counts, cross-source candidate rates, deadline parsing, and the proportion of leads whose original provider/application pages can be verified before increasing limits.
 
 ## Other candidates not selected
 
