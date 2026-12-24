@@ -788,6 +788,10 @@ async def test_source_worker_generates_match_candidates_after_successful_project
     assert decision_command.requested_by == requested_by
     assert decision_command.similarity_score == 0.91
     assert captured["decision_uows"] == ["matching-uow"]
+    assert set(captured["evaluation_workflow"]["assertion_extractors"]) == {
+        "grants-gov-api-v1",
+        "rss-atom-feed-v1",
+    }
 
 
 @pytest.mark.asyncio

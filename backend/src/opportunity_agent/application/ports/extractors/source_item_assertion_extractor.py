@@ -15,6 +15,7 @@ class SourceItemAssertionExtractor(Protocol):
     analyzer_version: str
     prompt_version: str
     schema_version: str
+    trusted_identity_field_paths: frozenset[str]
 
     def extract(
         self,

@@ -58,9 +58,7 @@ def _strings(value: object) -> tuple[str, ...] | None:
     if not isinstance(value, list) or not value:
         return None
     items = cast(list[object], value)
-    normalized = tuple(
-        item.strip() for item in items if isinstance(item, str) and item.strip()
-    )
+    normalized = tuple(item.strip() for item in items if isinstance(item, str) and item.strip())
     if len(normalized) != len(items):
         return None
     return normalized or None
@@ -98,6 +96,7 @@ class GrantsGovMetadataExtractor:
     analyzer_version = _ANALYZER_VERSION
     prompt_version = _PROMPT_VERSION
     schema_version = _SCHEMA_VERSION
+    trusted_identity_field_paths = frozenset({"opportunity.identifier"})
 
     def extract(
         self,
@@ -253,8 +252,7 @@ class GrantsGovMetadataExtractor:
             if value is None:
                 reason = (
                     "provider_date_unparseable"
-                    if provider_key in {"open_date", "close_date"}
-                    and _text(raw_value) is not None
+                    if provider_key in {"open_date", "close_date"} and _text(raw_value) is not None
                     else (
                         "provider_field_not_present"
                         if metadata is not None or provider_key == "title"

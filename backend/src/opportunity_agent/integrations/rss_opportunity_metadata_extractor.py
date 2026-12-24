@@ -116,6 +116,7 @@ class RssOpportunityMetadataExtractor:
     analyzer_version = _ANALYZER_VERSION
     prompt_version = _PROMPT_VERSION
     schema_version = _SCHEMA_VERSION
+    trusted_identity_field_paths = frozenset()
 
     def extract(
         self,

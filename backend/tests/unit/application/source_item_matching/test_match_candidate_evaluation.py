@@ -41,6 +41,22 @@ class TestGrantsGovAssertionExtractor:
     analyzer_version = "grants-gov-structured-metadata-v1"
     prompt_version = "not_applicable_deterministic_extractor"
     schema_version = "grants-gov-assertions-v1"
+    trusted_identity_field_paths = frozenset({"opportunity.identifier"})
+
+    def extract(
+        self,
+        source_item: SourceItem,
+        *,
+        extracted_at: datetime | None = None,
+    ) -> tuple[FieldAssertionAssessment, ...]:
+        return ()
+
+
+class TestRssAssertionExtractor:
+    analyzer_version = "rss-labelled-metadata-v1"
+    prompt_version = "not_applicable_deterministic_extractor"
+    schema_version = "rss-opportunity-assertions-v1"
+    trusted_identity_field_paths = frozenset()
 
     def extract(
         self,
@@ -87,7 +103,14 @@ def make_assessment(field_path, value, assertion_id=None, status=AssertionStatus
 
 
 class CatalogUow:
-    def __init__(self, source_opportunity, target_opportunity, linked_versions):
+    def __init__(
+        self,
+        source_opportunity,
+        target_opportunity,
+        linked_versions,
+        connector_ids=None,
+    ):
+        connector_ids = connector_ids or {}
         self.opportunities = SimpleNamespace(
             get_current=AsyncMock(return_value=source_opportunity),
             get_version=AsyncMock(return_value=target_opportunity),
@@ -105,7 +128,9 @@ class CatalogUow:
                 side_effect=lambda source_item_id, version: SimpleNamespace(
                     source_item_id=source_item_id,
                     version=version,
-                    provenance=SimpleNamespace(connector_id="grants-gov-api-v1"),
+                    provenance=SimpleNamespace(
+                        connector_id=connector_ids.get(source_item_id, "grants-gov-api-v1")
+                    ),
                 )
             )
         )
@@ -134,7 +159,14 @@ class AssertionUow:
         return None
 
 
-def make_evaluator(source_identifier, target_identifier, *, include_titles=True):
+def make_evaluator(
+    source_identifier,
+    target_identifier,
+    *,
+    include_titles=True,
+    source_connector_id="grants-gov-api-v1",
+    target_connector_id="grants-gov-api-v1",
+):
     source_item_id = new_entity_id()
     target_item_id = new_entity_id()
     source_opportunity = make_opportunity(source_item_id, "Research Fellowship Alpha")
@@ -157,6 +189,10 @@ def make_evaluator(source_identifier, target_identifier, *, include_titles=True)
         source_opportunity,
         target_opportunity,
         linked_versions,
+        {
+            source_item_id: source_connector_id,
+            target_item_id: target_connector_id,
+        },
     )
     assertions = AssertionUow(
         {
@@ -165,7 +201,14 @@ def make_evaluator(source_identifier, target_identifier, *, include_titles=True)
         }
     )
     return (
-        EvaluateOpportunityMatchCandidate(catalog, assertions, TestGrantsGovAssertionExtractor()),
+        EvaluateOpportunityMatchCandidate(
+            catalog,
+            assertions,
+            {
+                "grants-gov-api-v1": TestGrantsGovAssertionExtractor(),
+                "rss-atom-feed-v1": TestRssAssertionExtractor(),
+            },
+        ),
         EvaluateOpportunityMatchCandidateCommand(source_opportunity, candidate, NOW),
         source_opportunity,
         target_opportunity,
@@ -217,6 +260,55 @@ async def test_no_explicit_identity_or_title_evidence_returns_insufficient_witho
     assert result.status is OpportunityMatchEvaluationStatus.INSUFFICIENT_EVIDENCE
     assert result.suggested_outcome is None
     assert result.basis == ()
+
+
+@pytest.mark.asyncio
+async def test_rss_titles_are_read_as_review_evidence_without_becoming_identity_proof():
+    evaluator, command, *_ = make_evaluator(
+        None,
+        None,
+        source_connector_id="rss-atom-feed-v1",
+        target_connector_id="rss-atom-feed-v1",
+    )
+    result = await evaluator.execute(command)
+
+    assert result.status is OpportunityMatchEvaluationStatus.UNCERTAIN
+    assert result.suggested_outcome is MatchOutcome.UNCERTAIN_MATCH
+    assert result.basis[0].criterion.value == "unresolved_identity"
+    assert len(result.basis[0].assertion_ids) == 2
+    assert result.compared_source_item_count == 2
+
+
+@pytest.mark.asyncio
+async def test_explicit_identifier_from_rss_is_not_a_trusted_identity_anchor():
+    evaluator, command, *_ = make_evaluator(
+        "UNVERIFIED-FEED-ID",
+        "UNVERIFIED-FEED-ID",
+        source_connector_id="rss-atom-feed-v1",
+        target_connector_id="rss-atom-feed-v1",
+    )
+    result = await evaluator.execute(command)
+
+    assert result.status is OpportunityMatchEvaluationStatus.UNCERTAIN
+    assert result.suggested_outcome is MatchOutcome.UNCERTAIN_MATCH
+    assert len(result.basis[0].assertion_ids) == 2
+
+
+@pytest.mark.asyncio
+async def test_grants_identifier_and_rss_title_remain_uncertain_across_sources():
+    evaluator, command, *_ = make_evaluator(
+        "GRANT-2026-01",
+        None,
+        source_connector_id="grants-gov-api-v1",
+        target_connector_id="rss-atom-feed-v1",
+    )
+    result = await evaluator.execute(command)
+
+    assert result.status is OpportunityMatchEvaluationStatus.UNCERTAIN
+    assert result.suggested_outcome is MatchOutcome.UNCERTAIN_MATCH
+    assert result.basis[0].criterion.value == "unresolved_identity"
+    assert len(result.basis[0].assertion_ids) == 3
+    assert result.compared_source_item_count == 2
 
 
 @pytest.mark.asyncio

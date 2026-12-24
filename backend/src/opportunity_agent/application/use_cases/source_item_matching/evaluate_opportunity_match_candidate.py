@@ -1,5 +1,6 @@
 """Evaluate retrieval candidates only from explicit, version-bound identity assertions."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -28,7 +29,6 @@ from opportunity_agent.domain.shared.errors import InvalidValueObject, Invariant
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_items.entities.source_item import SourceItem
 
-_IDENTIFIER_FIELD = "opportunity.identifier"
 _TITLE_FIELD = "opportunity.title"
 
 
@@ -43,8 +43,9 @@ class _IdentityFacts:
 class EvaluateOpportunityMatchCandidate:
     """Produce an auditable suggestion without recording a decision or merging records.
 
-    The only decisive signal in v1 is an explicit Grants.gov opportunity number.
-    A title can support an UNCERTAIN_MATCH review basis but can never prove sameness.
+    Only fields explicitly declared trusted by a source extractor may establish identity.
+    In the current source registry, that is the official Grants.gov opportunity number.
+    Titles from supported sources can support UNCERTAIN_MATCH review but never prove sameness.
     Application open/close dates are deliberately not treated as occurrence windows.
     """
 
@@ -52,11 +53,11 @@ class EvaluateOpportunityMatchCandidate:
         self,
         catalog_unit_of_work: CatalogUnitOfWork,
         source_assertion_unit_of_work: SourceAssertionUnitOfWork,
-        assertion_extractor: SourceItemAssertionExtractor,
+        assertion_extractors: Mapping[str, SourceItemAssertionExtractor],
     ) -> None:
         self._catalog_unit_of_work = catalog_unit_of_work
         self._source_assertion_unit_of_work = source_assertion_unit_of_work
-        self._assertion_extractor = assertion_extractor
+        self._assertion_extractors = dict(assertion_extractors)
 
     async def _read_side_facts(
         self,
@@ -70,35 +71,43 @@ class EvaluateOpportunityMatchCandidate:
                         "MATCH_SOURCE_VERSION_MISMATCH",
                         "Identity evaluation must read the exact linked source-item version.",
                     )
-                if source_item.provenance.connector_id != "grants-gov-api-v1":
+                extractor = self._assertion_extractors.get(source_item.provenance.connector_id)
+                if extractor is None:
                     continue
                 facts.source_item_count += 1
                 assessments = await transaction.source_assertions.list_assessments(
                     source_item_id=source_item.source_item_id,
                     source_item_version=source_version,
-                    analyzer_version=self._assertion_extractor.analyzer_version,
-                    prompt_version=self._assertion_extractor.prompt_version,
-                    schema_version=self._assertion_extractor.schema_version,
+                    analyzer_version=extractor.analyzer_version,
+                    prompt_version=extractor.prompt_version,
+                    schema_version=extractor.schema_version,
                 )
-                self._accumulate_explicit_facts(facts, assessments)
+                self._accumulate_explicit_facts(
+                    facts,
+                    assessments,
+                    trusted_identity_field_paths=extractor.trusted_identity_field_paths,
+                )
         return facts
 
     @staticmethod
     def _accumulate_explicit_facts(
         facts: _IdentityFacts,
         assessments: tuple[FieldAssertionAssessment, ...],
+        *,
+        trusted_identity_field_paths: frozenset[str],
     ) -> None:
+        relevant_field_paths = trusted_identity_field_paths | {_TITLE_FIELD}
         for assessment in assessments:
             if assessment.status is not AssertionStatus.EXPLICIT:
                 continue
-            if assessment.field_path not in {_IDENTIFIER_FIELD, _TITLE_FIELD}:
+            if assessment.field_path not in relevant_field_paths:
                 continue
             for assertion in assessment.assertions:
                 if assertion.status is not AssertionStatus.EXPLICIT:
                     continue
                 if not isinstance(assertion.value, str):
                     continue
-                if assessment.field_path == _IDENTIFIER_FIELD:
+                if assessment.field_path in trusted_identity_field_paths:
                     facts.identifier_values.add(assertion.value.strip())
                     facts.identifier_assertion_ids.append(assertion.assertion_id)
                 else:

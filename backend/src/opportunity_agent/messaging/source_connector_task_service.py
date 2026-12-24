@@ -203,7 +203,10 @@ class SourceConnectorTaskService:
                     source_assertion_unit_of_work=SqlAlchemySourceAssertionUnitOfWork(
                         self._session_factory
                     ),
-                    assertion_extractor=GrantsGovMetadataExtractor(),
+                    assertion_extractors={
+                        "grants-gov-api-v1": GrantsGovMetadataExtractor(),
+                        "rss-atom-feed-v1": RssOpportunityMetadataExtractor(),
+                    },
                 )
                 evaluated_counts = {
                     "decisive_same": 0,
