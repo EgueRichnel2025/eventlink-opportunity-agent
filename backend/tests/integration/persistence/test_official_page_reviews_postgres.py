@@ -26,6 +26,7 @@ from opportunity_agent.domain.opportunities.entities.page_verification import (
 from opportunity_agent.domain.shared.identifiers import new_entity_id
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
+    OperationalStatus,
 )
 from opportunity_agent.persistence.database import (
     create_async_session_factory,
@@ -179,6 +180,15 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
             )
             await connection.execute(
                 text(
+                    "INSERT INTO source_operational_states "
+                    "(source_id, status, version, observed_at, observed_by, change_reason) "
+                    "VALUES (:id, 'DEGRADED', 1, :now, 'integration-test', "
+                    "'Seed connector health separately from policy approval')"
+                ),
+                {"id": operator_source_id, "now": now},
+            )
+            await connection.execute(
+                text(
                     "INSERT INTO source_items "
                     "(source_item_id, source_id, canonical_url, current_version, created_at) "
                     "VALUES (:id, :source_id, :url, 1, :now)"
@@ -236,6 +246,21 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
                 limit=10,
                 offset=0,
             )
+            degraded_page, degraded_count = await authorization_repository.list_current_page(
+                status=GovernanceStatus.APPROVED,
+                limit=10,
+                offset=0,
+                operational_status=OperationalStatus.DEGRADED,
+            )
+            (
+                pending_degraded_page,
+                pending_degraded_count,
+            ) = await authorization_repository.list_current_page(
+                status=GovernanceStatus.REVIEW_REQUIRED,
+                limit=10,
+                offset=0,
+                operational_status=OperationalStatus.DEGRADED,
+            )
             (
                 searched_due_page,
                 searched_due_count,
@@ -262,6 +287,11 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
         assert pending_count == 1
         assert len(pending_page) == 1
         assert pending_page[0].authorization.source_id == review_required_source_id
+        assert degraded_count == 1
+        assert len(degraded_page) == 1
+        assert degraded_page[0].authorization.source_id == operator_source_id
+        assert pending_degraded_count == 0
+        assert pending_degraded_page == ()
         assert searched_due_count == 1
         assert len(searched_due_page) == 1
         assert searched_due_page[0].authorization.source_id == operator_source_id
