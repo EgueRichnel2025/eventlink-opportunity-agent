@@ -4,6 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import AwareDatetime
 
 from opportunity_agent.api.dependencies import (
     get_authenticated_actor,
@@ -146,6 +147,8 @@ async def list_sources(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
     governance_status: Annotated[GovernanceStatus | None, Query(alias="status")] = None,
+    search: Annotated[str | None, Query(alias="q", max_length=120)] = None,
+    review_due_before: AwareDatetime | None = None,
 ) -> SourceGovernanceListResponse:
     """List current source decisions for the configured project owner only."""
     try:
@@ -154,6 +157,8 @@ async def list_sources(
                 limit=limit,
                 offset=offset,
                 status=governance_status,
+                search=search,
+                review_due_before=review_due_before,
             ),
             actor=actor,
         )

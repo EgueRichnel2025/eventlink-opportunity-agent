@@ -69,11 +69,31 @@ class MemoryAuthorizationRepository:
         revisions = self.records.get(source_id, [])
         return next((item for item in revisions if item.version == version), None)
 
-    async def list_current_page(self, *, status, limit: int, offset: int):
+    async def list_current_page(
+        self,
+        *,
+        status,
+        limit: int,
+        offset: int,
+        search=None,
+        review_due_before=None,
+    ):
         revisions = tuple(
             items[-1]
             for items in self.records.values()
-            if items and (status is None or items[-1].authorization.governance_status is status)
+            if items
+            and (status is None or items[-1].authorization.governance_status is status)
+            and (
+                search is None
+                or search.casefold() in items[-1].authorization.source_name.casefold()
+            )
+            and (
+                review_due_before is None
+                or (
+                    items[-1].authorization.review_due_at is not None
+                    and items[-1].authorization.review_due_at <= review_due_before
+                )
+            )
         )
         revisions = tuple(sorted(revisions, key=lambda item: str(item.authorization.source_id)))
         return revisions[offset : offset + limit], len(revisions)
@@ -498,6 +518,101 @@ async def test_web_page_detail_approval_requires_explicit_approved_hosts() -> No
             "policy_version": "2026-12",
             "change_reason": "Attempt approval without an exact host.",
         },
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_source_registry_supports_case_insensitive_name_search() -> None:
+    app, _ = make_app()
+    for source_name in ("Opportunity Desk", "Other source"):
+        response = await request(
+            app,
+            "POST",
+            "/api/v1/admin/sources",
+            body={
+                "source_name": source_name,
+                "change_reason": "Register for policy review.",
+            },
+        )
+        assert response.status_code == 201
+
+    response = await request(
+        app,
+        "GET",
+        "/api/v1/admin/sources?q=opportunity%20DESK",
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total_count"] == 1
+    assert payload["items"][0]["source_name"] == "Opportunity Desk"
+
+
+@pytest.mark.asyncio
+async def test_source_registry_can_filter_approved_sources_by_review_deadline() -> None:
+    app, _ = make_app()
+    registered = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources",
+        body={
+            "source_name": "Policy-reviewed opportunity feed",
+            "change_reason": "Register for policy review.",
+        },
+    )
+    assert registered.status_code == 201
+    source_id = registered.json()["source_id"]
+
+    approval = await request(
+        app,
+        "POST",
+        f"/api/v1/admin/sources/{source_id}/approve",
+        body={
+            "approved_uses": [
+                {
+                    "access_method": "PUBLIC_FEED",
+                    "operation": "DISCOVER",
+                    "content_type": "application/rss+xml",
+                    "purpose": "opportunity_discovery",
+                }
+            ],
+            "policy_reference": "https://feed.example.test/terms",
+            "policy_version": "2026-12",
+            "review_due_at": "2027-01-15T00:00:00Z",
+            "change_reason": "Reviewed terms for a narrow discovery-only scope.",
+        },
+    )
+    assert approval.status_code == 200
+
+    due_before = await request(
+        app,
+        "GET",
+        "/api/v1/admin/sources?status=APPROVED&q=opportunity&review_due_before=2027-01-31T00%3A00%3A00Z",
+    )
+    not_due_yet = await request(
+        app,
+        "GET",
+        "/api/v1/admin/sources?status=APPROVED&review_due_before=2027-01-01T00%3A00%3A00Z",
+    )
+
+    assert due_before.status_code == 200
+    assert due_before.json()["total_count"] == 1
+    assert due_before.json()["items"][0]["governance_status"] == GovernanceStatus.APPROVED.value
+    assert due_before.json()["items"][0]["review_due_at"] == "2027-01-15T00:00:00Z"
+    assert not_due_yet.status_code == 200
+    assert not_due_yet.json()["total_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_source_registry_rejects_naive_review_due_cutoff() -> None:
+    app, _ = make_app()
+
+    response = await request(
+        app,
+        "GET",
+        "/api/v1/admin/sources?review_due_before=2027-01-01T00%3A00%3A00",
     )
 
     assert response.status_code == 422
