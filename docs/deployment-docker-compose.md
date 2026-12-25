@@ -89,10 +89,15 @@ token issuer. Do not use an email address unless it is actually the stable sub c
 With incomplete OIDC settings, the API stays available for health checks but protected
 administration fails closed. With no owner identity, governance changes are forbidden.
 
-The owner-only routes are POST /api/v1/admin/sources to register a source in
-REVIEW_REQUIRED and POST /api/v1/admin/sources/{source_id}/approve to approve exact
-method/operation/MIME/purpose tuples. Registration does not grant collection rights.
-Approval must reflect the publisher terms and the specific intended processing.
+The owner-only routes include GET /api/v1/admin/sources to inspect current source
+decisions, POST /api/v1/admin/sources to register a source in REVIEW_REQUIRED, and
+POST /api/v1/admin/sources/{source_id}/approve to approve exact method/operation/MIME/
+purpose tuples. The GET route supports bounded limit/offset pagination, status filtering,
+case-insensitive name search through q, and a timezone-aware review_due_before cutoff.
+The cutoff includes only current decisions with a non-null review_due_at no later than
+the supplied timestamp. These filters are read-only and do not trigger a review or a
+status transition. Registration does not grant collection rights. Approval must reflect
+the publisher terms and the specific intended processing.
 
 ## Enable periodic automation
 
