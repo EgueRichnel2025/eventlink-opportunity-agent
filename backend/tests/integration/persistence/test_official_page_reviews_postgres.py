@@ -24,6 +24,9 @@ from opportunity_agent.domain.opportunities.entities.page_verification import (
     PageReviewDecisionType,
 )
 from opportunity_agent.domain.shared.identifiers import new_entity_id
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    GovernanceStatus,
+)
 from opportunity_agent.persistence.database import (
     create_async_session_factory,
     create_postgres_async_engine,
@@ -86,6 +89,7 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
     session_factory = create_async_session_factory(engine)
     opportunity_id = new_entity_id()
     operator_source_id = new_entity_id()
+    review_required_source_id = new_entity_id()
     page_source_item_id = new_entity_id()
     now = datetime.now(UTC)
     page_url = "https://funder.example.test/calls/summer-research"
@@ -155,6 +159,25 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
             )
             await connection.execute(
                 text(
+                    "INSERT INTO source_authorizations "
+                    "(source_id, current_version, current_status, created_at) "
+                    "VALUES (:id, 1, 'REVIEW_REQUIRED', :now)"
+                ),
+                {"id": review_required_source_id, "now": now},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO source_authorization_versions "
+                    "(source_id, version, governance_status, source_name, approved_scope, "
+                    "approved_hosts, recorded_at, decided_by, change_reason) "
+                    "VALUES (:id, 1, 'REVIEW_REQUIRED', 'Pending feed review', NULL, "
+                    "CAST('[]' AS jsonb), :now, 'integration-test', "
+                    "'Pending source requires documented policy review')"
+                ),
+                {"id": review_required_source_id, "now": now},
+            )
+            await connection.execute(
+                text(
                     "INSERT INTO source_items "
                     "(source_item_id, source_id, canonical_url, current_version, created_at) "
                     "VALUES (:id, :source_id, :url, 1, :now)"
@@ -192,6 +215,35 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
             subdomain_matches = await authorization_repository.find_current_approved_by_host(
                 "apply.funder.example.test"
             )
+            all_page_one, all_count = await authorization_repository.list_current_page(
+                status=None,
+                limit=1,
+                offset=0,
+            )
+            all_page_two, all_count_second = await authorization_repository.list_current_page(
+                status=None,
+                limit=1,
+                offset=1,
+            )
+            approved_page, approved_count = await authorization_repository.list_current_page(
+                status=GovernanceStatus.APPROVED,
+                limit=10,
+                offset=0,
+            )
+            pending_page, pending_count = await authorization_repository.list_current_page(
+                status=GovernanceStatus.REVIEW_REQUIRED,
+                limit=10,
+                offset=0,
+            )
+        assert all_count == all_count_second == 2
+        assert len(all_page_one) == len(all_page_two) == 1
+        assert all_page_one[0].authorization.source_id != all_page_two[0].authorization.source_id
+        assert approved_count == 1
+        assert len(approved_page) == 1
+        assert approved_page[0].authorization.source_id == operator_source_id
+        assert pending_count == 1
+        assert len(pending_page) == 1
+        assert pending_page[0].authorization.source_id == review_required_source_id
         assert len(exact_matches) == 1
         assert exact_matches[0].authorization.source_id == operator_source_id
         assert exact_matches[0].authorization.approved_hosts == frozenset({"funder.example.test"})
