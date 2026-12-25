@@ -4,7 +4,7 @@
 
 - **Projet :** EventLink Opportunity Agent
 - **Dépôt :** `EgueRichnel2025/eventlink-opportunity-agent`
-- **Version du document :** 0.5 — conception des étapes 1 à 4 validée ; état d’implémentation actualisé au 2026-12-25
+- **Version du document :** 0.6 — conception des étapes 1 à 4 validée ; état d’implémentation actualisé au 2026-12-25
 - **État :** étapes de conception 1 à 4 terminées et validées ; étape 5 en cours depuis le 2026-12-14 ; voir le bilan d’implémentation actualisé en fin de document et le journal dédié
 - **Langue de référence :** français
 
@@ -10320,3 +10320,16 @@ Le cas d'usage ListSourceGovernance exige VIEW_SOURCE_REGISTRY avant d'ouvrir l'
 Cette capacité facilite la revue des sources candidates et des autorisations, mais ne donne aucun droit de collecte supplémentaire. Une source enregistrée reste REVIEW_REQUIRED jusqu'à une approbation explicite et documentée. Les candidats Opportunity Desk et Opportunities for Africans restent non enregistrés/non approuvés ; les sources RSS ne sont pas activées par cette modification.
 
 Le détail des fichiers touchés, des tests et des validations figure dans docs/development/implementation-log.md.
+
+
+## Mise à jour d'implémentation — état opérationnel dans le registre (25 décembre 2026)
+
+La lecture administrative du registre associe désormais à chaque décision de gouvernance la dernière observation technique disponible, sans fusionner les deux notions.
+
+- Le repository opérationnel expose une lecture groupée des états courants pour les identifiants d'une page du registre ; il évite une requête par source.
+- Le résultat applicatif contient un élément par source avec les sous-objets authorization et operational_state distincts.
+- Le endpoint GET /api/v1/admin/sources renvoie operational_state séparément, avec le statut, la version, la date d'observation et les éléments d'audit.
+- L'absence d'observation reste null ; elle n'est jamais interprétée comme ENABLED.
+- Les permissions de gouvernance et les permissions d'utilisation des sources restent indépendantes. Une source APPROVED peut être DISABLED, et une source REVIEW_REQUIRED peut avoir une dernière observation technique ; aucun statut opérationnel ne confère une autorisation de collecte.
+
+Les validations détaillées et les limites d'exécution figurent dans le journal d'implémentation.
