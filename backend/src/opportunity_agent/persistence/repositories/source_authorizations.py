@@ -1,10 +1,12 @@
 """SQLAlchemy repository for immutable source authorization decisions."""
 
+from datetime import datetime
 from typing import cast
 from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from opportunity_agent.domain.shared.errors import (
     DomainError,
@@ -234,28 +236,54 @@ class SqlAlchemySourceAuthorizationRepository:
         status: GovernanceStatus | None,
         limit: int,
         offset: int,
+        search: str | None = None,
+        review_due_before: datetime | None = None,
     ) -> tuple[tuple[SourceAuthorizationRevision, ...], int]:
         """List current registry snapshots without exposing historical revisions."""
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Source registry page size must be between 1 and 100.")
         if type(offset) is not int or not 0 <= offset <= 10_000:
             raise ValueError("Source registry offset must be between 0 and 10000.")
+        normalized_search = None if search is None else search.strip()
+        if normalized_search is not None and len(normalized_search) > 120:
+            raise ValueError("Source registry search must not exceed 120 characters.")
+        if review_due_before is not None and (
+            review_due_before.tzinfo is None or review_due_before.utcoffset() is None
+        ):
+            raise ValueError("Source review cutoff must be timezone-aware.")
 
-        count_statement = select(func.count()).select_from(SourceAuthorizationModel)
+        filters: list[ColumnElement[bool]] = []
+        if status is not None:
+            filters.append(SourceAuthorizationModel.current_status == status.value)
+        if normalized_search:
+            escaped_search = (
+                normalized_search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
+            filters.append(
+                SourceAuthorizationVersionModel.source_name.ilike(
+                    f"%{escaped_search}%",
+                    escape="\\",
+                )
+            )
+        if review_due_before is not None:
+            filters.append(SourceAuthorizationVersionModel.review_due_at <= review_due_before)
+
+        current_version_condition = (
+            (SourceAuthorizationVersionModel.source_id == SourceAuthorizationModel.source_id)
+            & (SourceAuthorizationVersionModel.version == SourceAuthorizationModel.current_version)
+            & (
+                SourceAuthorizationVersionModel.governance_status
+                == SourceAuthorizationModel.current_status
+            )
+        )
+        count_statement = (
+            select(func.count())
+            .select_from(SourceAuthorizationModel)
+            .join(SourceAuthorizationVersionModel, current_version_condition)
+        )
         page_statement = (
             select(SourceAuthorizationModel, SourceAuthorizationVersionModel)
-            .join(
-                SourceAuthorizationVersionModel,
-                (SourceAuthorizationVersionModel.source_id == SourceAuthorizationModel.source_id)
-                & (
-                    SourceAuthorizationVersionModel.version
-                    == SourceAuthorizationModel.current_version
-                )
-                & (
-                    SourceAuthorizationVersionModel.governance_status
-                    == SourceAuthorizationModel.current_status
-                ),
-            )
+            .join(SourceAuthorizationVersionModel, current_version_condition)
             .order_by(
                 SourceAuthorizationModel.created_at.desc(),
                 SourceAuthorizationModel.source_id.asc(),
@@ -263,13 +291,9 @@ class SqlAlchemySourceAuthorizationRepository:
             .limit(limit)
             .offset(offset)
         )
-        if status is not None:
-            count_statement = count_statement.where(
-                SourceAuthorizationModel.current_status == status.value
-            )
-            page_statement = page_statement.where(
-                SourceAuthorizationModel.current_status == status.value
-            )
+        if filters:
+            count_statement = count_statement.where(*filters)
+            page_statement = page_statement.where(*filters)
 
         count_result = await self._session.execute(count_statement)
         total_count = count_result.scalar_one()

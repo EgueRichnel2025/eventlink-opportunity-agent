@@ -534,6 +534,68 @@ async def test_list_current_page_applies_status_filter_to_count_and_page() -> No
 
 
 @pytest.mark.asyncio
+async def test_list_current_page_applies_literal_name_search_and_review_cutoff() -> None:
+    from datetime import timedelta
+
+    approved = make_revision()
+    approved_models = models_for(approved)
+    count_result = SimpleNamespace(scalar_one=Mock(return_value=1))
+    page_result = SimpleNamespace(all=Mock(return_value=[approved_models]))
+    session = SimpleNamespace(
+        execute=AsyncMock(side_effect=[count_result, page_result]),
+    )
+    cutoff = NOW + timedelta(days=30)
+
+    revisions, total_count = await SqlAlchemySourceAuthorizationRepository(
+        session
+    ).list_current_page(
+        status=GovernanceStatus.APPROVED,
+        limit=10,
+        offset=0,
+        search="  Official_100%  ",
+        review_due_before=cutoff,
+    )
+
+    assert total_count == 1
+    assert revisions == (approved,)
+    count_statement = session.execute.await_args_list[0].args[0]
+    page_statement = session.execute.await_args_list[1].args[0]
+    count_compiled = count_statement.compile(dialect=postgresql.dialect())
+    page_compiled = page_statement.compile(dialect=postgresql.dialect())
+    assert "source_authorization_versions" in str(count_compiled)
+    assert "source_authorization_versions" in str(page_compiled)
+    assert "ILIKE" in str(page_compiled)
+    assert "ESCAPE" in str(page_compiled)
+    assert "review_due_at" in str(page_compiled)
+    assert any(value == r"%Official\_100\%%" for value in page_compiled.params.values())
+    assert any(value == cutoff for value in page_compiled.params.values())
+
+
+@pytest.mark.asyncio
+async def test_list_current_page_rejects_invalid_search_and_review_cutoff() -> None:
+    session = SimpleNamespace(execute=AsyncMock())
+    repository = SqlAlchemySourceAuthorizationRepository(session)
+
+    with pytest.raises(ValueError, match="search must not exceed 120"):
+        await repository.list_current_page(
+            status=None,
+            limit=10,
+            offset=0,
+            search="x" * 121,
+        )
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        await repository.list_current_page(
+            status=None,
+            limit=10,
+            offset=0,
+            review_due_before=datetime(2027, 1, 1),
+        )
+
+    session.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("limit", "offset"),
     [(0, 0), (101, 0), (10, -1), (10, 10_001), (True, 0), (10, True)],

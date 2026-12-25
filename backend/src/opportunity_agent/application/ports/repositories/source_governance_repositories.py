@@ -1,5 +1,6 @@
 """Application-owned repositories for source authorization history."""
 
+from datetime import datetime
 from typing import Protocol
 
 from opportunity_agent.domain.shared.identifiers import EntityId
@@ -29,6 +30,8 @@ class SourceAuthorizationRepository(Protocol):
         status: GovernanceStatus | None,
         limit: int,
         offset: int,
+        search: str | None = None,
+        review_due_before: datetime | None = None,
     ) -> tuple[tuple[SourceAuthorizationRevision, ...], int]:
         """Return current decisions in stable order and the total filtered count."""
         ...
