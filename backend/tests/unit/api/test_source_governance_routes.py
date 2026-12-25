@@ -341,7 +341,7 @@ async def test_non_owner_is_forbidden_even_with_a_valid_verified_token() -> None
 
     assert response.status_code == 403
     assert response.json()["detail"] == (
-        "The authenticated principal is not allowed to change source governance."
+        "The authenticated principal is not allowed to access or change source governance."
     )
 
 

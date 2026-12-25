@@ -71,7 +71,9 @@ def _translate_application_error(error: Exception) -> HTTPException:
     if isinstance(error, (SourceGovernancePermissionDenied, SourceGovernanceActorMismatch)):
         return HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="The authenticated principal is not allowed to change source governance.",
+            detail=(
+                "The authenticated principal is not allowed to access or change source governance."
+            ),
         )
     if isinstance(error, ApplicationResourceNotFound):
         return HTTPException(
