@@ -4,7 +4,7 @@
 
 - **Projet :** EventLink Opportunity Agent
 - **Dépôt :** `EgueRichnel2025/eventlink-opportunity-agent`
-- **Version du document :** 0.7 — conception des étapes 1 à 4 validée ; état d’implémentation actualisé au 2026-12-25
+- **Version du document :** 0.8 — conception des étapes 1 à 4 validée ; état d’implémentation actualisé au 2026-12-25
 - **État :** étapes de conception 1 à 4 terminées et validées ; étape 5 en cours depuis le 2026-12-14 ; voir le bilan d’implémentation actualisé en fin de document et le journal dédié
 - **Langue de référence :** français
 
@@ -10348,3 +10348,16 @@ Le registre propriétaire peut désormais être interrogé pour retrouver une so
 - Les dates sans fuseau sont rejetées à la frontière HTTP et par le contrat applicatif. La pagination reste bornée.
 
 Cette lecture reste owner-only et read-only. Elle n'envoie aucune notification, ne change pas automatiquement le statut et n'active aucune source. Une échéance dépassée doit conduire à une revue humaine explicite, pas à une transition implicite.
+
+
+## Mise à jour d'implémentation — historique des décisions de gouvernance (25 décembre 2026)
+
+Le registre expose désormais une lecture paginée des décisions immuables d'une source :
+
+- GET /api/v1/admin/sources/{source_id}/history retourne les révisions du plus récent au plus ancien.
+- La réponse conserve pour chaque décision le statut, le périmètre, les hôtes explicitement approuvés, la référence/version de politique, les dates de revue, l'acteur et la justification.
+- L'accès est réservé à l'identité propriétaire authentifiée ; la permission VIEW_SOURCE_REGISTRY_HISTORY est distincte de la permission de consulter l'état courant.
+- Une source inconnue retourne 404. La pagination est bornée à 100 révisions par page et un offset maximal de 1 000.
+- La route est strictement en lecture seule : aucune version historique n'est modifiable ou supprimée par cette API.
+
+Cette capacité facilite l'audit des décisions et le diagnostic des changements de politique sans mélanger les décisions passées avec l'état courant du registre.
