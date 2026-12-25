@@ -4,7 +4,7 @@
 
 - **Projet :** EventLink Opportunity Agent
 - **Dépôt :** `EgueRichnel2025/eventlink-opportunity-agent`
-- **Version du document :** 0.6 — conception des étapes 1 à 4 validée ; état d’implémentation actualisé au 2026-12-25
+- **Version du document :** 0.7 — conception des étapes 1 à 4 validée ; état d’implémentation actualisé au 2026-12-25
 - **État :** étapes de conception 1 à 4 terminées et validées ; étape 5 en cours depuis le 2026-12-14 ; voir le bilan d’implémentation actualisé en fin de document et le journal dédié
 - **Langue de référence :** français
 
@@ -10311,6 +10311,8 @@ L'API d'administration expose maintenant GET /api/v1/admin/sources pour consulte
 - accès réservé à l'identité propriétaire authentifiée et vérifiée ;
 - pagination bornée (limit de 1 à 100, offset de 0 à 10 000) ;
 - filtre facultatif par statut APPROVED, REVIEW_REQUIRED, SUSPENDED ou REJECTED ;
+- recherche facultative, insensible à la casse, sur le nom de la source (paramètre q, 120 caractères maximum) ;
+- filtre facultatif sur les révisions dont review_due_at est inférieur ou égal à une date ISO 8601 avec fuseau (review_due_before) ;
 - retour du nombre total correspondant au filtre et des seules révisions courantes ;
 - ordre stable par date de création décroissante, puis identifiant de source croissant ;
 - aucune lecture de l'historique complet et aucune modification du registre lors de cette opération.
@@ -10333,3 +10335,16 @@ La lecture administrative du registre associe désormais à chaque décision de 
 - Les permissions de gouvernance et les permissions d'utilisation des sources restent indépendantes. Une source APPROVED peut être DISABLED, et une source REVIEW_REQUIRED peut avoir une dernière observation technique ; aucun statut opérationnel ne confère une autorisation de collecte.
 
 Les validations détaillées et les limites d'exécution figurent dans le journal d'implémentation.
+
+
+## Mise à jour d'implémentation — recherche et échéances de revue (25 décembre 2026)
+
+Le registre propriétaire peut désormais être interrogé pour retrouver une source par son nom et repérer les politiques à réexaminer :
+
+- GET /api/v1/admin/sources?q=opportunity accepte une recherche insensible à la casse sur le nom de source ; les espaces périphériques sont supprimés et une recherche vide est ignorée.
+- Les caractères de recherche %, _ et antislash sont échappés comme texte littéral, et ne deviennent pas des jokers SQL.
+- Le filtre review_due_before accepte une date/heure ISO 8601 avec fuseau. Il retient uniquement les révisions courantes dont review_due_at est renseigné et inférieur ou égal à la borne.
+- Les filtres q, status et review_due_before peuvent être combinés ; le total et la page appliquent exactement les mêmes critères.
+- Les dates sans fuseau sont rejetées à la frontière HTTP et par le contrat applicatif. La pagination reste bornée.
+
+Cette lecture reste owner-only et read-only. Elle n'envoie aucune notification, ne change pas automatiquement le statut et n'active aucune source. Une échéance dépassée doit conduire à une revue humaine explicite, pas à une transition implicite.
