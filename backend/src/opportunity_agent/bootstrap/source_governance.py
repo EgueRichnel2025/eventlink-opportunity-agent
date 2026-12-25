@@ -12,6 +12,7 @@ from opportunity_agent.application.use_cases.page_verification import (
 )
 from opportunity_agent.application.use_cases.source_governance import (
     ListSourceGovernance,
+    ListSourceGovernanceHistory,
     ManageSourceGovernance,
 )
 from opportunity_agent.configuration import SourceGovernanceSettings
@@ -32,6 +33,10 @@ def install_source_governance_api(
     service = ManageSourceGovernance(unit_of_work, authorizer)
     app.state.source_governance_service = service
     app.state.source_governance_list_service = ListSourceGovernance(
+        unit_of_work,
+        authorizer,
+    )
+    app.state.source_governance_history_service = ListSourceGovernanceHistory(
         unit_of_work,
         authorizer,
     )

@@ -7,12 +7,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from opportunity_agent.api.dependencies import (
     get_list_source_governance,
+    get_list_source_governance_history,
     get_manage_opportunity_page_verifications,
 )
 from opportunity_agent.application.use_cases.page_verification import (
     ManageOpportunityPageVerifications,
 )
-from opportunity_agent.application.use_cases.source_governance import ListSourceGovernance
+from opportunity_agent.application.use_cases.source_governance import (
+    ListSourceGovernance,
+    ListSourceGovernanceHistory,
+)
 from opportunity_agent.bootstrap.source_governance import install_source_governance_api
 from opportunity_agent.configuration import SourceGovernanceSettings
 
@@ -36,9 +40,12 @@ def test_source_governance_bootstrap_installs_page_history_and_review_routes() -
     assert isinstance(service, ManageOpportunityPageVerifications)
     list_service = get_list_source_governance(request)
     assert isinstance(list_service, ListSourceGovernance)
+    history_service = get_list_source_governance_history(request)
+    assert isinstance(history_service, ListSourceGovernanceHistory)
     schema = app.openapi()
     assert "/api/v1/admin/sources" in schema["paths"]
     assert "get" in schema["paths"]["/api/v1/admin/sources"]
+    assert "/api/v1/admin/sources/{source_id}/history" in schema["paths"]
     assert "/api/v1/admin/opportunities/{opportunity_id}/page-verifications" in schema["paths"]
     assert "/api/v1/admin/page-verifications/{verification_id}/review" in schema["paths"]
 
