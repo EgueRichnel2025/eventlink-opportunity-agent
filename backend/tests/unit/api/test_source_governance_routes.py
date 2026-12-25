@@ -80,6 +80,7 @@ class MemoryAuthorizationRepository:
         search=None,
         review_due_before=None,
         operational_status=None,
+        operational_observed_before=None,
     ):
         revisions = tuple(
             items[-1]
@@ -103,6 +104,14 @@ class MemoryAuthorizationRepository:
                     items[-1].authorization.source_id in self.operational_states
                     and self.operational_states[items[-1].authorization.source_id].status
                     is operational_status
+                )
+            )
+            and (
+                operational_observed_before is None
+                or (
+                    items[-1].authorization.source_id in self.operational_states
+                    and self.operational_states[items[-1].authorization.source_id].observed_at
+                    <= operational_observed_before
                 )
             )
         )
@@ -803,6 +812,62 @@ async def test_source_registry_rejects_unknown_operational_status() -> None:
         app,
         "GET",
         "/api/v1/admin/sources?operational_status=HEALTHY",
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_source_registry_can_find_stale_operational_observations() -> None:
+    app, unit_of_work = make_app()
+    registered = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources",
+        body={
+            "source_name": "Old health observation",
+            "change_reason": "Register source for review.",
+        },
+    )
+    assert registered.status_code == 201
+    source_id = EntityId(UUID(registered.json()["source_id"]))
+    assert unit_of_work is not None
+    observed_at = datetime(2026, 12, 20, tzinfo=UTC)
+    unit_of_work.source_operational_states.states[source_id] = SourceOperationalState(
+        source_id=source_id,
+        status=OperationalStatus.ENABLED,
+        version=4,
+        observed_at=observed_at,
+        observed_by="health-monitor",
+        change_reason="Last successful check.",
+    )
+
+    stale = await request(
+        app,
+        "GET",
+        "/api/v1/admin/sources?operational_observed_before=2026-12-21T00%3A00%3A00Z",
+    )
+    fresh = await request(
+        app,
+        "GET",
+        "/api/v1/admin/sources?operational_observed_before=2026-12-19T00%3A00%3A00Z",
+    )
+
+    assert stale.status_code == 200
+    assert stale.json()["total_count"] == 1
+    assert stale.json()["items"][0]["operational_state"]["observed_at"] == ("2026-12-20T00:00:00Z")
+    assert fresh.status_code == 200
+    assert fresh.json()["total_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_source_registry_rejects_naive_operational_observation_cutoff() -> None:
+    app, _ = make_app()
+
+    response = await request(
+        app,
+        "GET",
+        "/api/v1/admin/sources?operational_observed_before=2026-12-25T00%3A00%3A00",
     )
 
     assert response.status_code == 422

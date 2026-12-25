@@ -161,6 +161,7 @@ async def list_sources(
     search: Annotated[str | None, Query(alias="q", max_length=120)] = None,
     review_due_before: AwareDatetime | None = None,
     operational_status: OperationalStatus | None = None,
+    operational_observed_before: AwareDatetime | None = None,
 ) -> SourceGovernanceListResponse:
     """List current source decisions for the configured project owner only."""
     try:
@@ -172,6 +173,7 @@ async def list_sources(
                 search=search,
                 review_due_before=review_due_before,
                 operational_status=operational_status,
+                operational_observed_before=operational_observed_before,
             ),
             actor=actor,
         )
