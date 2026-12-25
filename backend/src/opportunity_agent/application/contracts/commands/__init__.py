@@ -17,6 +17,7 @@ from .manage_source_governance import (
 from .persist_normalized_source_item import PersistNormalizedSourceItemCommand
 from .project_source_item_opportunity import ProjectSourceItemOpportunityCommand
 from .record_opportunity_match_decision import RecordOpportunityMatchDecisionCommand
+from .record_opportunity_match_evaluation import RecordOpportunityMatchEvaluationCommand
 from .record_source_authorization_revision import RecordSourceAuthorizationRevisionCommand
 from .record_source_operational_status import RecordSourceOperationalStatusCommand
 from .release_cannot_link_constraint import ReleaseCannotLinkConstraintCommand
@@ -31,6 +32,7 @@ __all__ = [
     "ProjectSourceItemOpportunityCommand",
     "GenerateOpportunityMatchCandidatesCommand",
     "RecordOpportunityMatchDecisionCommand",
+    "RecordOpportunityMatchEvaluationCommand",
     "RecordSourceAuthorizationRevisionCommand",
     "RecordSourceOperationalStatusCommand",
     "RegisterSourceCommand",
