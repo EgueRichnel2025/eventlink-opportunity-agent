@@ -37,3 +37,27 @@ def test_query_accepts_optional_status_and_pagination() -> None:
 def test_query_rejects_untyped_status() -> None:
     with pytest.raises(ValueError, match="declared governance status"):
         ListSourceGovernanceQuery(status="APPROVED")  # type: ignore[arg-type]
+
+
+def test_query_normalizes_search_text() -> None:
+    query = ListSourceGovernanceQuery(search="  Opportunity Desk  ")
+
+    assert query.search == "Opportunity Desk"
+
+
+def test_query_treats_blank_search_as_no_filter() -> None:
+    query = ListSourceGovernanceQuery(search="   ")
+
+    assert query.search is None
+
+
+def test_query_rejects_search_longer_than_120_characters() -> None:
+    with pytest.raises(ValueError, match="must not exceed 120"):
+        ListSourceGovernanceQuery(search="x" * 121)
+
+
+def test_query_rejects_naive_review_cutoff() -> None:
+    from datetime import datetime
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        ListSourceGovernanceQuery(review_due_before=datetime(2027, 1, 1))
