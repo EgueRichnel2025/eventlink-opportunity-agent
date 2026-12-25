@@ -190,3 +190,36 @@ async def test_update_requires_existing_operational_state() -> None:
         )
 
     session.flush.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_current_many_returns_only_existing_states_in_stable_order() -> None:
+    first = make_state()
+    second = make_state(status=OperationalStatus.DEGRADED)
+    models = sorted(
+        [model_for(first), model_for(second)],
+        key=lambda model: str(model.source_id),
+    )
+    scalar_result = SimpleNamespace(all=Mock(return_value=models))
+    result = SimpleNamespace(scalars=Mock(return_value=scalar_result))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+
+    states = await SqlAlchemySourceOperationalStateRepository(session).get_current_many(
+        (first.source_id, second.source_id, first.source_id)
+    )
+
+    assert states == tuple(_state_from_model(model) for model in models)
+    statement = session.execute.await_args.args[0]
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    assert " IN " in sql
+    assert "ORDER BY" in sql
+
+
+@pytest.mark.asyncio
+async def test_get_current_many_returns_empty_without_database_call() -> None:
+    session = SimpleNamespace(execute=AsyncMock())
+
+    states = await SqlAlchemySourceOperationalStateRepository(session).get_current_many(())
+
+    assert states == ()
+    session.execute.assert_not_awaited()

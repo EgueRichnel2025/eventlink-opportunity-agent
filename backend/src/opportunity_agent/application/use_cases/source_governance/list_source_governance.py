@@ -52,9 +52,7 @@ class ListSourceGovernance:
             operational_states = await transaction.source_operational_states.get_current_many(
                 tuple(item.authorization.source_id for item in authorizations)
             )
-        states_by_source = {
-            state.source_id: state for state in operational_states
-        }
+        states_by_source = {state.source_id: state for state in operational_states}
         sources = tuple(
             CurrentSourceRegistryItem(
                 authorization=authorization,

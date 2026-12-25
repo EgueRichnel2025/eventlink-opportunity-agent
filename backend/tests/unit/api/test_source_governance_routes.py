@@ -22,8 +22,12 @@ from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
     SourceAuthorizationRevision,
 )
+from opportunity_agent.domain.source_governance.entities.source_operational_state import (
+    SourceOperationalState,
+)
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
+    OperationalStatus,
 )
 
 OWNER_ISSUER = "https://identity.example.test/realms/eventlink"
@@ -93,11 +97,22 @@ class MemoryAuthorizationRepository:
         revisions.append(revision)
 
 
+class MemoryOperationalStateRepository:
+    """In-memory latest health observations for source registry route tests."""
+
+    def __init__(self) -> None:
+        self.states: dict[EntityId, SourceOperationalState] = {}
+
+    async def get_current_many(self, source_ids):
+        return tuple(self.states[source_id] for source_id in source_ids if source_id in self.states)
+
+
 class MemoryCatalogUnitOfWork:
     """Transaction-compatible unit of work for isolated HTTP tests."""
 
     def __init__(self) -> None:
         self.source_authorizations = MemoryAuthorizationRepository()
+        self.source_operational_states = MemoryOperationalStateRepository()
         self.commits = 0
 
     async def __aenter__(self) -> Self:
@@ -154,7 +169,8 @@ async def request(
 
 @pytest.mark.asyncio
 async def test_owner_can_list_current_source_registry_with_status_and_pagination() -> None:
-    app, _ = make_app()
+    app, unit_of_work = make_app()
+    source_ids: list[UUID] = []
     for source_name in ("First feed", "Second feed", "Third feed"):
         response = await request(
             app,
@@ -166,22 +182,37 @@ async def test_owner_can_list_current_source_registry_with_status_and_pagination
             },
         )
         assert response.status_code == 201
+        source_ids.append(UUID(response.json()["source_id"]))
 
+    assert unit_of_work is not None
+    unit_of_work.source_operational_states.states[EntityId(source_ids[0])] = SourceOperationalState(
+        source_id=EntityId(source_ids[0]),
+        status=OperationalStatus.DEGRADED,
+        version=2,
+        observed_at=datetime.now(UTC),
+        observed_by="feed-health-worker",
+        change_reason="The feed returned malformed XML.",
+    )
     response = await request(
         app,
         "GET",
-        "/api/v1/admin/sources?status=REVIEW_REQUIRED&limit=2&offset=1",
+        "/api/v1/admin/sources?status=REVIEW_REQUIRED&limit=3&offset=0",
     )
 
     assert response.status_code == 200
     payload = response.json()
     assert payload["total_count"] == 3
-    assert payload["limit"] == 2
-    assert payload["offset"] == 1
-    assert len(payload["items"]) == 2
+    assert payload["limit"] == 3
+    assert payload["offset"] == 0
+    assert len(payload["items"]) == 3
     assert {item["governance_status"] for item in payload["items"]} == {
         GovernanceStatus.REVIEW_REQUIRED.value
     }
+    observed = {item["source_id"]: item["operational_state"] for item in payload["items"]}
+    assert observed[str(source_ids[0])]["status"] == OperationalStatus.DEGRADED.value
+    assert observed[str(source_ids[0])]["version"] == 2
+    assert observed[str(source_ids[1])] is None
+    assert observed[str(source_ids[2])] is None
 
 
 @pytest.mark.asyncio

@@ -20,12 +20,16 @@ from opportunity_agent.domain.source_governance.entities.source_authorization im
 from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
     SourceAuthorizationRevision,
 )
+from opportunity_agent.domain.source_governance.entities.source_operational_state import (
+    SourceOperationalState,
+)
 from opportunity_agent.domain.source_governance.value_objects.approved_scope import (
     ApprovedScope,
     ApprovedUse,
 )
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
+    OperationalStatus,
     SourceAccessMethod,
     SourceOperation,
 )
@@ -58,9 +62,24 @@ class MemoryAuthorizationRepository:
         return matching[offset : offset + limit], len(matching)
 
 
+class MemoryOperationalStateRepository:
+    def __init__(self, states: tuple[SourceOperationalState, ...] = ()) -> None:
+        self.states = {state.source_id: state for state in states}
+        self.calls: list[tuple[object, ...]] = []
+
+    async def get_current_many(self, source_ids):
+        self.calls.append(source_ids)
+        return tuple(self.states[source_id] for source_id in source_ids if source_id in self.states)
+
+
 class MemoryUnitOfWork:
-    def __init__(self, revisions: tuple[SourceAuthorizationRevision, ...]) -> None:
+    def __init__(
+        self,
+        revisions: tuple[SourceAuthorizationRevision, ...],
+        operational_states: tuple[SourceOperationalState, ...] = (),
+    ) -> None:
         self.source_authorizations = MemoryAuthorizationRepository(revisions)
+        self.source_operational_states = MemoryOperationalStateRepository(operational_states)
 
     async def __aenter__(self) -> Self:
         return self
@@ -137,7 +156,9 @@ async def test_owner_can_list_current_sources_with_status_filter_and_pagination(
         actor=actor(),
     )
 
-    assert result.sources == (sources[0],)
+    assert len(result.sources) == 1
+    assert result.sources[0].authorization == sources[0]
+    assert result.sources[0].operational_state is None
     assert result.total_count == 1
     assert result.limit == 1
     assert result.offset == 0
@@ -155,6 +176,8 @@ async def test_owner_can_list_all_sources_without_status_filter() -> None:
     result = await service.execute(ListSourceGovernanceQuery(), actor=actor())
 
     assert len(result.sources) == 2
+    assert {item.authorization for item in result.sources} == set(sources)
+    assert all(item.operational_state is None for item in result.sources)
     assert result.total_count == 2
 
 
@@ -166,3 +189,28 @@ async def test_non_owner_is_rejected_before_registry_is_opened() -> None:
         await service.execute(ListSourceGovernanceQuery(), actor=actor("other-user"))
 
     assert error.value.reason == "ACTOR_IS_NOT_PROJECT_OWNER"
+
+
+@pytest.mark.asyncio
+async def test_owner_sees_operational_state_separately_from_approval() -> None:
+    registered = revision(GovernanceStatus.REVIEW_REQUIRED, "Feed awaiting review")
+    state = SourceOperationalState(
+        source_id=registered.authorization.source_id,
+        status=OperationalStatus.DEGRADED,
+        version=3,
+        observed_at=datetime.now(UTC),
+        observed_by="feed-health-worker",
+        change_reason="Feed returned malformed XML.",
+    )
+    unit_of_work = MemoryUnitOfWork((registered,), (state,))
+    service = ListSourceGovernance(unit_of_work, authorizer())
+
+    result = await service.execute(
+        ListSourceGovernanceQuery(),
+        actor=actor(),
+    )
+
+    item = result.sources[0]
+    assert item.authorization.authorization.governance_status is GovernanceStatus.REVIEW_REQUIRED
+    assert item.operational_state == state
+    assert item.operational_state.status is OperationalStatus.DEGRADED
