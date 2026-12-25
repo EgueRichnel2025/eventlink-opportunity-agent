@@ -1091,3 +1091,30 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Brave Search API et `zitadel-auth-check` sont encore `REVIEW_REQUIRED`, sans état opérationnel.
 - La base de développement est à `0010_application_fields`; elle n'a pas les migrations `0011_source_authorization_hosts`, `0012_page_verification` ou `0013_source_hosts_gin` et n'a pas encore `approved_hosts`.
 - Conclusion : aucun opérateur de domaine tiers n'est actuellement prêt pour le workflow de page verification. Aucun droit n'a été ajouté et aucune migration n'a été exécutée. Le refus fail-closed est conservé ; revue des opérateurs/domaines exacts et préproduction sont requis avant activation.
+
+
+## 25 décembre 2026 — consultation paginée du registre de gouvernance
+
+### Fonctionnalité ajoutée
+
+- Ajout du contrat ListSourceGovernanceQuery avec limit borné de 1 à 100, offset borné de 0 à 10 000 et filtre facultatif GovernanceStatus.
+- Ajout de ListSourceGovernanceResult pour retourner les snapshots courants, le nombre total filtré et les métadonnées de pagination.
+- Ajout de list_current_page au port et au repository SQLAlchemy. Le résultat ne sélectionne que la version correspondant exactement aux pointeurs current_version/current_status des agrégats ; le tri est stable (created_at DESC, source_id ASC). Le compteur et la page utilisent le même filtre de statut.
+- Ajout du cas d'usage ListSourceGovernance, protégé par la permission VIEW_SOURCE_REGISTRY. L'autorisation propriétaire est vérifiée avant l'ouverture de l'unité de travail.
+- Ajout de GET /api/v1/admin/sources, avec filtres status, limit et offset. La réponse contient items, total_count, limit et offset. Le endpoint existant POST sur la même route conserve l'inscription d'une source.
+- Le bootstrap installe le service de lecture et le test OpenAPI confirme la présence du endpoint. Les réponses ne contiennent que l'état courant, pas l'historique immuable complet.
+
+### Validation
+
+- Tests ciblés API, use cases, contrats, repository et bootstrap : 87 réussis.
+- Ruff lint : succès ; Ruff format check : succès.
+- Pyright sur les modules de production concernés : 0 erreur, 0 avertissement, 0 information.
+- Aucun changement de schéma et aucune migration Alembic nécessaires.
+- Aucun endpoint n'a été appelé contre l'instance active ; aucun service Compose n'a été reconstruit ou redémarré ; aucune source n'a été enregistrée, approuvée ou activée.
+- Aucun push n'a été effectué.
+
+### Suite
+
+- Valider le contrat de lecture contre une base PostgreSQL dédiée (pagination, filtre de statut, cohérence du pointeur courant) dans un test d'intégration.
+- Utiliser ce registre pour préparer la revue humaine des sources candidates, sans les approuver automatiquement.
+- Ajouter séparément la lecture de l'état opérationnel si l'interface d'administration doit présenter gouvernance et disponibilité technique dans une vue consolidée.
