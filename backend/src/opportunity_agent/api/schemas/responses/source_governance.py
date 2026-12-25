@@ -45,4 +45,17 @@ class SourceGovernanceRevisionResponse(SourceGovernanceResponseModel):
     review_due_at: datetime | None
 
 
-__all__ = ["ApprovedUseResponse", "SourceGovernanceRevisionResponse"]
+class SourceGovernanceListResponse(SourceGovernanceResponseModel):
+    """Paginated current source registry; historical revisions are not included."""
+
+    items: list[SourceGovernanceRevisionResponse]
+    total_count: int
+    limit: int
+    offset: int
+
+
+__all__ = [
+    "ApprovedUseResponse",
+    "SourceGovernanceListResponse",
+    "SourceGovernanceRevisionResponse",
+]

@@ -3,9 +3,12 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from opportunity_agent.api.dependencies import get_authenticated_actor
+from opportunity_agent.api.dependencies import (
+    get_authenticated_actor,
+    get_list_source_governance,
+)
 from opportunity_agent.api.dependencies.source_governance import get_manage_source_governance
 from opportunity_agent.api.schemas.requests.source_governance import (
     ApproveSourceRequest,
@@ -14,6 +17,7 @@ from opportunity_agent.api.schemas.requests.source_governance import (
 )
 from opportunity_agent.api.schemas.responses.source_governance import (
     ApprovedUseResponse,
+    SourceGovernanceListResponse,
     SourceGovernanceRevisionResponse,
 )
 from opportunity_agent.application.contracts.commands.manage_source_governance import (
@@ -22,6 +26,9 @@ from opportunity_agent.application.contracts.commands.manage_source_governance i
     RejectSourceCommand,
     RequestSourceReviewCommand,
     SuspendSourceCommand,
+)
+from opportunity_agent.application.contracts.queries.list_source_governance import (
+    ListSourceGovernanceQuery,
 )
 from opportunity_agent.application.contracts.security.authenticated_actor import (
     AuthenticatedActor,
@@ -32,7 +39,10 @@ from opportunity_agent.application.errors import (
     SourceGovernancePermissionDenied,
     SourceGovernanceTransitionDenied,
 )
-from opportunity_agent.application.use_cases.source_governance import ManageSourceGovernance
+from opportunity_agent.application.use_cases.source_governance import (
+    ListSourceGovernance,
+    ManageSourceGovernance,
+)
 from opportunity_agent.domain.shared.errors import InvalidValueObject, InvariantViolation
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
@@ -42,11 +52,18 @@ from opportunity_agent.domain.source_governance.value_objects.approved_scope imp
     ApprovedScope,
     ApprovedUse,
 )
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    GovernanceStatus,
+)
 
 router = APIRouter(prefix="/api/v1/admin/sources", tags=["source-governance"])
 
 ActorDependency = Annotated[AuthenticatedActor, Depends(get_authenticated_actor)]
 ServiceDependency = Annotated[ManageSourceGovernance, Depends(get_manage_source_governance)]
+ListServiceDependency = Annotated[
+    ListSourceGovernance,
+    Depends(get_list_source_governance),
+]
 
 
 def _translate_application_error(error: Exception) -> HTTPException:
@@ -112,6 +129,37 @@ def _to_response(revision: SourceAuthorizationRevision) -> SourceGovernanceRevis
         policy_version=authorization.policy_version,
         reviewed_at=authorization.reviewed_at,
         review_due_at=authorization.review_due_at,
+    )
+
+
+@router.get(
+    "",
+    response_model=SourceGovernanceListResponse,
+)
+async def list_sources(
+    actor: ActorDependency,
+    service: ListServiceDependency,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
+    governance_status: Annotated[GovernanceStatus | None, Query(alias="status")] = None,
+) -> SourceGovernanceListResponse:
+    """List current source decisions for the configured project owner only."""
+    try:
+        result = await service.execute(
+            ListSourceGovernanceQuery(
+                limit=limit,
+                offset=offset,
+                status=governance_status,
+            ),
+            actor=actor,
+        )
+    except SourceGovernancePermissionDenied as error:
+        raise _translate_application_error(error) from error
+    return SourceGovernanceListResponse(
+        items=[_to_response(revision) for revision in result.sources],
+        total_count=result.total_count,
+        limit=result.limit,
+        offset=result.offset,
     )
 
 

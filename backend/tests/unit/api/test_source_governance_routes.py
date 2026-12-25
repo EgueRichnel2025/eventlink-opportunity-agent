@@ -14,7 +14,10 @@ from opportunity_agent.application.contracts.security.authenticated_actor import
 )
 from opportunity_agent.application.errors import InvalidAccessToken
 from opportunity_agent.application.security import ProjectOwnerSourceGovernanceAuthorizer
-from opportunity_agent.application.use_cases.source_governance import ManageSourceGovernance
+from opportunity_agent.application.use_cases.source_governance import (
+    ListSourceGovernance,
+    ManageSourceGovernance,
+)
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
     SourceAuthorizationRevision,
@@ -62,6 +65,15 @@ class MemoryAuthorizationRepository:
         revisions = self.records.get(source_id, [])
         return next((item for item in revisions if item.version == version), None)
 
+    async def list_current_page(self, *, status, limit: int, offset: int):
+        revisions = tuple(
+            items[-1]
+            for items in self.records.values()
+            if items and (status is None or items[-1].authorization.governance_status is status)
+        )
+        revisions = tuple(sorted(revisions, key=lambda item: str(item.authorization.source_id)))
+        return revisions[offset : offset + limit], len(revisions)
+
     async def add_initial(self, revision: SourceAuthorizationRevision) -> None:
         source_id = revision.authorization.source_id
         if source_id in self.records:
@@ -105,12 +117,17 @@ def make_app(*, include_service: bool = True) -> tuple[FastAPI, MemoryCatalogUni
     unit_of_work: MemoryCatalogUnitOfWork | None = None
     if include_service:
         unit_of_work = MemoryCatalogUnitOfWork()
+        authorizer = ProjectOwnerSourceGovernanceAuthorizer(
+            owner_issuer=OWNER_ISSUER,
+            owner_subject=OWNER_SUBJECT,
+        )
         app.state.source_governance_service = ManageSourceGovernance(
             unit_of_work,
-            ProjectOwnerSourceGovernanceAuthorizer(
-                owner_issuer=OWNER_ISSUER,
-                owner_subject=OWNER_SUBJECT,
-            ),
+            authorizer,
+        )
+        app.state.source_governance_list_service = ListSourceGovernance(
+            unit_of_work,
+            authorizer,
         )
     return app, unit_of_work
 
@@ -133,6 +150,72 @@ async def request(
             headers={"Authorization": f"Bearer {token}"},
             json=body,
         )
+
+
+@pytest.mark.asyncio
+async def test_owner_can_list_current_source_registry_with_status_and_pagination() -> None:
+    app, _ = make_app()
+    for source_name in ("First feed", "Second feed", "Third feed"):
+        response = await request(
+            app,
+            "POST",
+            "/api/v1/admin/sources",
+            body={
+                "source_name": source_name,
+                "change_reason": "Register for policy review.",
+            },
+        )
+        assert response.status_code == 201
+
+    response = await request(
+        app,
+        "GET",
+        "/api/v1/admin/sources?status=REVIEW_REQUIRED&limit=2&offset=1",
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total_count"] == 3
+    assert payload["limit"] == 2
+    assert payload["offset"] == 1
+    assert len(payload["items"]) == 2
+    assert {item["governance_status"] for item in payload["items"]} == {
+        GovernanceStatus.REVIEW_REQUIRED.value
+    }
+
+
+@pytest.mark.asyncio
+async def test_source_registry_list_rejects_non_owner() -> None:
+    app, _ = make_app()
+
+    response = await request(
+        app,
+        "GET",
+        "/api/v1/admin/sources",
+        token="non-owner-token",
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_source_registry_list_returns_503_when_reader_is_not_configured() -> None:
+    app, _ = make_app(include_service=False)
+
+    response = await request(app, "GET", "/api/v1/admin/sources")
+
+    assert response.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_source_registry_list_rejects_invalid_pagination() -> None:
+    app, _ = make_app()
+
+    response = await request(app, "GET", "/api/v1/admin/sources?limit=101")
+    assert response.status_code == 422
+
+    response = await request(app, "GET", "/api/v1/admin/sources?offset=-1")
+    assert response.status_code == 422
 
 
 @pytest.mark.asyncio
