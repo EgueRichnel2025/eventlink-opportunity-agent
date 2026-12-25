@@ -18,6 +18,7 @@ from .opportunity_page_verification_results import (
     RecordOpportunityPageVerificationResult,
 )
 from .source_authorization_results import RecordSourceAuthorizationRevisionResult
+from .source_governance_list_results import ListSourceGovernanceResult
 from .source_connector_results import (
     CheckSourceConnectorHealthResult,
     DiscoverSourceItemsResult,
@@ -41,6 +42,7 @@ __all__ = [
     "OpportunityProjectionOutcome",
     "OpportunityPageVerificationHistoryItem",
     "ListOpportunityPageVerificationsResult",
+    "ListSourceGovernanceResult",
     "RecordOpportunityPageReviewDecisionResult",
     "RecordOpportunityPageVerificationResult",
     "PersistNormalizedSourceItemResult",

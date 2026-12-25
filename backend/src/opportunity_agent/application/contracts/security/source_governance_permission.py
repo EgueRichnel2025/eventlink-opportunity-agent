@@ -6,6 +6,7 @@ from enum import StrEnum
 class SourceGovernancePermission(StrEnum):
     """Sensitive source governance actions, separate from source usage permissions."""
 
+    VIEW_SOURCE_REGISTRY = "VIEW_SOURCE_REGISTRY"
     REGISTER_SOURCE = "REGISTER_SOURCE"
     APPROVE_SOURCE = "APPROVE_SOURCE"
     REQUEST_SOURCE_REVIEW = "REQUEST_SOURCE_REVIEW"
