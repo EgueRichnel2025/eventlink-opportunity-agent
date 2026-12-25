@@ -97,9 +97,11 @@ purpose tuples. The current-source GET route supports bounded limit/offset pagin
 status filtering, case-insensitive name search through q, a timezone-aware
 review_due_before cutoff, and a separate operational_status filter for the latest
 technical observation (ENABLED, DEGRADED, RATE_LIMITED, AUTH_REQUIRED, UNAVAILABLE,
-or DISABLED). Operational status is independent of governance approval; sources
-without a technical observation are excluded when that filter is supplied. The history
-GET route is separately owner-authorized and
+or DISABLED), and a timezone-aware operational_observed_before cutoff to find old
+health observations. The freshness cutoff can be combined with the operational status.
+Operational status is independent of governance approval; sources without a technical
+observation are excluded when either operational filter is supplied. These read filters
+do not change or suspend a source. The history GET route is separately owner-authorized and
 returns the source's revisions newest-first with bounded pagination.
 The cutoff includes only current decisions with a non-null review_due_at no later than
 the supplied timestamp. These filters are read-only and do not trigger a review or a

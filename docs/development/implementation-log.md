@@ -1223,3 +1223,33 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
   `EVENTLINK_TEST_DATABASE_URL` sur un runner connecté au réseau PostgreSQL de test.
 - Aucun schéma ni migration modifiés ; aucune base active modifiée, aucun service
   Compose redémarré, aucune source enregistrée ou activée et aucun push effectué.
+
+
+## 25 décembre 2026 — détection des observations opérationnelles anciennes
+
+### Fonctionnalité ajoutée
+
+- Ajout de `operational_observed_before` au contrat de consultation, au repository
+  et à `GET /api/v1/admin/sources`. La date doit être timezone-aware.
+- Les filtres d'état et de fraîcheur sont combinés dans la même sous-requête SQL sur
+  `source_operational_states`, puis appliqués de façon identique au compteur et à la page.
+- Le cutoff est inclusif : seules les observations courantes avec
+  `observed_at <= operational_observed_before` sont retenues. Les sources sans état
+  technique sont exclues ; aucune observation vieillissante n'est automatiquement
+  convertie en panne ou en désactivation.
+- Des tests couvrent une observation ancienne, une observation récente, une source
+  sans observation, les dates sans fuseau rejetées par l'API et la combinaison des
+  critères dans les deux requêtes SQL.
+
+### Validation
+
+- Tests ciblés contrat, cas d'usage, repository, API et test d'intégration (sauté faute
+  d'URL de base) : 98 réussis, 2 ignorés.
+- Le test PostgreSQL dédié est étendu pour tester les observations avant et après
+  la borne temporelle. Son exécution réelle reste conditionnée à
+  `EVENTLINK_TEST_DATABASE_URL` sur un runner relié au PostgreSQL dédié.
+- Contrôle global `scripts/quality/check_all.sh` : **739 réussis, 10 ignorés**,
+  couverture **87,39 %** ; Ruff lint/format OK ; Pyright strict : 0 erreur,
+  0 avertissement, 0 information ; génération Alembic offline upgrade/downgrade OK.
+- Aucun schéma ni migration modifiés ; aucune base active modifiée, aucun service
+  Compose redémarré, aucune source enregistrée ou activée et aucun push effectué.

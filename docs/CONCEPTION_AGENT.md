@@ -10368,7 +10368,9 @@ Cette capacité facilite l'audit des décisions et le diagnostic des changements
 Le endpoint propriétaire `GET /api/v1/admin/sources` accepte aussi le paramètre
 `operational_status` (ENABLED, DEGRADED, RATE_LIMITED, AUTH_REQUIRED,
 UNAVAILABLE ou DISABLED). Ce filtre s'applique à la dernière observation technique
-persistée et peut être combiné avec `status`, `q` et `review_due_before`.
+persistée et peut être combiné avec `status`, `q`, `review_due_before` et
+`operational_observed_before`. Ce dernier filtre est une borne temporelle inclusive
+sur `observed_at), avec fuseau obligatoire, pour identifier les observations anciennes.
 
 Les deux dimensions restent indépendantes : filtrer `status=APPROVED` avec
 `operational_status=DEGRADED` peut retourner une source approuvée dont le connecteur
@@ -10377,3 +10379,14 @@ est dégradé. À l'inverse, une source sans observation technique n'est pas ass
 Le compteur et la page utilisent la même condition SQL basée sur les identifiants
 des observations courantes. Cette lecture est owner-only et read-only ; elle ne
 modifie ni l'autorisation ni l'état opérationnel.
+
+
+## Échéance de fraîcheur des observations techniques — 25 décembre 2026
+
+Le registre accepte `operational_observed_before`, date/heure ISO 8601 avec fuseau,
+pour retrouver les observations techniques courantes antérieures ou égales à une
+borne. Ce filtre peut être combiné au statut opérationnel et au statut de gouvernance.
+Il ne transforme pas une ancienne observation ENABLED en état UNAVAILABLE et ne
+suspend rien automatiquement : il fournit un signal de fraîcheur pour la revue
+humaine. Les sources sans observation restent exclues du filtre, et la date retournée
+permet de contrôler explicitement l'ancienneté.
