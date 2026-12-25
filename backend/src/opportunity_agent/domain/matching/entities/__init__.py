@@ -3,5 +3,12 @@
 from .cannot_link_constraint import CannotLinkConstraint, ConstraintStatus
 from .match_basis import MatchBasis
 from .opportunity_match_decision import OpportunityMatchDecision
+from .opportunity_match_evaluation import OpportunityMatchEvaluation
 
-__all__ = ["CannotLinkConstraint", "ConstraintStatus", "MatchBasis", "OpportunityMatchDecision"]
+__all__ = [
+    "CannotLinkConstraint",
+    "ConstraintStatus",
+    "MatchBasis",
+    "OpportunityMatchDecision",
+    "OpportunityMatchEvaluation",
+]

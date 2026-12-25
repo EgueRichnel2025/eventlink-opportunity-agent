@@ -5,6 +5,9 @@ from .decision_authority import DecisionAuthority
 from .match_candidate import MatchCandidate
 from .match_criterion import MatchCriterion
 from .match_outcome import MatchOutcome
+from .opportunity_match_evaluation_status import (
+    OpportunityMatchEvaluationStatus,
+)
 
 __all__ = [
     "CandidateRetrievalMethod",
@@ -12,4 +15,5 @@ __all__ = [
     "MatchCandidate",
     "MatchCriterion",
     "MatchOutcome",
+    "OpportunityMatchEvaluationStatus",
 ]

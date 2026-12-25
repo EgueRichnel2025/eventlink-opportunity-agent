@@ -1,6 +1,12 @@
 """Evidence-based identity matching for canonical opportunities."""
 
-from .entities import CannotLinkConstraint, ConstraintStatus, MatchBasis, OpportunityMatchDecision
+from .entities import (
+    CannotLinkConstraint,
+    ConstraintStatus,
+    MatchBasis,
+    OpportunityMatchDecision,
+    OpportunityMatchEvaluation,
+)
 from .policies import MatchDecisionPolicy
 from .value_objects import (
     CandidateRetrievalMethod,
@@ -8,6 +14,7 @@ from .value_objects import (
     MatchCandidate,
     MatchCriterion,
     MatchOutcome,
+    OpportunityMatchEvaluationStatus,
 )
 
 __all__ = [
@@ -21,4 +28,6 @@ __all__ = [
     "MatchDecisionPolicy",
     "MatchOutcome",
     "OpportunityMatchDecision",
+    "OpportunityMatchEvaluation",
+    "OpportunityMatchEvaluationStatus",
 ]
