@@ -63,6 +63,7 @@ from opportunity_agent.domain.source_governance.value_objects.approved_scope imp
 )
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
+    OperationalStatus,
 )
 
 router = APIRouter(prefix="/api/v1/admin/sources", tags=["source-governance"])
@@ -159,6 +160,7 @@ async def list_sources(
     governance_status: Annotated[GovernanceStatus | None, Query(alias="status")] = None,
     search: Annotated[str | None, Query(alias="q", max_length=120)] = None,
     review_due_before: AwareDatetime | None = None,
+    operational_status: OperationalStatus | None = None,
 ) -> SourceGovernanceListResponse:
     """List current source decisions for the configured project owner only."""
     try:
@@ -169,6 +171,7 @@ async def list_sources(
                 status=governance_status,
                 search=search,
                 review_due_before=review_due_before,
+                operational_status=operational_status,
             ),
             actor=actor,
         )

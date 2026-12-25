@@ -59,8 +59,9 @@ class StubAccessTokenVerifier:
 class MemoryAuthorizationRepository:
     """In-memory current/history registry sufficient for route contract tests."""
 
-    def __init__(self) -> None:
+    def __init__(self, operational_states: dict[EntityId, SourceOperationalState]) -> None:
         self.records: dict[EntityId, list[SourceAuthorizationRevision]] = {}
+        self.operational_states = operational_states
 
     async def get_current(self, source_id: EntityId, *, for_update: bool = False):
         revisions = self.records.get(source_id)
@@ -78,6 +79,7 @@ class MemoryAuthorizationRepository:
         offset: int,
         search=None,
         review_due_before=None,
+        operational_status=None,
     ):
         revisions = tuple(
             items[-1]
@@ -93,6 +95,14 @@ class MemoryAuthorizationRepository:
                 or (
                     items[-1].authorization.review_due_at is not None
                     and items[-1].authorization.review_due_at <= review_due_before
+                )
+            )
+            and (
+                operational_status is None
+                or (
+                    items[-1].authorization.source_id in self.operational_states
+                    and self.operational_states[items[-1].authorization.source_id].status
+                    is operational_status
                 )
             )
         )
@@ -136,8 +146,10 @@ class MemoryCatalogUnitOfWork:
     """Transaction-compatible unit of work for isolated HTTP tests."""
 
     def __init__(self) -> None:
-        self.source_authorizations = MemoryAuthorizationRepository()
         self.source_operational_states = MemoryOperationalStateRepository()
+        self.source_authorizations = MemoryAuthorizationRepository(
+            self.source_operational_states.states
+        )
         self.commits = 0
 
     async def __aenter__(self) -> Self:
@@ -740,6 +752,57 @@ async def test_source_history_rejects_invalid_pagination() -> None:
         app,
         "GET",
         f"/api/v1/admin/sources/{source_id}/history?limit=101",
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_source_registry_filters_by_operational_status_without_changing_governance() -> None:
+    app, unit_of_work = make_app()
+    registered = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources",
+        body={
+            "source_name": "Degraded review source",
+            "change_reason": "Register source for review.",
+        },
+    )
+    assert registered.status_code == 201
+    source_id = EntityId(UUID(registered.json()["source_id"]))
+    assert unit_of_work is not None
+    unit_of_work.source_operational_states.states[source_id] = SourceOperationalState(
+        source_id=source_id,
+        status=OperationalStatus.DEGRADED,
+        version=2,
+        observed_at=datetime.now(UTC),
+        observed_by="health-monitor",
+        change_reason="The endpoint timed out.",
+    )
+
+    filtered = await request(
+        app,
+        "GET",
+        "/api/v1/admin/sources?status=REVIEW_REQUIRED&operational_status=DEGRADED",
+    )
+
+    assert filtered.status_code == 200
+    payload = filtered.json()
+    assert payload["total_count"] == 1
+    assert len(payload["items"]) == 1
+    assert payload["items"][0]["governance_status"] == GovernanceStatus.REVIEW_REQUIRED.value
+    assert payload["items"][0]["operational_state"]["status"] == OperationalStatus.DEGRADED.value
+
+
+@pytest.mark.asyncio
+async def test_source_registry_rejects_unknown_operational_status() -> None:
+    app, _ = make_app()
+
+    response = await request(
+        app,
+        "GET",
+        "/api/v1/admin/sources?operational_status=HEALTHY",
     )
 
     assert response.status_code == 422
