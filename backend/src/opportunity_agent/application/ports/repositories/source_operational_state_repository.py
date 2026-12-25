@@ -15,6 +15,13 @@ class SourceOperationalStateRepository(Protocol):
         """Return the latest persisted technical observation, if one exists."""
         ...
 
+    async def get_current_many(
+        self,
+        source_ids: tuple[EntityId, ...],
+    ) -> tuple[SourceOperationalState, ...]:
+        """Return current observations for the requested sources that have one."""
+        ...
+
     async def add_initial(self, state: SourceOperationalState) -> None:
         """Store the first observation for a source that is already registered."""
         ...

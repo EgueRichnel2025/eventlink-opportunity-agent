@@ -60,6 +60,25 @@ class SqlAlchemySourceOperationalStateRepository:
         model = result.scalar_one_or_none()
         return None if model is None else _state_from_model(model)
 
+    async def get_current_many(
+        self,
+        source_ids: tuple[EntityId, ...],
+    ) -> tuple[SourceOperationalState, ...]:
+        """Load all existing current observations for one bounded registry page."""
+        normalized_ids = tuple(dict.fromkeys(source_ids))
+        if not normalized_ids:
+            return ()
+        result = await self._session.execute(
+            select(SourceOperationalStateModel)
+            .where(
+                SourceOperationalStateModel.source_id.in_(
+                    tuple(_uuid(source_id) for source_id in normalized_ids)
+                )
+            )
+            .order_by(SourceOperationalStateModel.source_id)
+        )
+        return tuple(_state_from_model(model) for model in result.scalars().all())
+
     async def add_initial(self, state: SourceOperationalState) -> None:
         if state.version != 1:
             raise PersistenceConcurrencyConflict(
