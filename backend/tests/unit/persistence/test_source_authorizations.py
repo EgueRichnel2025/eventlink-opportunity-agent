@@ -477,3 +477,80 @@ def test_approved_hosts_has_gin_index_for_jsonb_containment() -> None:
     }
     compiled = str(CreateIndex(approved_hosts).compile(dialect=postgresql.dialect()))
     assert "USING gin (approved_hosts jsonb_path_ops)" in compiled
+
+
+@pytest.mark.asyncio
+async def test_list_current_page_returns_only_current_snapshots_and_total_count() -> None:
+    approved = make_revision()
+    review_required = make_revision(
+        status=GovernanceStatus.REVIEW_REQUIRED,
+    )
+    approved_models = models_for(approved)
+    review_models = models_for(review_required)
+
+    count_result = SimpleNamespace(scalar_one=Mock(return_value=2))
+    page_result = SimpleNamespace(all=Mock(return_value=[approved_models, review_models]))
+    session = SimpleNamespace(
+        execute=AsyncMock(side_effect=[count_result, page_result]),
+    )
+
+    revisions, total_count = await SqlAlchemySourceAuthorizationRepository(
+        session
+    ).list_current_page(status=None, limit=10, offset=0)
+
+    assert total_count == 2
+    assert revisions == (approved, review_required)
+    assert session.execute.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_list_current_page_applies_status_filter_to_count_and_page() -> None:
+    approved = make_revision()
+    approved_models = models_for(approved)
+    count_result = SimpleNamespace(scalar_one=Mock(return_value=1))
+    page_result = SimpleNamespace(all=Mock(return_value=[approved_models]))
+    session = SimpleNamespace(
+        execute=AsyncMock(side_effect=[count_result, page_result]),
+    )
+
+    revisions, total_count = await SqlAlchemySourceAuthorizationRepository(
+        session
+    ).list_current_page(
+        status=GovernanceStatus.APPROVED,
+        limit=5,
+        offset=10,
+    )
+
+    assert total_count == 1
+    assert revisions == (approved,)
+    count_sql = str(session.execute.await_args_list[0].args[0].compile(
+        dialect=postgresql.dialect()
+    ))
+    page_sql = str(session.execute.await_args_list[1].args[0].compile(
+        dialect=postgresql.dialect()
+    ))
+    assert "current_status" in count_sql
+    assert "current_status" in page_sql
+    assert "LIMIT" in page_sql
+    assert "OFFSET" in page_sql
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("limit", "offset"),
+    [(0, 0), (101, 0), (10, -1), (10, 10_001), (True, 0), (10, True)],
+)
+async def test_list_current_page_rejects_invalid_pagination(
+    limit: int,
+    offset: int,
+) -> None:
+    session = SimpleNamespace(execute=AsyncMock())
+
+    with pytest.raises(ValueError):
+        await SqlAlchemySourceAuthorizationRepository(session).list_current_page(
+            status=None,
+            limit=limit,
+            offset=offset,
+        )
+
+    session.execute.assert_not_awaited()
