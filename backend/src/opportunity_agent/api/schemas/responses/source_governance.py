@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict
 
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
+    OperationalStatus,
     SourceAccessMethod,
     SourceOperation,
 )
@@ -45,10 +46,26 @@ class SourceGovernanceRevisionResponse(SourceGovernanceResponseModel):
     review_due_at: datetime | None
 
 
+class SourceOperationalStateResponse(SourceGovernanceResponseModel):
+    """Latest technical observation, explicitly separate from governance approval."""
+
+    status: OperationalStatus
+    version: int
+    observed_at: datetime
+    observed_by: str
+    change_reason: str
+
+
+class SourceGovernanceListItemResponse(SourceGovernanceRevisionResponse):
+    """Current governance decision with an optional independent health observation."""
+
+    operational_state: SourceOperationalStateResponse | None = None
+
+
 class SourceGovernanceListResponse(SourceGovernanceResponseModel):
     """Paginated current source registry; historical revisions are not included."""
 
-    items: list[SourceGovernanceRevisionResponse]
+    items: list[SourceGovernanceListItemResponse]
     total_count: int
     limit: int
     offset: int
@@ -56,6 +73,8 @@ class SourceGovernanceListResponse(SourceGovernanceResponseModel):
 
 __all__ = [
     "ApprovedUseResponse",
+    "SourceGovernanceListItemResponse",
     "SourceGovernanceListResponse",
     "SourceGovernanceRevisionResponse",
+    "SourceOperationalStateResponse",
 ]

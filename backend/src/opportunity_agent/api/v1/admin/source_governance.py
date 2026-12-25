@@ -17,8 +17,10 @@ from opportunity_agent.api.schemas.requests.source_governance import (
 )
 from opportunity_agent.api.schemas.responses.source_governance import (
     ApprovedUseResponse,
+    SourceGovernanceListItemResponse,
     SourceGovernanceListResponse,
     SourceGovernanceRevisionResponse,
+    SourceOperationalStateResponse,
 )
 from opportunity_agent.application.contracts.commands.manage_source_governance import (
     ApproveSourceCommand,
@@ -158,7 +160,23 @@ async def list_sources(
     except SourceGovernancePermissionDenied as error:
         raise _translate_application_error(error) from error
     return SourceGovernanceListResponse(
-        items=[_to_response(revision) for revision in result.sources],
+        items=[
+            SourceGovernanceListItemResponse(
+                **_to_response(item.authorization).model_dump(),
+                operational_state=(
+                    SourceOperationalStateResponse(
+                        status=item.operational_state.status,
+                        version=item.operational_state.version,
+                        observed_at=item.operational_state.observed_at,
+                        observed_by=item.operational_state.observed_by,
+                        change_reason=item.operational_state.change_reason,
+                    )
+                    if item.operational_state is not None
+                    else None
+                ),
+            )
+            for item in result.sources
+        ],
         total_count=result.total_count,
         limit=result.limit,
         offset=result.offset,
