@@ -1253,3 +1253,19 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
   0 avertissement, 0 information ; génération Alembic offline upgrade/downgrade OK.
 - Aucun schéma ni migration modifiés ; aucune base active modifiée, aucun service
   Compose redémarré, aucune source enregistrée ou activée et aucun push effectué.
+
+
+## 25 décembre 2026 — détection des contradictions internes d'identité
+
+### Fonctionnalité ajoutée
+
+- L'évaluation du matching conserve les identifiants explicites fiables par valeur et par snapshot canonique.
+- Lorsque le même snapshot contient au moins deux valeurs distinctes pour un champ d'identité fiable, le résultat est INTERNAL_CONFLICT, avec les identifiants exacts des assertions concernées.
+- Le résultat conserve l'issue UNCERTAIN_MATCH : il n'enregistre ni décision DISTINCT_OPPORTUNITY, ni contrainte durable CANNOT_LINK, ni fusion.
+- Les identifiants explicitement vides après strip() sont ignorés ; ils ne deviennent pas une valeur d'identité.
+- Le worker compte séparément les évaluations internal_conflict dans ses métriques structurées.
+
+### Vérification
+
+- Tests ciblés de l'évaluateur : 12 réussis.
+- La détection ne remplace pas le workflow autonome de résolution prévu en section 19.8. Le dossier persistant, l'acquisition de preuves complémentaires, les reprises bornées et la réévaluation demeurent à construire.

@@ -10390,3 +10390,13 @@ Il ne transforme pas une ancienne observation ENABLED en état UNAVAILABLE et ne
 suspend rien automatiquement : il fournit un signal de fraîcheur pour la revue
 humaine. Les sources sans observation restent exclues du filtre, et la date retournée
 permet de contrôler explicitement l'ancienneté.
+
+
+## Détection des contradictions d'identité dans les snapshots — 25 décembre 2026
+
+L'évaluation du rapprochement distingue maintenant deux situations qui ne doivent pas être confondues :
+
+- **Identifiants explicites différents entre deux snapshots cohérents :** l'évaluation peut suggérer DISTINCT_OPPORTUNITY, selon la politique de matching existante.
+- **Plusieurs valeurs explicites différentes dans le même snapshot canonique :** l'évaluation retourne internal_conflict, référence les assertions justificatives et propose uniquement UNCERTAIN_MATCH. Elle ne crée aucune décision DISTINCT_OPPORTUNITY, aucun CANNOT_LINK et aucune fusion.
+
+Les identifiants vides après suppression des espaces périphériques sont ignorés ; ils ne constituent ni une identité ni une contradiction. Les valeurs explicites non vides et leurs références d'assertion restent conservées. Cette détection ne résout pas le conflit : le dossier de résolution persistant, la recherche de preuves complémentaires, les relances bornées et la réévaluation autonome restent à implémenter.
