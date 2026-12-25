@@ -1190,3 +1190,11 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Ruff lint et format : succès ; Pyright ciblé : 0 erreur, 0 avertissement, 0 information.
 - Le test PostgreSQL dédié vérifie maintenant aussi qu'après une transition de REVIEW_REQUIRED vers SUSPENDED, les deux décisions restent présentes et sont renvoyées dans l'ordre version 2 puis version 1. Son exécution réelle nécessite encore EVENTLINK_TEST_DATABASE_URL et un runner connecté au réseau PostgreSQL Docker.
 - Aucun schéma ni migration ne sont modifiés. Aucun service Compose redémarré, aucune source activée et aucun push effectué.
+
+## 25 décembre 2026 — contrôle global après extensions du registre
+
+- Vérification globale après ajout de la recherche par nom, du filtre d'échéance et de l'API d'historique immuable : **725 tests réussis, 10 ignorés**, couverture **87,35 %**.
+- Ruff lint : succès ; Ruff format : 319 fichiers déjà formatés ; Pyright strict : 0 erreur, 0 avertissement, 0 information.
+- Contrôle de verrou des dépendances et génération Alembic offline (upgrade et downgrade) : succès.
+- Les 10 tests ignorés nécessitent EVENTLINK_TEST_DATABASE_URL. Le test PostgreSQL dédié couvre maintenant le filtre de registre et l'historique de décisions, mais doit être exécuté depuis un runner connecté au réseau PostgreSQL Docker.
+- Aucune migration nécessaire pour ces capacités de lecture ; aucun service Compose redémarré, aucune source approuvée/activée, aucune base active modifiée et aucun push effectué.
