@@ -1198,3 +1198,28 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Contrôle de verrou des dépendances et génération Alembic offline (upgrade et downgrade) : succès.
 - Les 10 tests ignorés nécessitent EVENTLINK_TEST_DATABASE_URL. Le test PostgreSQL dédié couvre maintenant le filtre de registre et l'historique de décisions, mais doit être exécuté depuis un runner connecté au réseau PostgreSQL Docker.
 - Aucune migration nécessaire pour ces capacités de lecture ; aucun service Compose redémarré, aucune source approuvée/activée, aucune base active modifiée et aucun push effectué.
+
+
+## 25 décembre 2026 — filtre d'état opérationnel dans le registre
+
+### Fonctionnalité ajoutée
+
+- Ajout de `operational_status` au contrat applicatif, au port du repository et au
+  cas d'usage de lecture du registre.
+- Le repository SQL filtre sur la table des observations techniques courantes au
+  moyen d'une sous-requête d'identifiants ; il n'effectue pas de jointure qui
+  multiplierait les lignes et applique la même condition au compteur et à la page.
+- L'API `GET /api/v1/admin/sources` accepte les six valeurs de
+  `OperationalStatus`. Les valeurs inconnues sont rejetées en HTTP 422.
+- Le filtre peut se combiner au statut de gouvernance. Une source APPROVED/DEGRADED
+  reste trouvable ; l'absence d'observation n'est jamais assimilée à ENABLED et
+  exclut la source d'une recherche filtrée par état technique.
+
+### Validation
+
+- Tests ciblés contrat, cas d'usage, SQL et API : 91 réussis.
+- Le test PostgreSQL dédié est étendu pour distinguer une source APPROVED/DEGRADED
+  d'une source REVIEW_REQUIRED sans observation. Son exécution nécessite encore
+  `EVENTLINK_TEST_DATABASE_URL` sur un runner connecté au réseau PostgreSQL de test.
+- Aucun schéma ni migration modifiés ; aucune base active modifiée, aucun service
+  Compose redémarré, aucune source enregistrée ou activée et aucun push effectué.

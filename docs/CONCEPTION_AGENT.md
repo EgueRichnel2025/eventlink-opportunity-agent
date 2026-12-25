@@ -10361,3 +10361,19 @@ Le registre expose désormais une lecture paginée des décisions immuables d'un
 - La route est strictement en lecture seule : aucune version historique n'est modifiable ou supprimée par cette API.
 
 Cette capacité facilite l'audit des décisions et le diagnostic des changements de politique sans mélanger les décisions passées avec l'état courant du registre.
+
+
+## Filtre de disponibilité technique du registre — 25 décembre 2026
+
+Le endpoint propriétaire `GET /api/v1/admin/sources` accepte aussi le paramètre
+`operational_status` (ENABLED, DEGRADED, RATE_LIMITED, AUTH_REQUIRED,
+UNAVAILABLE ou DISABLED). Ce filtre s'applique à la dernière observation technique
+persistée et peut être combiné avec `status`, `q` et `review_due_before`.
+
+Les deux dimensions restent indépendantes : filtrer `status=APPROVED` avec
+`operational_status=DEGRADED` peut retourner une source approuvée dont le connecteur
+est dégradé. À l'inverse, une source sans observation technique n'est pas assimilée
+à `ENABLED` et n'apparaît dans aucun résultat filtré par état opérationnel.
+Le compteur et la page utilisent la même condition SQL basée sur les identifiants
+des observations courantes. Cette lecture est owner-only et read-only ; elle ne
+modifie ni l'autorisation ni l'état opérationnel.

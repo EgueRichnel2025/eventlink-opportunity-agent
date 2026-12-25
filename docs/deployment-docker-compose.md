@@ -94,8 +94,12 @@ decisions, GET /api/v1/admin/sources/{source_id}/history to inspect immutable de
 history, POST /api/v1/admin/sources to register a source in REVIEW_REQUIRED, and
 POST /api/v1/admin/sources/{source_id}/approve to approve exact method/operation/MIME/
 purpose tuples. The current-source GET route supports bounded limit/offset pagination,
-status filtering, case-insensitive name search through q, and a timezone-aware
-review_due_before cutoff. The history GET route is separately owner-authorized and
+status filtering, case-insensitive name search through q, a timezone-aware
+review_due_before cutoff, and a separate operational_status filter for the latest
+technical observation (ENABLED, DEGRADED, RATE_LIMITED, AUTH_REQUIRED, UNAVAILABLE,
+or DISABLED). Operational status is independent of governance approval; sources
+without a technical observation are excluded when that filter is supplied. The history
+GET route is separately owner-authorized and
 returns the source's revisions newest-first with bounded pagination.
 The cutoff includes only current decisions with a non-null review_due_at no later than
 the supplied timestamp. These filters are read-only and do not trigger a review or a
