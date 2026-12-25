@@ -26,8 +26,6 @@ class ListSourceGovernanceQuery:
         if self.status is not None and type(self.status) is not GovernanceStatus:
             raise ValueError("Source registry status must be a declared governance status.")
         if self.search is not None:
-            if not isinstance(self.search, str):
-                raise ValueError("Source registry search must be text.")
             normalized_search = self.search.strip()
             if len(normalized_search) > 120:
                 raise ValueError("Source registry search must not exceed 120 characters.")
