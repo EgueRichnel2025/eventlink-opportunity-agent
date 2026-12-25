@@ -60,6 +60,7 @@ class MemoryAuthorizationRepository:
                 str | None,
                 datetime | None,
                 OperationalStatus | None,
+                datetime | None,
             ]
         ] = []
 
@@ -72,8 +73,19 @@ class MemoryAuthorizationRepository:
         search=None,
         review_due_before=None,
         operational_status=None,
+        operational_observed_before=None,
     ):
-        self.calls.append((status, limit, offset, search, review_due_before, operational_status))
+        self.calls.append(
+            (
+                status,
+                limit,
+                offset,
+                search,
+                review_due_before,
+                operational_status,
+                operational_observed_before,
+            )
+        )
         matching = tuple(
             revision
             for revision in self.revisions
@@ -96,6 +108,14 @@ class MemoryAuthorizationRepository:
                         revision.authorization.source_id in self.operational_states
                         and self.operational_states[revision.authorization.source_id].status
                         is operational_status
+                    )
+                )
+                and (
+                    operational_observed_before is None
+                    or (
+                        revision.authorization.source_id in self.operational_states
+                        and self.operational_states[revision.authorization.source_id].observed_at
+                        <= operational_observed_before
                     )
                 )
             )
@@ -205,7 +225,7 @@ async def test_owner_can_list_current_sources_with_status_filter_and_pagination(
     assert result.limit == 1
     assert result.offset == 0
     assert unit_of_work.source_authorizations.calls == [
-        (GovernanceStatus.REVIEW_REQUIRED, 1, 0, None, None, None)
+        (GovernanceStatus.REVIEW_REQUIRED, 1, 0, None, None, None, None)
     ]
 
 
@@ -290,7 +310,7 @@ async def test_owner_can_search_source_names_and_filter_review_deadlines() -> No
     assert len(result.sources) == 1
     assert result.sources[0].authorization == due_source
     assert unit_of_work.source_authorizations.calls == [
-        (None, 50, 0, "OPPORTUNITY desk", cutoff, None)
+        (None, 50, 0, "OPPORTUNITY desk", cutoff, None, None)
     ]
 
 
@@ -342,5 +362,46 @@ async def test_operational_status_filter_is_independent_and_excludes_unobserved_
             None,
             None,
             OperationalStatus.DEGRADED,
+            None,
         )
     ]
+
+
+@pytest.mark.asyncio
+async def test_operational_observation_cutoff_finds_stale_health_without_inventing_state() -> None:
+    stale_source = revision(GovernanceStatus.APPROVED, "Stale but approved")
+    fresh_source = revision(GovernanceStatus.APPROVED, "Fresh but approved")
+    unobserved_source = revision(GovernanceStatus.APPROVED, "Never observed")
+    cutoff = datetime(2026, 12, 20, tzinfo=UTC)
+    states = (
+        SourceOperationalState(
+            source_id=stale_source.authorization.source_id,
+            status=OperationalStatus.ENABLED,
+            version=1,
+            observed_at=cutoff - timedelta(days=1),
+            observed_by="health-monitor",
+            change_reason="Last successful connector check.",
+        ),
+        SourceOperationalState(
+            source_id=fresh_source.authorization.source_id,
+            status=OperationalStatus.ENABLED,
+            version=2,
+            observed_at=cutoff + timedelta(days=1),
+            observed_by="health-monitor",
+            change_reason="Recent successful connector check.",
+        ),
+    )
+    unit_of_work = MemoryUnitOfWork(
+        (stale_source, fresh_source, unobserved_source),
+        states,
+    )
+    service = ListSourceGovernance(unit_of_work, authorizer())
+
+    result = await service.execute(
+        ListSourceGovernanceQuery(operational_observed_before=cutoff),
+        actor=actor(),
+    )
+
+    assert tuple(item.authorization for item in result.sources) == (stale_source,)
+    assert result.sources[0].operational_state == states[0]
+    assert result.total_count == 1

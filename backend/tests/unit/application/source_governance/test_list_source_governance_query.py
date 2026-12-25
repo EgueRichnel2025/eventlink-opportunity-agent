@@ -90,3 +90,19 @@ def test_query_accepts_operational_status_independently_from_governance_status()
 def test_query_rejects_untyped_operational_status() -> None:
     with pytest.raises(ValueError, match="declared operational status"):
         ListSourceGovernanceQuery(operational_status="DEGRADED")  # type: ignore[arg-type]
+
+
+def test_query_rejects_naive_operational_observation_cutoff() -> None:
+    from datetime import datetime
+
+    with pytest.raises(ValueError, match="observation cutoff must be timezone-aware"):
+        ListSourceGovernanceQuery(operational_observed_before=datetime(2026, 12, 25))
+
+
+def test_query_accepts_aware_operational_observation_cutoff() -> None:
+    from datetime import UTC, datetime
+
+    cutoff = datetime(2026, 12, 25, tzinfo=UTC)
+    query = ListSourceGovernanceQuery(operational_observed_before=cutoff)
+
+    assert query.operational_observed_before is cutoff

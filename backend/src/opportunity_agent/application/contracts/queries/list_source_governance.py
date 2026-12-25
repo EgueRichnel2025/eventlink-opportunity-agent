@@ -19,6 +19,7 @@ class ListSourceGovernanceQuery:
     search: str | None = None
     review_due_before: datetime | None = None
     operational_status: OperationalStatus | None = None
+    operational_observed_before: datetime | None = None
 
     def __post_init__(self) -> None:
         if type(self.limit) is not int or not 1 <= self.limit <= 100:
@@ -43,6 +44,11 @@ class ListSourceGovernanceQuery:
             self.review_due_before.tzinfo is None or self.review_due_before.utcoffset() is None
         ):
             raise ValueError("Source review cutoff must be timezone-aware.")
+        if self.operational_observed_before is not None and (
+            self.operational_observed_before.tzinfo is None
+            or self.operational_observed_before.utcoffset() is None
+        ):
+            raise ValueError("Source operational observation cutoff must be timezone-aware.")
 
 
 __all__ = ["ListSourceGovernanceQuery"]

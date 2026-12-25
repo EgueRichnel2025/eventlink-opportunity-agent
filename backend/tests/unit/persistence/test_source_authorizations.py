@@ -736,3 +736,56 @@ async def test_list_current_page_rejects_untyped_operational_status_before_datab
         )
 
     session.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_list_current_page_combines_operational_status_and_freshness_cutoff() -> None:
+    cutoff = datetime(2026, 12, 20, tzinfo=UTC)
+    count_result = SimpleNamespace(scalar_one=Mock(return_value=1))
+    page_result = SimpleNamespace(all=Mock(return_value=[]))
+    session = SimpleNamespace(execute=AsyncMock(side_effect=[count_result, page_result]))
+
+    _, total_count = await SqlAlchemySourceAuthorizationRepository(session).list_current_page(
+        status=GovernanceStatus.APPROVED,
+        limit=10,
+        offset=0,
+        operational_status=OperationalStatus.ENABLED,
+        operational_observed_before=cutoff,
+    )
+
+    assert total_count == 1
+    count_sql = str(
+        session.execute.await_args_list[0]
+        .args[0]
+        .compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    page_sql = str(
+        session.execute.await_args_list[1]
+        .args[0]
+        .compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    for statement in (count_sql, page_sql):
+        assert "source_operational_states.status = 'ENABLED'" in statement
+        assert "source_operational_states.observed_at <=" in statement
+        assert "source_authorizations.current_status = 'APPROVED'" in statement
+
+
+@pytest.mark.asyncio
+async def test_list_current_page_rejects_naive_operational_observation_cutoff() -> None:
+    session = SimpleNamespace(execute=AsyncMock())
+
+    with pytest.raises(ValueError, match="observation cutoff must be timezone-aware"):
+        await SqlAlchemySourceAuthorizationRepository(session).list_current_page(
+            status=None,
+            limit=10,
+            offset=0,
+            operational_observed_before=datetime(2026, 12, 25),
+        )
+
+    session.execute.assert_not_awaited()

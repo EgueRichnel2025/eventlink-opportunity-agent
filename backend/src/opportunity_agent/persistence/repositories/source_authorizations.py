@@ -241,6 +241,7 @@ class SqlAlchemySourceAuthorizationRepository:
         search: str | None = None,
         review_due_before: datetime | None = None,
         operational_status: OperationalStatus | None = None,
+        operational_observed_before: datetime | None = None,
     ) -> tuple[tuple[SourceAuthorizationRevision, ...], int]:
         """List current registry snapshots without exposing historical revisions."""
         if type(limit) is not int or not 1 <= limit <= 100:
@@ -258,6 +259,11 @@ class SqlAlchemySourceAuthorizationRepository:
             raise ValueError(
                 "Source registry operational status must be a declared operational status."
             )
+        if operational_observed_before is not None and (
+            operational_observed_before.tzinfo is None
+            or operational_observed_before.utcoffset() is None
+        ):
+            raise ValueError("Source operational observation cutoff must be timezone-aware.")
 
         filters: list[ColumnElement[bool]] = []
         if status is not None:
@@ -274,12 +280,19 @@ class SqlAlchemySourceAuthorizationRepository:
             )
         if review_due_before is not None:
             filters.append(SourceAuthorizationVersionModel.review_due_at <= review_due_before)
+        operational_state_filters: list[ColumnElement[bool]] = []
         if operational_status is not None:
+            operational_state_filters.append(
+                SourceOperationalStateModel.status == operational_status.value
+            )
+        if operational_observed_before is not None:
+            operational_state_filters.append(
+                SourceOperationalStateModel.observed_at <= operational_observed_before
+            )
+        if operational_state_filters:
             filters.append(
                 SourceAuthorizationModel.source_id.in_(
-                    select(SourceOperationalStateModel.source_id).where(
-                        SourceOperationalStateModel.status == operational_status.value
-                    )
+                    select(SourceOperationalStateModel.source_id).where(*operational_state_filters)
                 )
             )
 
