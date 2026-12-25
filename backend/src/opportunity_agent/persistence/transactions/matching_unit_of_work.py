@@ -9,11 +9,13 @@ from opportunity_agent.application.ports.repositories.matching_repositories impo
     CannotLinkConstraintRepository,
     MatchCandidateRepository,
     OpportunityMatchDecisionRepository,
+    OpportunityMatchEvaluationRepository,
 )
 from opportunity_agent.persistence.repositories.matching import (
     SqlAlchemyCannotLinkConstraintRepository,
     SqlAlchemyMatchCandidateRepository,
     SqlAlchemyOpportunityMatchDecisionRepository,
+    SqlAlchemyOpportunityMatchEvaluationRepository,
 )
 
 
@@ -26,6 +28,7 @@ class SqlAlchemyMatchingUnitOfWork:
         self._match_decisions: OpportunityMatchDecisionRepository | None = None
         self._cannot_link_constraints: CannotLinkConstraintRepository | None = None
         self._match_candidates: MatchCandidateRepository | None = None
+        self._match_evaluations: OpportunityMatchEvaluationRepository | None = None
         self._committed = False
 
     @property
@@ -46,6 +49,12 @@ class SqlAlchemyMatchingUnitOfWork:
             raise RuntimeError("Matching unit of work has not been entered.")
         return self._match_candidates
 
+    @property
+    def match_evaluations(self) -> OpportunityMatchEvaluationRepository:
+        if self._match_evaluations is None:
+            raise RuntimeError("Matching unit of work has not been entered.")
+        return self._match_evaluations
+
     async def __aenter__(self) -> Self:
         if self._session is not None:
             raise RuntimeError("Matching unit of work cannot be entered twice.")
@@ -59,6 +68,7 @@ class SqlAlchemyMatchingUnitOfWork:
         self._match_decisions = SqlAlchemyOpportunityMatchDecisionRepository(session)
         self._cannot_link_constraints = SqlAlchemyCannotLinkConstraintRepository(session)
         self._match_candidates = SqlAlchemyMatchCandidateRepository(session)
+        self._match_evaluations = SqlAlchemyOpportunityMatchEvaluationRepository(session)
         self._committed = False
         return self
 
@@ -80,6 +90,7 @@ class SqlAlchemyMatchingUnitOfWork:
             self._match_decisions = None
             self._cannot_link_constraints = None
             self._match_candidates = None
+            self._match_evaluations = None
             self._committed = False
 
     async def commit(self) -> None:

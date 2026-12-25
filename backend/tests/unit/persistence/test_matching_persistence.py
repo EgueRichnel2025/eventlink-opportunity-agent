@@ -18,6 +18,9 @@ from opportunity_agent.domain.matching.entities.match_basis import MatchBasis
 from opportunity_agent.domain.matching.entities.opportunity_match_decision import (
     OpportunityMatchDecision,
 )
+from opportunity_agent.domain.matching.entities.opportunity_match_evaluation import (
+    OpportunityMatchEvaluation,
+)
 from opportunity_agent.domain.matching.value_objects.candidate_retrieval_method import (
     CandidateRetrievalMethod,
 )
@@ -25,6 +28,9 @@ from opportunity_agent.domain.matching.value_objects.decision_authority import D
 from opportunity_agent.domain.matching.value_objects.match_candidate import MatchCandidate
 from opportunity_agent.domain.matching.value_objects.match_criterion import MatchCriterion
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
+from opportunity_agent.domain.matching.value_objects.opportunity_match_evaluation_status import (
+    OpportunityMatchEvaluationStatus,
+)
 from opportunity_agent.domain.opportunities.value_objects.opportunity_version import (
     OpportunityVersion,
 )
@@ -49,12 +55,15 @@ from opportunity_agent.persistence.repositories.matching import (
     SqlAlchemyCannotLinkConstraintRepository,
     SqlAlchemyMatchCandidateRepository,
     SqlAlchemyOpportunityMatchDecisionRepository,
+    SqlAlchemyOpportunityMatchEvaluationRepository,
     _basis_from_json,
     _basis_to_json,
     _candidate_from_model,
     _candidate_to_model,
     _constraint_from_rows,
     _decision_to_model,
+    _evaluation_from_model,
+    _evaluation_to_model,
     decision_from_model,
 )
 from opportunity_agent.persistence.transactions import SqlAlchemyMatchingUnitOfWork
@@ -138,6 +147,30 @@ def make_candidate() -> MatchCandidate:
     )
 
 
+def make_evaluation(
+    *,
+    candidate: MatchCandidate | None = None,
+    status: OpportunityMatchEvaluationStatus = OpportunityMatchEvaluationStatus.INTERNAL_CONFLICT,
+) -> OpportunityMatchEvaluation:
+    return OpportunityMatchEvaluation.create(
+        candidate=candidate or make_candidate(),
+        status=status,
+        suggested_outcome=(
+            MatchOutcome.UNCERTAIN_MATCH
+            if status is OpportunityMatchEvaluationStatus.INTERNAL_CONFLICT
+            else None
+        ),
+        basis=(
+            (make_basis(MatchCriterion.UNRESOLVED_IDENTITY),)
+            if status is OpportunityMatchEvaluationStatus.INTERNAL_CONFLICT
+            else ()
+        ),
+        rationale="The explicit identity assertions remain contradictory.",
+        compared_source_item_count=2,
+        evaluated_at=NOW,
+    )
+
+
 def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() -> None:
     dialect = postgresql.dialect()
     tables = tuple(Base.metadata.tables.values())
@@ -160,6 +193,7 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
         "canonical_opportunity_source_links",
         "match_candidates",
         "opportunity_match_decisions",
+        "opportunity_match_evaluations",
         "cannot_link_constraints",
         "cannot_link_constraint_revisions",
         "opportunity_page_verifications",
@@ -172,6 +206,14 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
     assert "PRIMARY KEY (source_id, query_fingerprint)" in ddl["source_discovery_cursors"]
     assert "NUMERIC(20, 18)" in ddl["opportunity_match_decisions"]
     assert "NUMERIC(20, 18)" in ddl["match_candidates"]
+    assert "evaluation_fingerprint" in ddl["opportunity_match_evaluations"]
+    assert (
+        "FOREIGN KEY(source_item_id, source_item_version)" in ddl["opportunity_match_evaluations"]
+    )
+    assert (
+        "FOREIGN KEY(opportunity_id, opportunity_version)" in ddl["opportunity_match_evaluations"]
+    )
+    assert "UNIQUE (evaluation_fingerprint)" in ddl["opportunity_match_evaluations"]
     assert "FOREIGN KEY(source_decision_id)" in ddl["cannot_link_constraint_revisions"]
     assert "FOREIGN KEY(source_item_id, source_item_version)" in ddl["match_candidates"]
     assert "FOREIGN KEY(opportunity_id, opportunity_version)" in ddl["match_candidates"]
@@ -521,6 +563,85 @@ async def test_candidate_mapping_rejects_unknown_retrieval_method() -> None:
         _candidate_from_model(model)
 
 
+def test_match_evaluation_row_round_trips_candidate_and_evidence() -> None:
+    evaluation = make_evaluation()
+    model = _evaluation_to_model(evaluation)
+    restored = _evaluation_from_model(model)
+
+    assert restored == evaluation
+    assert model.evaluation_fingerprint == evaluation.fingerprint
+    assert model.source_item_version == evaluation.candidate.source_item_version
+    assert model.opportunity_version == evaluation.candidate.opportunity_version.value
+    assert model.status == "internal_conflict"
+    assert model.suggested_outcome == "uncertain_match"
+    assert model.basis == _basis_to_json(evaluation.basis)
+
+
+@pytest.mark.asyncio
+async def test_match_evaluation_repository_inserts_once_using_fingerprint_conflict_target() -> None:
+    evaluation = make_evaluation()
+    session = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                scalar_one_or_none=Mock(return_value=evaluation.evaluation_id)
+            )
+        )
+    )
+    repository = SqlAlchemyOpportunityMatchEvaluationRepository(session)
+
+    inserted = await repository.add_if_absent(evaluation)
+
+    assert inserted is True
+    statement = session.execute.call_args.args[0]
+    compiled = str(statement.compile(dialect=postgresql.dialect()))
+    assert "ON CONFLICT (evaluation_fingerprint) DO NOTHING" in compiled
+    assert "RETURNING opportunity_match_evaluations.evaluation_id" in compiled
+
+
+@pytest.mark.asyncio
+async def test_match_evaluation_repository_reports_duplicate_fingerprint_without_insert() -> None:
+    evaluation = make_evaluation()
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(scalar_one_or_none=Mock(return_value=None)))
+    )
+    repository = SqlAlchemyOpportunityMatchEvaluationRepository(session)
+
+    inserted = await repository.add_if_absent(evaluation)
+
+    assert inserted is False
+    assert session.execute.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_match_evaluation_repository_reads_and_reconstructs_by_fingerprint() -> None:
+    evaluation = make_evaluation()
+    model = _evaluation_to_model(evaluation)
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(scalar_one_or_none=Mock(return_value=model)))
+    )
+    repository = SqlAlchemyOpportunityMatchEvaluationRepository(session)
+
+    restored = await repository.find_by_fingerprint(evaluation.fingerprint)
+
+    assert restored == evaluation
+    statement = session.execute.call_args.args[0]
+    assert "opportunity_match_evaluations.evaluation_fingerprint" in str(
+        statement.compile(dialect=postgresql.dialect())
+    )
+
+
+def test_match_evaluation_mapping_rejects_unknown_status_and_malformed_basis() -> None:
+    model = _evaluation_to_model(make_evaluation())
+    model.status = "unknown"
+    with pytest.raises(PersistenceMappingError):
+        _evaluation_from_model(model)
+
+    model = _evaluation_to_model(make_evaluation())
+    model.basis = [{"criterion": "unrecognized", "assertion_ids": [], "explanation": "x"}]
+    with pytest.raises(PersistenceMappingError):
+        _evaluation_from_model(model)
+
+
 def test_database_engine_requires_postgresql_psycopg_and_redacts_parameters() -> None:
     engine = create_postgres_async_engine("postgresql://user:password@localhost/opportunity_agent")
     try:
@@ -570,6 +691,10 @@ async def test_sqlalchemy_unit_of_work_commits_or_rolls_back_and_closes_session(
             SqlAlchemyCannotLinkConstraintRepository,
         )
         assert isinstance(transaction.match_candidates, SqlAlchemyMatchCandidateRepository)
+        assert isinstance(
+            transaction.match_evaluations,
+            SqlAlchemyOpportunityMatchEvaluationRepository,
+        )
         await transaction.commit()
 
     session.begin.assert_awaited_once()

@@ -6,6 +6,7 @@ from typing import cast
 from uuid import UUID
 
 from sqlalchemy import and_, exists, func, literal, or_, select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +14,7 @@ from opportunity_agent.application.ports.repositories.matching_repositories impo
     CannotLinkConstraintRepository,
     MatchCandidateRepository,
     OpportunityMatchDecisionRepository,
+    OpportunityMatchEvaluationRepository,
 )
 from opportunity_agent.domain.matching.entities.cannot_link_constraint import (
     CannotLinkConstraint,
@@ -22,6 +24,9 @@ from opportunity_agent.domain.matching.entities.match_basis import MatchBasis
 from opportunity_agent.domain.matching.entities.opportunity_match_decision import (
     OpportunityMatchDecision,
 )
+from opportunity_agent.domain.matching.entities.opportunity_match_evaluation import (
+    OpportunityMatchEvaluation,
+)
 from opportunity_agent.domain.matching.value_objects.candidate_retrieval_method import (
     CandidateRetrievalMethod,
 )
@@ -29,6 +34,9 @@ from opportunity_agent.domain.matching.value_objects.decision_authority import D
 from opportunity_agent.domain.matching.value_objects.match_candidate import MatchCandidate
 from opportunity_agent.domain.matching.value_objects.match_criterion import MatchCriterion
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
+from opportunity_agent.domain.matching.value_objects.opportunity_match_evaluation_status import (
+    OpportunityMatchEvaluationStatus,
+)
 from opportunity_agent.domain.opportunities.value_objects.opportunity_version import (
     OpportunityVersion,
 )
@@ -49,6 +57,7 @@ from opportunity_agent.persistence.models.matching import (
     CannotLinkConstraintRevisionModel,
     MatchCandidateModel,
     OpportunityMatchDecisionModel,
+    OpportunityMatchEvaluationModel,
 )
 
 
@@ -613,3 +622,104 @@ class SqlAlchemyMatchCandidateRepository(MatchCandidateRepository):
         )
         result = await self._session.execute(statement)
         return tuple(_candidate_from_model(row) for row in result.scalars().all())
+
+
+def _evaluation_to_model(
+    evaluation: OpportunityMatchEvaluation,
+) -> OpportunityMatchEvaluationModel:
+    """Map a validated evidence evaluation and its exact candidate reference."""
+    candidate = evaluation.candidate
+    return OpportunityMatchEvaluationModel(
+        evaluation_id=_uuid(evaluation.evaluation_id),
+        evaluation_fingerprint=evaluation.fingerprint,
+        source_item_id=_uuid(candidate.source_item_id),
+        source_item_version=candidate.source_item_version,
+        opportunity_id=_uuid(candidate.opportunity_id),
+        opportunity_version=candidate.opportunity_version.value,
+        retrieval_methods=sorted(method.value for method in candidate.retrieval_methods),
+        retrieval_version=candidate.retrieval_version,
+        candidate_retrieved_at=candidate.retrieved_at,
+        retrieval_score=candidate.retrieval_score,
+        evaluation_version=evaluation.evaluation_version,
+        status=evaluation.status.value,
+        suggested_outcome=(
+            evaluation.suggested_outcome.value if evaluation.suggested_outcome is not None else None
+        ),
+        basis=_basis_to_json(evaluation.basis),
+        rationale=evaluation.rationale,
+        compared_source_item_count=evaluation.compared_source_item_count,
+        evaluated_at=evaluation.evaluated_at,
+    )
+
+
+def _evaluation_from_model(
+    model: OpportunityMatchEvaluationModel,
+) -> OpportunityMatchEvaluation:
+    """Reconstruct both candidate and evaluation through domain validation."""
+    try:
+        candidate = MatchCandidate(
+            source_item_id=EntityId(model.source_item_id),
+            source_item_version=model.source_item_version,
+            opportunity_id=EntityId(model.opportunity_id),
+            opportunity_version=OpportunityVersion(model.opportunity_version),
+            retrieval_methods=_candidate_retrieval_methods(model.retrieval_methods),
+            retrieval_version=model.retrieval_version,
+            retrieved_at=model.candidate_retrieved_at,
+            retrieval_score=(
+                Decimal(model.retrieval_score) if model.retrieval_score is not None else None
+            ),
+        )
+        return OpportunityMatchEvaluation(
+            evaluation_id=EntityId(model.evaluation_id),
+            candidate=candidate,
+            status=OpportunityMatchEvaluationStatus(model.status),
+            suggested_outcome=(
+                MatchOutcome(model.suggested_outcome)
+                if model.suggested_outcome is not None
+                else None
+            ),
+            basis=_basis_from_json(model.basis),
+            rationale=model.rationale,
+            compared_source_item_count=model.compared_source_item_count,
+            evaluated_at=model.evaluated_at,
+            evaluation_version=model.evaluation_version,
+        )
+    except (DomainError, TypeError, ValueError) as error:
+        raise PersistenceMappingError(
+            "Stored opportunity match evaluation cannot be reconstructed as a valid domain object."
+        ) from error
+
+
+class SqlAlchemyOpportunityMatchEvaluationRepository(OpportunityMatchEvaluationRepository):
+    """Append-only, fingerprint-idempotent repository for candidate evaluations."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def find_by_fingerprint(
+        self,
+        fingerprint: str,
+    ) -> OpportunityMatchEvaluation | None:
+        statement = select(OpportunityMatchEvaluationModel).where(
+            OpportunityMatchEvaluationModel.evaluation_fingerprint == fingerprint
+        )
+        result = await self._session.execute(statement)
+        model = result.scalar_one_or_none()
+        return _evaluation_from_model(model) if model is not None else None
+
+    async def add_if_absent(self, evaluation: OpportunityMatchEvaluation) -> bool:
+        model = _evaluation_to_model(evaluation)
+        values = {
+            column.key: getattr(model, column.key)
+            for column in OpportunityMatchEvaluationModel.__table__.columns
+        }
+        statement = (
+            pg_insert(OpportunityMatchEvaluationModel)
+            .values(**values)
+            .on_conflict_do_nothing(
+                index_elements=[OpportunityMatchEvaluationModel.evaluation_fingerprint]
+            )
+            .returning(OpportunityMatchEvaluationModel.evaluation_id)
+        )
+        result = await self._session.execute(statement)
+        return result.scalar_one_or_none() is not None

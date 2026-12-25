@@ -7,6 +7,7 @@ from opportunity_agent.application.ports.repositories.matching_repositories impo
     CannotLinkConstraintRepository,
     MatchCandidateRepository,
     OpportunityMatchDecisionRepository,
+    OpportunityMatchEvaluationRepository,
 )
 
 
@@ -32,6 +33,11 @@ class MatchingUnitOfWork(Protocol):
     @property
     def match_candidates(self) -> MatchCandidateRepository:
         """Repository for append-only, source/version-scoped retrieval observations."""
+        ...
+
+    @property
+    def match_evaluations(self) -> OpportunityMatchEvaluationRepository:
+        """Repository for append-only, evidence-backed candidate evaluations."""
         ...
 
     async def __aenter__(self) -> Self:

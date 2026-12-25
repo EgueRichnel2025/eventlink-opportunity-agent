@@ -9,6 +9,9 @@ from opportunity_agent.domain.matching.entities.match_basis import MatchBasis
 from opportunity_agent.domain.matching.entities.opportunity_match_decision import (
     OpportunityMatchDecision,
 )
+from opportunity_agent.domain.matching.entities.opportunity_match_evaluation import (
+    OpportunityMatchEvaluation,
+)
 from opportunity_agent.domain.matching.value_objects.match_candidate import MatchCandidate
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
 from opportunity_agent.domain.shared.identifiers import EntityId
@@ -56,6 +59,18 @@ class CannotLinkConstraintRepository(Protocol):
         expected_previous_revision_id: EntityId,
     ) -> None:
         """Append a revision only if the expected previous revision is still current."""
+
+
+class OpportunityMatchEvaluationRepository(Protocol):
+    """Append-only storage for version-bound candidate evidence evaluations."""
+
+    async def find_by_fingerprint(self, fingerprint: str) -> OpportunityMatchEvaluation | None:
+        """Return an evaluation already recorded for the stable evidence fingerprint."""
+        ...
+
+    async def add_if_absent(self, evaluation: OpportunityMatchEvaluation) -> bool:
+        """Insert only when the fingerprint is new; return whether this call inserted it."""
+        ...
 
 
 class MatchCandidateRepository(Protocol):

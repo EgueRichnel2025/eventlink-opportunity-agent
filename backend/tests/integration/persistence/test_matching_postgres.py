@@ -58,6 +58,9 @@ from opportunity_agent.domain.matching.entities.match_basis import MatchBasis
 from opportunity_agent.domain.matching.entities.opportunity_match_decision import (
     OpportunityMatchDecision,
 )
+from opportunity_agent.domain.matching.entities.opportunity_match_evaluation import (
+    OpportunityMatchEvaluation,
+)
 from opportunity_agent.domain.matching.value_objects.candidate_retrieval_method import (
     CandidateRetrievalMethod,
 )
@@ -65,6 +68,9 @@ from opportunity_agent.domain.matching.value_objects.decision_authority import D
 from opportunity_agent.domain.matching.value_objects.match_candidate import MatchCandidate
 from opportunity_agent.domain.matching.value_objects.match_criterion import MatchCriterion
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
+from opportunity_agent.domain.matching.value_objects.opportunity_match_evaluation_status import (
+    OpportunityMatchEvaluationStatus,
+)
 from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
     CanonicalOpportunity,
 )
@@ -345,6 +351,16 @@ async def test_postgres_matching_constraints_candidates_and_audit_history() -> N
         retrieval_score=Decimal("0.987654321012345678"),
     )
 
+    evaluation = OpportunityMatchEvaluation.create(
+        candidate=candidate,
+        status=OpportunityMatchEvaluationStatus.INTERNAL_CONFLICT,
+        suggested_outcome=MatchOutcome.UNCERTAIN_MATCH,
+        basis=make_basis(MatchCriterion.UNRESOLVED_IDENTITY),
+        rationale="The same source snapshot contains conflicting trusted identifiers.",
+        compared_source_item_count=2,
+        evaluated_at=NOW,
+    )
+
     await _seed_catalogue_rows(
         engine,
         opportunity_ids=(first, second),
@@ -359,6 +375,30 @@ async def test_postgres_matching_constraints_candidates_and_audit_history() -> N
             await transaction.match_decisions.add(first_decision)
             await transaction.cannot_link_constraints.add_initial(first_constraint)
             await transaction.match_candidates.add(candidate)
+            assert await transaction.match_evaluations.add_if_absent(evaluation) is True
+            await transaction.commit()
+
+        async with unit_of_work as transaction:
+            assert await transaction.match_evaluations.add_if_absent(evaluation) is False
+            persisted_evaluation = await transaction.match_evaluations.find_by_fingerprint(
+                evaluation.fingerprint
+            )
+            assert persisted_evaluation == evaluation
+
+            newer_policy_evaluation = OpportunityMatchEvaluation.create(
+                candidate=candidate,
+                status=OpportunityMatchEvaluationStatus.INTERNAL_CONFLICT,
+                suggested_outcome=MatchOutcome.UNCERTAIN_MATCH,
+                basis=evaluation.basis,
+                rationale=evaluation.rationale,
+                compared_source_item_count=2,
+                evaluated_at=NOW + timedelta(minutes=1),
+                evaluation_version="identity-evidence-v2",
+            )
+            assert newer_policy_evaluation.fingerprint != evaluation.fingerprint
+            assert (
+                await transaction.match_evaluations.add_if_absent(newer_policy_evaluation) is True
+            )
             await transaction.commit()
 
         async with unit_of_work as transaction:
