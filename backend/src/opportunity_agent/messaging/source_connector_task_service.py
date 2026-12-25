@@ -6,6 +6,9 @@ from urllib.parse import urlsplit
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from opportunity_agent.application.contracts.commands import (
+    ProcessMatchResolutionEvidenceChangesCommand,
+)
 from opportunity_agent.application.contracts.commands.check_source_connector_health import (
     CheckSourceConnectorHealthCommand,
 )
@@ -79,6 +82,7 @@ from opportunity_agent.application.use_cases.source_item_ingestion import (
 from opportunity_agent.application.use_cases.source_item_matching import (
     EvaluateOpportunityMatchCandidate,
     GenerateOpportunityMatchCandidates,
+    ProcessMatchResolutionEvidenceChanges,
     RecordOpportunityMatchDecision,
     RecordOpportunityMatchEvaluation,
     SynchronizeOpportunityMatchResolutionCase,
@@ -196,6 +200,17 @@ class SourceConnectorTaskService:
                     "projection_reason": projection_result.reason,
                 },
             )
+            evidence_change_result = await ProcessMatchResolutionEvidenceChanges(
+                SqlAlchemyMatchingUnitOfWork(self._session_factory)
+            ).execute(ProcessMatchResolutionEvidenceChangesCommand())
+            if evidence_change_result.processed_event_count:
+                logger.info(
+                    "Processed source-evidence changes for autonomous identity resolution.",
+                    extra={
+                        "processed_event_count": evidence_change_result.processed_event_count,
+                        "woken_case_count": evidence_change_result.woken_case_count,
+                    },
+                )
             if projection_result.opportunity is not None and projection_result.outcome in {
                 OpportunityProjectionOutcome.CREATED,
                 OpportunityProjectionOutcome.UPDATED,

@@ -15,6 +15,7 @@ from .manage_source_governance import (
     SuspendSourceCommand,
 )
 from .persist_normalized_source_item import PersistNormalizedSourceItemCommand
+from .process_match_resolution_evidence_changes import ProcessMatchResolutionEvidenceChangesCommand
 from .project_source_item_opportunity import ProjectSourceItemOpportunityCommand
 from .record_opportunity_match_decision import RecordOpportunityMatchDecisionCommand
 from .record_opportunity_match_evaluation import RecordOpportunityMatchEvaluationCommand
@@ -33,6 +34,7 @@ __all__ = [
     "EvaluateSourceUsageCommand",
     "PersistNormalizedSourceItemCommand",
     "ProjectSourceItemOpportunityCommand",
+    "ProcessMatchResolutionEvidenceChangesCommand",
     "GenerateOpportunityMatchCandidatesCommand",
     "RecordOpportunityMatchDecisionCommand",
     "RecordOpportunityMatchEvaluationCommand",

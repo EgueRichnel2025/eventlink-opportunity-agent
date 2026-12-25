@@ -18,6 +18,26 @@ from opportunity_agent.messaging import source_connector_task_service as task_mo
 from opportunity_agent.messaging.source_connector_task_service import SourceConnectorTaskService
 
 
+@pytest.fixture(autouse=True)
+def stub_evidence_change_processing_for_unrelated_tests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep source-worker tests isolated unless they explicitly assert outbox processing."""
+
+    class NoopEvidenceChangeWorkflow:
+        def __init__(self, unit_of_work) -> None:
+            self.unit_of_work = unit_of_work
+
+        async def execute(self, command):
+            return SimpleNamespace(processed_event_count=0, woken_case_count=0)
+
+    monkeypatch.setattr(
+        task_module,
+        "ProcessMatchResolutionEvidenceChanges",
+        NoopEvidenceChangeWorkflow,
+    )
+
+
 def make_source_item(
     source_id,
     external_item_id: str,
@@ -785,6 +805,14 @@ async def test_source_worker_generates_match_candidates_after_successful_project
             captured["decision_command"] = command
             return SimpleNamespace(already_recorded=False)
 
+    class EvidenceChangeWorkflow:
+        def __init__(self, unit_of_work):
+            captured["evidence_change_uow"] = unit_of_work
+
+        async def execute(self, command):
+            captured["evidence_change_command"] = command
+            return SimpleNamespace(processed_event_count=2, woken_case_count=3)
+
     monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
     monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
     monkeypatch.setattr(task_module, "ProjectSourceItemOpportunity", ProjectionWorkflow)
@@ -801,6 +829,11 @@ async def test_source_worker_generates_match_candidates_after_successful_project
         ResolutionCaseWorkflow,
     )
     monkeypatch.setattr(task_module, "RecordOpportunityMatchDecision", DecisionWorkflow)
+    monkeypatch.setattr(
+        task_module,
+        "ProcessMatchResolutionEvidenceChanges",
+        EvidenceChangeWorkflow,
+    )
     monkeypatch.setattr(task_module, "EvaluateSourceUsage", lambda unit_of_work: "evaluator")
     monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", lambda factory: "catalog-uow")
     monkeypatch.setattr(
@@ -827,6 +860,8 @@ async def test_source_worker_generates_match_candidates_after_successful_project
     )
 
     assert captured["matching_uow"] == "matching-uow"
+    assert captured["evidence_change_uow"] == "matching-uow"
+    assert captured["evidence_change_command"].limit == 50
     command = captured["candidate_command"]
     assert command.source_item_id == source_item.source_item_id
     assert command.source_item_version == source_item.version

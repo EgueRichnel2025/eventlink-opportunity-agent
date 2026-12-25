@@ -10,6 +10,7 @@ from .match_decision_results import (
 )
 from .match_evaluation_results import RecordOpportunityMatchEvaluationResult
 from .match_resolution_case_results import SynchronizeOpportunityMatchResolutionCaseResult
+from .match_resolution_evidence_change_results import ProcessMatchResolutionEvidenceChangesResult
 from .opportunity_match_candidate_results import GenerateOpportunityMatchCandidatesResult
 from .opportunity_match_evaluation_results import (
     EvaluateOpportunityMatchCandidateResult,
@@ -63,6 +64,7 @@ __all__ = [
     "RecordOpportunityMatchDecisionResult",
     "RecordOpportunityMatchEvaluationResult",
     "SynchronizeOpportunityMatchResolutionCaseResult",
+    "ProcessMatchResolutionEvidenceChangesResult",
     "RecordSourceAuthorizationRevisionResult",
     "RecordSourceOperationalStatusResult",
     "ReleaseCannotLinkConstraintResult",
