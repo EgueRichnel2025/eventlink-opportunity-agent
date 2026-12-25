@@ -1171,3 +1171,22 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Pyright ciblé sur le port et le repository SQLAlchemy : 0 erreur, 0 avertissement, 0 information.
 - Le test PostgreSQL dédié a été étendu pour couvrir recherche insensible à la casse et filtre de date. Son exécution réelle reste différée tant que le runner ne dispose pas de EVENTLINK_TEST_DATABASE_URL et d'un accès au réseau PostgreSQL Docker.
 - Aucun changement de schéma, aucune migration nécessaire, aucune source enregistrée ou activée, aucun service Compose redémarré et aucun push effectué.
+
+
+## 25 décembre 2026 — historique immuable des décisions de gouvernance
+
+### Fonctionnalité ajoutée
+
+- Ajout de list_versions au port et au repository SQLAlchemy. Les versions sont lues par source, dans l'ordre décroissant, avec une pagination bornée et le nombre total de décisions.
+- Ajout de ListSourceGovernanceHistoryQuery, ListSourceGovernanceHistoryResult et du cas d'usage ListSourceGovernanceHistory.
+- La permission VIEW_SOURCE_REGISTRY_HISTORY est dédiée et vérifiée avant l'ouverture de l'unité de travail. Le cas d'usage vérifie ensuite que la source existe avant de lire son historique.
+- Le bootstrap installe le service de lecture. L'API expose GET /api/v1/admin/sources/{source_id}/history.
+- Les réponses réutilisent le schéma d'une révision existante : statut, usage autorisé, hôtes, référence/version de politique, dates, acteur et justification.
+- La route est read-only ; les décisions précédentes ne sont ni modifiées ni remplacées et restent auditées.
+
+### Validation
+
+- Tests ciblés du repository, contrat, cas d'usage, route API et bootstrap : 43 tests repository, 12 tests application et 33 tests API/bootstrap réussis pendant la validation de cette tranche.
+- Ruff lint et format : succès ; Pyright ciblé : 0 erreur, 0 avertissement, 0 information.
+- Le test PostgreSQL dédié vérifie maintenant aussi qu'après une transition de REVIEW_REQUIRED vers SUSPENDED, les deux décisions restent présentes et sont renvoyées dans l'ordre version 2 puis version 1. Son exécution réelle nécessite encore EVENTLINK_TEST_DATABASE_URL et un runner connecté au réseau PostgreSQL Docker.
+- Aucun schéma ni migration ne sont modifiés. Aucun service Compose redémarré, aucune source activée et aucun push effectué.
