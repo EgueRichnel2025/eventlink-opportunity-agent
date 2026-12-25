@@ -4,6 +4,7 @@ from opportunity_agent.application.contracts.queries.list_source_governance impo
     ListSourceGovernanceQuery,
 )
 from opportunity_agent.application.contracts.results.source_governance_list_results import (
+    CurrentSourceRegistryItem,
     ListSourceGovernanceResult,
 )
 from opportunity_agent.application.contracts.security.authenticated_actor import (
@@ -43,11 +44,24 @@ class ListSourceGovernance:
             SourceGovernancePermission.VIEW_SOURCE_REGISTRY,
         )
         async with self._unit_of_work as transaction:
-            sources, total_count = await transaction.source_authorizations.list_current_page(
+            authorizations, total_count = await transaction.source_authorizations.list_current_page(
                 status=query.status,
                 limit=query.limit,
                 offset=query.offset,
             )
+            operational_states = await transaction.source_operational_states.get_current_many(
+                tuple(item.authorization.source_id for item in authorizations)
+            )
+        states_by_source = {
+            state.source_id: state for state in operational_states
+        }
+        sources = tuple(
+            CurrentSourceRegistryItem(
+                authorization=authorization,
+                operational_state=states_by_source.get(authorization.authorization.source_id),
+            )
+            for authorization in authorizations
+        )
         return ListSourceGovernanceResult(
             sources=sources,
             total_count=total_count,

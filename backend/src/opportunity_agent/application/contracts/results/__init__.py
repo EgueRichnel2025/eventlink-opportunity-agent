@@ -23,7 +23,10 @@ from .source_connector_results import (
     DiscoverSourceItemsResult,
 )
 from .source_governance_administration_results import SourceGovernanceAdministrationResult
-from .source_governance_list_results import ListSourceGovernanceResult
+from .source_governance_list_results import (
+    CurrentSourceRegistryItem,
+    ListSourceGovernanceResult,
+)
 from .source_item_ingestion_results import (
     PersistNormalizedSourceItemResult,
     SourceItemPersistenceDisposition,
@@ -43,6 +46,7 @@ __all__ = [
     "OpportunityPageVerificationHistoryItem",
     "ListOpportunityPageVerificationsResult",
     "ListSourceGovernanceResult",
+    "CurrentSourceRegistryItem",
     "RecordOpportunityPageReviewDecisionResult",
     "RecordOpportunityPageVerificationResult",
     "PersistNormalizedSourceItemResult",

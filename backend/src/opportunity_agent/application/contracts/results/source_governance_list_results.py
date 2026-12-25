@@ -5,13 +5,24 @@ from dataclasses import dataclass
 from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
     SourceAuthorizationRevision,
 )
+from opportunity_agent.domain.source_governance.entities.source_operational_state import (
+    SourceOperationalState,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CurrentSourceRegistryItem:
+    """Keep policy approval distinct from the latest technical availability."""
+
+    authorization: SourceAuthorizationRevision
+    operational_state: SourceOperationalState | None
 
 
 @dataclass(frozen=True, slots=True)
 class ListSourceGovernanceResult:
     """A stable page of current source decisions and its total matching count."""
 
-    sources: tuple[SourceAuthorizationRevision, ...]
+    sources: tuple[CurrentSourceRegistryItem, ...]
     total_count: int
     limit: int
     offset: int
@@ -25,4 +36,4 @@ class ListSourceGovernanceResult:
             raise ValueError("Source registry page exceeds its requested limit.")
 
 
-__all__ = ["ListSourceGovernanceResult"]
+__all__ = ["CurrentSourceRegistryItem", "ListSourceGovernanceResult"]
