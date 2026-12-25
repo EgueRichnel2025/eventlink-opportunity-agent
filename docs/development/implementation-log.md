@@ -1269,3 +1269,11 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 
 - Tests ciblés de l'évaluateur : 12 réussis.
 - La détection ne remplace pas le workflow autonome de résolution prévu en section 19.8. Le dossier persistant, l'acquisition de preuves complémentaires, les reprises bornées et la réévaluation demeurent à construire.
+
+
+### Validation globale après détection des contradictions internes — 25 décembre 2026
+
+- Contrôle complet scripts/quality/check_all.sh : **742 tests réussis, 10 ignorés**, couverture **87,39 %**.
+- Ruff lint : succès ; Ruff format : 319 fichiers déjà formatés ; Pyright strict : 0 erreur, 0 avertissement, 0 information.
+- Verrou des dépendances et génération Alembic hors ligne upgrade/downgrade : succès.
+- Les 10 tests ignorés sont les tests d'intégration PostgreSQL exigeant EVENTLINK_TEST_DATABASE_URL vers une base dédiée terminant par _test. Ils ne sont pas comptés comme exécutés.
