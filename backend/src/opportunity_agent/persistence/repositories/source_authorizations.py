@@ -241,10 +241,6 @@ class SqlAlchemySourceAuthorizationRepository:
         if type(offset) is not int or not 0 <= offset <= 10_000:
             raise ValueError("Source registry offset must be between 0 and 10000.")
 
-        filters = []
-        if status is not None:
-            filters.append(SourceAuthorizationModel.current_status == status.value)
-
         count_statement = select(func.count()).select_from(SourceAuthorizationModel)
         page_statement = (
             select(SourceAuthorizationModel, SourceAuthorizationVersionModel)
@@ -267,9 +263,13 @@ class SqlAlchemySourceAuthorizationRepository:
             .limit(limit)
             .offset(offset)
         )
-        if filters:
-            count_statement = count_statement.where(*filters)
-            page_statement = page_statement.where(*filters)
+        if status is not None:
+            count_statement = count_statement.where(
+                SourceAuthorizationModel.current_status == status.value
+            )
+            page_statement = page_statement.where(
+                SourceAuthorizationModel.current_status == status.value
+            )
 
         count_result = await self._session.execute(count_statement)
         total_count = count_result.scalar_one()

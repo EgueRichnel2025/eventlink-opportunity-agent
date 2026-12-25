@@ -14,7 +14,6 @@ from opportunity_agent.application.contracts.security.authenticated_actor import
 from opportunity_agent.application.errors import SourceGovernancePermissionDenied
 from opportunity_agent.application.security import ProjectOwnerSourceGovernanceAuthorizer
 from opportunity_agent.application.use_cases.source_governance import ListSourceGovernance
-from opportunity_agent.domain.shared.identifiers import new_entity_id
 from opportunity_agent.domain.source_governance.entities.source_authorization import (
     SourceAuthorization,
 )
@@ -142,9 +141,7 @@ async def test_owner_can_list_current_sources_with_status_filter_and_pagination(
     assert result.total_count == 1
     assert result.limit == 1
     assert result.offset == 0
-    assert unit_of_work.source_authorizations.calls == [
-        (GovernanceStatus.REVIEW_REQUIRED, 1, 0)
-    ]
+    assert unit_of_work.source_authorizations.calls == [(GovernanceStatus.REVIEW_REQUIRED, 1, 0)]
 
 
 @pytest.mark.asyncio

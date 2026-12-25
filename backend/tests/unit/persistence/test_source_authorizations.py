@@ -523,12 +523,10 @@ async def test_list_current_page_applies_status_filter_to_count_and_page() -> No
 
     assert total_count == 1
     assert revisions == (approved,)
-    count_sql = str(session.execute.await_args_list[0].args[0].compile(
-        dialect=postgresql.dialect()
-    ))
-    page_sql = str(session.execute.await_args_list[1].args[0].compile(
-        dialect=postgresql.dialect()
-    ))
+    count_sql = str(
+        session.execute.await_args_list[0].args[0].compile(dialect=postgresql.dialect())
+    )
+    page_sql = str(session.execute.await_args_list[1].args[0].compile(dialect=postgresql.dialect()))
     assert "current_status" in count_sql
     assert "current_status" in page_sql
     assert "LIMIT" in page_sql

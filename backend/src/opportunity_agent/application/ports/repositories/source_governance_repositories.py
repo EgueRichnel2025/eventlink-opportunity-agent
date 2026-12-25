@@ -2,13 +2,12 @@
 
 from typing import Protocol
 
-from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
-    GovernanceStatus,
-)
-
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
     SourceAuthorizationRevision,
+)
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    GovernanceStatus,
 )
 
 
