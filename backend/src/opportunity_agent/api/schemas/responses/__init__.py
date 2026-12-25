@@ -1,5 +1,10 @@
 """Public HTTP response contracts."""
 
+from .match_resolution_cases import (
+    MatchResolutionEvidenceBasisResponse,
+    WaitingMatchResolutionCaseItemResponse,
+    WaitingMatchResolutionCasesResponse,
+)
 from .source_governance import ApprovedUseResponse, SourceGovernanceRevisionResponse
 
 __all__ = [
@@ -8,6 +13,9 @@ __all__ = [
     "OpportunityPageVerificationResponse",
     "ApprovedUseResponse",
     "SourceGovernanceRevisionResponse",
+    "MatchResolutionEvidenceBasisResponse",
+    "WaitingMatchResolutionCaseItemResponse",
+    "WaitingMatchResolutionCasesResponse",
 ]
 
 from .page_verification import (
