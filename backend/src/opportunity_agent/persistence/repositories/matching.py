@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import and_, exists, func, literal, or_, select, text
+from sqlalchemy import and_, exists, func, literal, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +15,7 @@ from opportunity_agent.application.ports.repositories.matching_repositories impo
     MatchCandidateRepository,
     OpportunityMatchDecisionRepository,
     OpportunityMatchEvaluationRepository,
+    OpportunityMatchResolutionCaseRepository,
 )
 from opportunity_agent.domain.matching.entities.cannot_link_constraint import (
     CannotLinkConstraint,
@@ -27,6 +28,9 @@ from opportunity_agent.domain.matching.entities.opportunity_match_decision impor
 from opportunity_agent.domain.matching.entities.opportunity_match_evaluation import (
     OpportunityMatchEvaluation,
 )
+from opportunity_agent.domain.matching.entities.opportunity_match_resolution_case import (
+    OpportunityMatchResolutionCase,
+)
 from opportunity_agent.domain.matching.value_objects.candidate_retrieval_method import (
     CandidateRetrievalMethod,
 )
@@ -34,6 +38,11 @@ from opportunity_agent.domain.matching.value_objects.decision_authority import D
 from opportunity_agent.domain.matching.value_objects.match_candidate import MatchCandidate
 from opportunity_agent.domain.matching.value_objects.match_criterion import MatchCriterion
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
+from opportunity_agent.domain.matching.value_objects.match_resolution_case_status import (
+    MatchResolutionCaseStatus,
+    MatchResolutionResumeCondition,
+    MatchResolutionTriggerReason,
+)
 from opportunity_agent.domain.matching.value_objects.opportunity_match_evaluation_status import (
     OpportunityMatchEvaluationStatus,
 )
@@ -58,6 +67,8 @@ from opportunity_agent.persistence.models.matching import (
     MatchCandidateModel,
     OpportunityMatchDecisionModel,
     OpportunityMatchEvaluationModel,
+    OpportunityMatchResolutionCaseModel,
+    OpportunityMatchResolutionCaseRevisionModel,
 )
 
 
@@ -723,3 +734,368 @@ class SqlAlchemyOpportunityMatchEvaluationRepository(OpportunityMatchEvaluationR
         )
         result = await self._session.execute(statement)
         return result.scalar_one_or_none() is not None
+
+
+def _resolution_case_to_model(
+    case: OpportunityMatchResolutionCase,
+) -> OpportunityMatchResolutionCaseModel:
+    """Map the aggregate's current pointer while keeping all history in revisions."""
+    candidate = case.current_evaluation.candidate
+    return OpportunityMatchResolutionCaseModel(
+        case_id=_uuid(case.case_id),
+        case_fingerprint=case.case_fingerprint,
+        source_item_id=_uuid(candidate.source_item_id),
+        source_item_version=candidate.source_item_version,
+        opportunity_id=_uuid(candidate.opportunity_id),
+        opportunity_version=candidate.opportunity_version.value,
+        current_evaluation_id=_uuid(case.current_evaluation.evaluation_id),
+        trigger_reason=case.trigger_reason.value,
+        status=case.status.value,
+        revision=case.revision,
+        resume_condition=(
+            case.resume_condition.value if case.resume_condition is not None else None
+        ),
+        opened_at=case.opened_at,
+        updated_at=case.updated_at,
+        closed_at=case.closed_at,
+        closure_rationale=case.closure_rationale,
+    )
+
+
+def _resolution_case_revision_to_model(
+    case: OpportunityMatchResolutionCase,
+    *,
+    event_type: str,
+    occurred_at: datetime,
+) -> OpportunityMatchResolutionCaseRevisionModel:
+    """Create one immutable revision event for the case's latest state."""
+    return OpportunityMatchResolutionCaseRevisionModel(
+        revision_id=_uuid(new_entity_id()),
+        case_id=_uuid(case.case_id),
+        revision=case.revision,
+        event_type=event_type,
+        evaluation_id=_uuid(case.current_evaluation.evaluation_id),
+        status=case.status.value,
+        trigger_reason=case.trigger_reason.value,
+        resume_condition=(
+            case.resume_condition.value if case.resume_condition is not None else None
+        ),
+        closure_rationale=case.closure_rationale,
+        occurred_at=occurred_at,
+    )
+
+
+def _resolution_case_from_models(
+    model: OpportunityMatchResolutionCaseModel,
+    evaluation_model: OpportunityMatchEvaluationModel,
+) -> OpportunityMatchResolutionCase:
+    """Reconstruct a case and verify its stored candidate key against the evaluation."""
+    try:
+        evaluation = _evaluation_from_model(evaluation_model)
+        case = OpportunityMatchResolutionCase(
+            case_id=EntityId(model.case_id),
+            current_evaluation=evaluation,
+            trigger_reason=MatchResolutionTriggerReason(model.trigger_reason),
+            status=MatchResolutionCaseStatus(model.status),
+            revision=model.revision,
+            opened_at=model.opened_at,
+            updated_at=model.updated_at,
+            resume_condition=(
+                MatchResolutionResumeCondition(model.resume_condition)
+                if model.resume_condition is not None
+                else None
+            ),
+            closed_at=model.closed_at,
+            closure_rationale=model.closure_rationale,
+        )
+        candidate = evaluation.candidate
+        expected_key = (
+            candidate.source_item_id,
+            candidate.source_item_version,
+            candidate.opportunity_id,
+            candidate.opportunity_version.value,
+        )
+        stored_key = (
+            EntityId(model.source_item_id),
+            model.source_item_version,
+            EntityId(model.opportunity_id),
+            model.opportunity_version,
+        )
+        if expected_key != stored_key or case.case_fingerprint != model.case_fingerprint:
+            raise PersistenceMappingError(
+                "Stored resolution case does not match its current evaluation candidate."
+            )
+        return case
+    except (DomainError, TypeError, ValueError) as error:
+        if isinstance(error, PersistenceMappingError):
+            raise
+        raise PersistenceMappingError(
+            "Stored opportunity match resolution case is malformed."
+        ) from error
+
+
+class SqlAlchemyOpportunityMatchResolutionCaseRepository(OpportunityMatchResolutionCaseRepository):
+    """Version-scoped case lifecycle with compare-and-swap and immutable revisions."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def _find_model(
+        self,
+        evaluation: OpportunityMatchEvaluation,
+        *,
+        for_update: bool = False,
+    ) -> OpportunityMatchResolutionCaseModel | None:
+        candidate = evaluation.candidate
+        statement = select(OpportunityMatchResolutionCaseModel).where(
+            OpportunityMatchResolutionCaseModel.source_item_id == _uuid(candidate.source_item_id),
+            OpportunityMatchResolutionCaseModel.source_item_version
+            == candidate.source_item_version,
+            OpportunityMatchResolutionCaseModel.opportunity_id == _uuid(candidate.opportunity_id),
+            OpportunityMatchResolutionCaseModel.opportunity_version
+            == candidate.opportunity_version.value,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        result = await self._session.execute(statement)
+        return result.scalar_one_or_none()
+
+    async def _load_case(
+        self,
+        model: OpportunityMatchResolutionCaseModel,
+    ) -> OpportunityMatchResolutionCase:
+        result = await self._session.execute(
+            select(OpportunityMatchEvaluationModel).where(
+                OpportunityMatchEvaluationModel.evaluation_id == model.current_evaluation_id
+            )
+        )
+        evaluation_model = result.scalar_one_or_none()
+        if evaluation_model is None:
+            raise PersistenceMappingError(
+                "Resolution case references a missing current evaluation."
+            )
+        return _resolution_case_from_models(model, evaluation_model)
+
+    async def _append_revision(
+        self,
+        case: OpportunityMatchResolutionCase,
+        *,
+        event_type: str,
+        occurred_at: datetime,
+    ) -> None:
+        self._session.add(
+            _resolution_case_revision_to_model(
+                case,
+                event_type=event_type,
+                occurred_at=occurred_at,
+            )
+        )
+        await self._session.flush()
+
+    async def _save_transition(
+        self,
+        previous: OpportunityMatchResolutionCase,
+        updated_case: OpportunityMatchResolutionCase,
+        *,
+        event_type: str,
+        occurred_at: datetime,
+    ) -> None:
+        model = _resolution_case_to_model(updated_case)
+        statement = (
+            update(OpportunityMatchResolutionCaseModel)
+            .where(
+                OpportunityMatchResolutionCaseModel.case_id == _uuid(previous.case_id),
+                OpportunityMatchResolutionCaseModel.revision == previous.revision,
+            )
+            .values(
+                current_evaluation_id=model.current_evaluation_id,
+                trigger_reason=model.trigger_reason,
+                status=model.status,
+                revision=model.revision,
+                resume_condition=model.resume_condition,
+                updated_at=model.updated_at,
+                closed_at=model.closed_at,
+                closure_rationale=model.closure_rationale,
+            )
+            .returning(OpportunityMatchResolutionCaseModel.case_id)
+        )
+        result = await self._session.execute(statement)
+        if result.scalar_one_or_none() is None:
+            raise PersistenceConcurrencyConflict(
+                "Match resolution case changed before its lifecycle revision was recorded."
+            )
+        await self._append_revision(
+            updated_case,
+            event_type=event_type,
+            occurred_at=occurred_at,
+        )
+
+    async def _record_unresolved(
+        self,
+        evaluation: OpportunityMatchEvaluation,
+        *,
+        occurred_at: datetime,
+    ) -> OpportunityMatchResolutionCase:
+        model = await self._find_model(evaluation, for_update=True)
+        if model is None:
+            case = OpportunityMatchResolutionCase.open(evaluation, at=occurred_at)
+            case_model = _resolution_case_to_model(case)
+            values = {
+                column.key: getattr(case_model, column.key)
+                for column in OpportunityMatchResolutionCaseModel.__table__.columns
+            }
+            statement = (
+                pg_insert(OpportunityMatchResolutionCaseModel)
+                .values(**values)
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        OpportunityMatchResolutionCaseModel.source_item_id,
+                        OpportunityMatchResolutionCaseModel.source_item_version,
+                        OpportunityMatchResolutionCaseModel.opportunity_id,
+                        OpportunityMatchResolutionCaseModel.opportunity_version,
+                    ]
+                )
+                .returning(OpportunityMatchResolutionCaseModel.case_id)
+            )
+            result = await self._session.execute(statement)
+            inserted_id = result.scalar_one_or_none()
+            if inserted_id is not None:
+                await self._append_revision(case, event_type="opened", occurred_at=occurred_at)
+                return case
+            model = await self._find_model(evaluation, for_update=True)
+            if model is None:
+                raise PersistenceConcurrencyConflict(
+                    "A concurrent resolution case insert could not be read back."
+                )
+
+        if model.status != MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE.value:
+            previous_attempt = await self._session.execute(
+                select(OpportunityMatchResolutionCaseRevisionModel.revision_id)
+                .where(
+                    OpportunityMatchResolutionCaseRevisionModel.case_id == model.case_id,
+                    OpportunityMatchResolutionCaseRevisionModel.evaluation_id
+                    == _uuid(evaluation.evaluation_id),
+                )
+                .limit(1)
+            )
+            if previous_attempt.scalar_one_or_none() is not None:
+                return await self._load_case(model)
+
+        current = await self._load_case(model)
+        updated_case = current.refresh(evaluation, at=occurred_at)
+        if updated_case is current:
+            return current
+        event_type = (
+            "reopened"
+            if current.status is not MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE
+            else "evidence_refreshed"
+        )
+        await self._save_transition(
+            current,
+            updated_case,
+            event_type=event_type,
+            occurred_at=occurred_at,
+        )
+        return updated_case
+
+    async def _record_closed(
+        self,
+        evaluation: OpportunityMatchEvaluation,
+        *,
+        occurred_at: datetime,
+        closure_rationale: str,
+        status: MatchResolutionCaseStatus,
+    ) -> OpportunityMatchResolutionCase | None:
+        model = await self._find_model(evaluation, for_update=True)
+        if model is None:
+            return None
+        current = await self._load_case(model)
+        if (
+            current.status is status
+            and current.current_evaluation.fingerprint == evaluation.fingerprint
+        ):
+            return current
+        if status is MatchResolutionCaseStatus.RESOLVED:
+            updated_case = current.resolve(
+                evaluation,
+                at=occurred_at,
+                rationale=closure_rationale,
+            )
+            event_type = "resolved"
+        else:
+            updated_case = current.supersede(
+                evaluation,
+                at=occurred_at,
+                rationale=closure_rationale,
+            )
+            event_type = "superseded"
+        await self._save_transition(
+            current,
+            updated_case,
+            event_type=event_type,
+            occurred_at=occurred_at,
+        )
+        return updated_case
+
+    async def synchronize(
+        self,
+        evaluation: OpportunityMatchEvaluation,
+        *,
+        occurred_at: datetime,
+        closure_rationale: str,
+    ) -> OpportunityMatchResolutionCase | None:
+        """Coalesce unresolved evidence and close cases only on decisive/stale outcomes."""
+        if evaluation.status in {
+            OpportunityMatchEvaluationStatus.INTERNAL_CONFLICT,
+            OpportunityMatchEvaluationStatus.UNCERTAIN,
+            OpportunityMatchEvaluationStatus.INSUFFICIENT_EVIDENCE,
+        }:
+            return await self._record_unresolved(evaluation, occurred_at=occurred_at)
+        if evaluation.status in {
+            OpportunityMatchEvaluationStatus.DECISIVE_SAME,
+            OpportunityMatchEvaluationStatus.DECISIVE_DISTINCT,
+        }:
+            return await self._record_closed(
+                evaluation,
+                occurred_at=occurred_at,
+                closure_rationale=closure_rationale,
+                status=MatchResolutionCaseStatus.RESOLVED,
+            )
+        if evaluation.status is OpportunityMatchEvaluationStatus.STALE_CANDIDATE:
+            return await self._record_closed(
+                evaluation,
+                occurred_at=occurred_at,
+                closure_rationale=closure_rationale,
+                status=MatchResolutionCaseStatus.SUPERSEDED,
+            )
+        return None
+
+    async def list_waiting_for_evidence(
+        self,
+        *,
+        limit: int,
+    ) -> tuple[OpportunityMatchResolutionCase, ...]:
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Resolution case list limit must be between 1 and 100.")
+        statement = (
+            select(OpportunityMatchResolutionCaseModel, OpportunityMatchEvaluationModel)
+            .join(
+                OpportunityMatchEvaluationModel,
+                OpportunityMatchEvaluationModel.evaluation_id
+                == OpportunityMatchResolutionCaseModel.current_evaluation_id,
+            )
+            .where(
+                OpportunityMatchResolutionCaseModel.status
+                == MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE.value
+            )
+            .order_by(
+                OpportunityMatchResolutionCaseModel.updated_at,
+                OpportunityMatchResolutionCaseModel.case_id,
+            )
+            .limit(limit)
+        )
+        result = await self._session.execute(statement)
+        return tuple(
+            _resolution_case_from_models(case_model, evaluation_model)
+            for case_model, evaluation_model in result.all()
+        )

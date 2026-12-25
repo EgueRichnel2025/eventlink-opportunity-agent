@@ -8,6 +8,7 @@ from opportunity_agent.application.ports.repositories.matching_repositories impo
     MatchCandidateRepository,
     OpportunityMatchDecisionRepository,
     OpportunityMatchEvaluationRepository,
+    OpportunityMatchResolutionCaseRepository,
 )
 
 
@@ -28,6 +29,11 @@ class MatchingUnitOfWork(Protocol):
     @property
     def cannot_link_constraints(self) -> CannotLinkConstraintRepository:
         """Repository for active constraints and immutable revision history."""
+        ...
+
+    @property
+    def match_resolution_cases(self) -> OpportunityMatchResolutionCaseRepository:
+        """Repository for durable autonomous identity-resolution cases."""
         ...
 
     @property

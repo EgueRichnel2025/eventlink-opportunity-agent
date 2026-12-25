@@ -56,6 +56,7 @@ from opportunity_agent.persistence.repositories.matching import (
     SqlAlchemyMatchCandidateRepository,
     SqlAlchemyOpportunityMatchDecisionRepository,
     SqlAlchemyOpportunityMatchEvaluationRepository,
+    SqlAlchemyOpportunityMatchResolutionCaseRepository,
     _basis_from_json,
     _basis_to_json,
     _candidate_from_model,
@@ -194,6 +195,8 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
         "match_candidates",
         "opportunity_match_decisions",
         "opportunity_match_evaluations",
+        "opportunity_match_resolution_cases",
+        "opportunity_match_resolution_case_revisions",
         "cannot_link_constraints",
         "cannot_link_constraint_revisions",
         "opportunity_page_verifications",
@@ -214,6 +217,14 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
         "FOREIGN KEY(opportunity_id, opportunity_version)" in ddl["opportunity_match_evaluations"]
     )
     assert "UNIQUE (evaluation_fingerprint)" in ddl["opportunity_match_evaluations"]
+    assert (
+        "updated_at >= opened_at AND (closed_at IS NULL OR closed_at >= updated_at)"
+        in ddl["opportunity_match_resolution_cases"]
+    )
+    assert (
+        "UNIQUE (source_item_id, source_item_version, opportunity_id, opportunity_version)"
+        in ddl["opportunity_match_resolution_cases"]
+    )
     assert "FOREIGN KEY(source_decision_id)" in ddl["cannot_link_constraint_revisions"]
     assert "FOREIGN KEY(source_item_id, source_item_version)" in ddl["match_candidates"]
     assert "FOREIGN KEY(opportunity_id, opportunity_version)" in ddl["match_candidates"]
@@ -694,6 +705,10 @@ async def test_sqlalchemy_unit_of_work_commits_or_rolls_back_and_closes_session(
         assert isinstance(
             transaction.match_evaluations,
             SqlAlchemyOpportunityMatchEvaluationRepository,
+        )
+        assert isinstance(
+            transaction.match_resolution_cases,
+            SqlAlchemyOpportunityMatchResolutionCaseRepository,
         )
         await transaction.commit()
 

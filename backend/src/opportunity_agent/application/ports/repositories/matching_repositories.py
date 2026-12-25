@@ -12,6 +12,9 @@ from opportunity_agent.domain.matching.entities.opportunity_match_decision impor
 from opportunity_agent.domain.matching.entities.opportunity_match_evaluation import (
     OpportunityMatchEvaluation,
 )
+from opportunity_agent.domain.matching.entities.opportunity_match_resolution_case import (
+    OpportunityMatchResolutionCase,
+)
 from opportunity_agent.domain.matching.value_objects.match_candidate import MatchCandidate
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
 from opportunity_agent.domain.shared.identifiers import EntityId
@@ -70,6 +73,28 @@ class OpportunityMatchEvaluationRepository(Protocol):
 
     async def add_if_absent(self, evaluation: OpportunityMatchEvaluation) -> bool:
         """Insert only when the fingerprint is new; return whether this call inserted it."""
+        ...
+
+
+class OpportunityMatchResolutionCaseRepository(Protocol):
+    """Transactional lifecycle storage for unresolved identity questions."""
+
+    async def synchronize(
+        self,
+        evaluation: OpportunityMatchEvaluation,
+        *,
+        occurred_at: datetime,
+        closure_rationale: str,
+    ) -> OpportunityMatchResolutionCase | None:
+        """Open/refresh, resolve or supersede the case for this exact candidate pair."""
+        ...
+
+    async def list_waiting_for_evidence(
+        self,
+        *,
+        limit: int,
+    ) -> tuple[OpportunityMatchResolutionCase, ...]:
+        """Return dormant cases waiting for relevant evidence to change."""
         ...
 
 
