@@ -4,7 +4,7 @@
 
 - **Projet :** EventLink Opportunity Agent
 - **Dépôt :** `EgueRichnel2025/eventlink-opportunity-agent`
-- **Version du document :** 0.4 — conception des étapes 1 à 4 validée ; mise à jour du statut d’implémentation au 2026-12-24
+- **Version du document :** 0.5 — conception des étapes 1 à 4 validée ; état d’implémentation actualisé au 2026-12-25
 - **État :** étapes de conception 1 à 4 terminées et validées ; étape 5 en cours depuis le 2026-12-14 ; voir le bilan d’implémentation actualisé en fin de document et le journal dédié
 - **Langue de référence :** français
 
@@ -10298,3 +10298,25 @@ La configuration réelle du worker contient un seul connecteur : Grants.gov (`01
 Brave Search API et `zitadel-auth-check` restent `REVIEW_REQUIRED` et ne disposent pas d'état opérationnel. Aucun opérateur de domaine tiers n'est donc actuellement approuvé avec les hôtes et scopes requis pour la vérification des pages candidates. Le worker doit rester fail-closed pour ces pages : aucune autorisation ne doit être déduite de la seule présence d'une URL dans un résultat Grants.gov.
 
 Cet audit n'a modifié ni le registre ni le schéma. La prochaine étape métier est une revue explicite des opérateurs et de leurs domaines exacts, puis une stratégie d'application des migrations sur un environnement préproduction. La base active `eventlink` ne doit pas être migrée ni recevoir de nouveaux scopes avant cette revue.
+
+
+## Mise à jour d'implémentation — 25 décembre 2026
+
+Cette mise à jour consigne un complément de l'outillage de gouvernance déjà prévu. Elle ne modifie pas les décisions métier validées et ne déclare pas l'étape 5 terminée.
+
+### Consultation du registre des sources
+
+L'API d'administration expose maintenant GET /api/v1/admin/sources pour consulter les décisions de gouvernance courantes :
+
+- accès réservé à l'identité propriétaire authentifiée et vérifiée ;
+- pagination bornée (limit de 1 à 100, offset de 0 à 10 000) ;
+- filtre facultatif par statut APPROVED, REVIEW_REQUIRED, SUSPENDED ou REJECTED ;
+- retour du nombre total correspondant au filtre et des seules révisions courantes ;
+- ordre stable par date de création décroissante, puis identifiant de source croissant ;
+- aucune lecture de l'historique complet et aucune modification du registre lors de cette opération.
+
+Le cas d'usage ListSourceGovernance exige VIEW_SOURCE_REGISTRY avant d'ouvrir l'unité de travail. Le dépôt sélectionne le snapshot qui correspond exactement au pointeur current_version/current_status de l'agrégat. Le endpoint POST /api/v1/admin/sources conserve sa fonction d'inscription existante.
+
+Cette capacité facilite la revue des sources candidates et des autorisations, mais ne donne aucun droit de collecte supplémentaire. Une source enregistrée reste REVIEW_REQUIRED jusqu'à une approbation explicite et documentée. Les candidats Opportunity Desk et Opportunities for Africans restent non enregistrés/non approuvés ; les sources RSS ne sont pas activées par cette modification.
+
+Le détail des fichiers touchés, des tests et des validations figure dans docs/development/implementation-log.md.
