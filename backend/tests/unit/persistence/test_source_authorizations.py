@@ -480,6 +480,61 @@ def test_approved_hosts_has_gin_index_for_jsonb_containment() -> None:
 
 
 @pytest.mark.asyncio
+async def test_list_versions_returns_immutable_decisions_newest_first() -> None:
+    first = make_revision()
+    second = make_revision(
+        version=2,
+        status=GovernanceStatus.SUSPENDED,
+        source_id=first.authorization.source_id,
+    )
+    third = make_revision(
+        version=3,
+        status=GovernanceStatus.REVIEW_REQUIRED,
+        source_id=first.authorization.source_id,
+    )
+    current_aggregate, _ = models_for(third)
+    version_rows = [models_for(item)[1] for item in (first, second, third)]
+    page_rows = [(current_aggregate, row) for row in reversed(version_rows)]
+    count_result = SimpleNamespace(scalar_one=Mock(return_value=3))
+    page_result = SimpleNamespace(all=Mock(return_value=page_rows))
+    session = SimpleNamespace(
+        execute=AsyncMock(side_effect=[count_result, page_result]),
+    )
+
+    revisions, total_count = await SqlAlchemySourceAuthorizationRepository(session).list_versions(
+        first.authorization.source_id,
+        limit=2,
+        offset=0,
+    )
+
+    assert total_count == 3
+    assert tuple(item.version for item in revisions) == (3, 2, 1)
+    assert tuple(item.authorization.governance_status for item in revisions) == (
+        GovernanceStatus.REVIEW_REQUIRED,
+        GovernanceStatus.SUSPENDED,
+        GovernanceStatus.APPROVED,
+    )
+    page_sql = str(session.execute.await_args_list[1].args[0].compile(dialect=postgresql.dialect()))
+    assert "ORDER BY source_authorization_versions.version DESC" in page_sql
+    assert "LIMIT" in page_sql
+    assert "OFFSET" in page_sql
+
+
+@pytest.mark.asyncio
+async def test_list_versions_rejects_invalid_pagination_before_database_access() -> None:
+    session = SimpleNamespace(execute=AsyncMock())
+    repository = SqlAlchemySourceAuthorizationRepository(session)
+
+    with pytest.raises(ValueError, match="page size"):
+        await repository.list_versions(new_entity_id(), limit=0, offset=0)
+
+    with pytest.raises(ValueError, match="offset"):
+        await repository.list_versions(new_entity_id(), limit=10, offset=1_001)
+
+    session.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_list_current_page_returns_only_current_snapshots_and_total_count() -> None:
     approved = make_revision()
     review_required = make_revision(

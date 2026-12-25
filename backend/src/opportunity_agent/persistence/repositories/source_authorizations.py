@@ -361,6 +361,43 @@ class SqlAlchemySourceAuthorizationRepository:
         aggregate, version_model = row
         return source_authorization_revision_from_models(aggregate, version_model)
 
+    async def list_versions(
+        self,
+        source_id: EntityId,
+        *,
+        limit: int,
+        offset: int,
+    ) -> tuple[tuple[SourceAuthorizationRevision, ...], int]:
+        """Read immutable authorization decisions for one source, newest-first."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Source history page size must be between 1 and 100.")
+        if type(offset) is not int or not 0 <= offset <= 1_000:
+            raise ValueError("Source history offset must be between 0 and 1000.")
+
+        normalized_source_id = _uuid(source_id)
+        count_result = await self._session.execute(
+            select(func.count())
+            .select_from(SourceAuthorizationVersionModel)
+            .where(SourceAuthorizationVersionModel.source_id == normalized_source_id)
+        )
+        total_count = count_result.scalar_one()
+        page_result = await self._session.execute(
+            select(SourceAuthorizationModel, SourceAuthorizationVersionModel)
+            .join(
+                SourceAuthorizationVersionModel,
+                SourceAuthorizationVersionModel.source_id == SourceAuthorizationModel.source_id,
+            )
+            .where(SourceAuthorizationModel.source_id == normalized_source_id)
+            .order_by(SourceAuthorizationVersionModel.version.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        revisions = tuple(
+            source_authorization_revision_from_models(aggregate, version)
+            for aggregate, version in page_result.all()
+        )
+        return revisions, total_count
+
     async def add_initial(self, revision: SourceAuthorizationRevision) -> None:
         """Create a source registry row and its version-one decision."""
         if revision.version != 1:

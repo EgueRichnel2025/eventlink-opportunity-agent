@@ -55,6 +55,16 @@ class SourceAuthorizationRepository(Protocol):
         """Return one exact historical authorization decision."""
         ...
 
+    async def list_versions(
+        self,
+        source_id: EntityId,
+        *,
+        limit: int,
+        offset: int,
+    ) -> tuple[tuple[SourceAuthorizationRevision, ...], int]:
+        """Return one source's immutable decisions newest-first and total history size."""
+        ...
+
     async def add_initial(self, revision: SourceAuthorizationRevision) -> None:
         """Register the source and its first governance decision (version one)."""
         ...
