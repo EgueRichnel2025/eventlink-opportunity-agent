@@ -190,6 +190,8 @@ def test_catalog_tables_compile_with_versioned_parent_pointers_and_source_links(
         "match_candidates",
         "opportunity_match_decisions",
         "opportunity_match_evaluations",
+        "opportunity_match_resolution_cases",
+        "opportunity_match_resolution_case_revisions",
         "cannot_link_constraints",
         "cannot_link_constraint_revisions",
         "opportunity_page_verifications",

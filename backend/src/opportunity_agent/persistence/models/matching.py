@@ -400,3 +400,166 @@ class OpportunityMatchEvaluationModel(Base):
     rationale: Mapped[str] = mapped_column(Text, nullable=False)
     compared_source_item_count: Mapped[int] = mapped_column(Integer, nullable=False)
     evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class OpportunityMatchResolutionCaseModel(Base):
+    """Current lifecycle pointer for one exact, version-scoped identity question."""
+
+    __tablename__ = "opportunity_match_resolution_cases"
+    __table_args__ = (
+        UniqueConstraint(
+            "case_fingerprint",
+            name="uq_match_resolution_cases_fingerprint",
+        ),
+        UniqueConstraint(
+            "source_item_id",
+            "source_item_version",
+            "opportunity_id",
+            "opportunity_version",
+            name="uq_match_resolution_cases_candidate_pair",
+        ),
+        CheckConstraint(
+            "length(case_fingerprint) = 64",
+            name="ck_match_resolution_cases_fingerprint_length",
+        ),
+        CheckConstraint(
+            "source_item_version >= 1 AND opportunity_version >= 1 AND revision >= 1",
+            name="ck_match_resolution_cases_positive_versions",
+        ),
+        CheckConstraint(
+            "updated_at >= opened_at AND (closed_at IS NULL OR closed_at >= updated_at)",
+            name="ck_match_resolution_cases_monotonic_timestamps",
+        ),
+        CheckConstraint(
+            "status IN ('waiting_for_evidence', 'resolved', 'superseded')",
+            name="ck_match_resolution_cases_status",
+        ),
+        CheckConstraint(
+            "trigger_reason IN ('internal_identity_conflict', "
+            "'identity_evidence_unresolved', 'identity_evidence_missing')",
+            name="ck_match_resolution_cases_trigger_reason",
+        ),
+        CheckConstraint(
+            "(status = 'waiting_for_evidence' "
+            "AND resume_condition = 'relevant_evidence_changed' "
+            "AND closed_at IS NULL AND closure_rationale IS NULL) OR "
+            "(status IN ('resolved', 'superseded') "
+            "AND resume_condition IS NULL AND closed_at IS NOT NULL "
+            "AND closure_rationale IS NOT NULL AND length(btrim(closure_rationale)) > 0)",
+            name="ck_match_resolution_cases_lifecycle",
+        ),
+        ForeignKeyConstraint(
+            ["source_item_id", "source_item_version"],
+            ["source_item_versions.source_item_id", "source_item_versions.version"],
+            name="fk_match_resolution_cases_source_item_version",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["opportunity_id", "opportunity_version"],
+            [
+                "canonical_opportunity_versions.opportunity_id",
+                "canonical_opportunity_versions.version",
+            ],
+            name="fk_match_resolution_cases_opportunity_version",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["current_evaluation_id"],
+            ["opportunity_match_evaluations.evaluation_id"],
+            name="fk_match_resolution_cases_current_evaluation",
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "ix_match_resolution_cases_waiting_updated",
+            "status",
+            "updated_at",
+            postgresql_where=text("status = 'waiting_for_evidence'"),
+        ),
+        Index(
+            "ix_match_resolution_cases_source_pair",
+            "source_item_id",
+            "opportunity_id",
+            "status",
+        ),
+    )
+
+    case_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    case_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_item_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    source_item_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    opportunity_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    opportunity_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    current_evaluation_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    trigger_reason: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    resume_condition: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closure_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class OpportunityMatchResolutionCaseRevisionModel(Base):
+    """Append-only audit event for each state/evidence change to a resolution case."""
+
+    __tablename__ = "opportunity_match_resolution_case_revisions"
+    __table_args__ = (
+        UniqueConstraint(
+            "case_id",
+            "revision",
+            name="uq_match_resolution_case_revisions_case_revision",
+        ),
+        CheckConstraint(
+            "revision >= 1",
+            name="ck_match_resolution_case_revisions_positive_revision",
+        ),
+        CheckConstraint(
+            "event_type IN ('opened', 'evidence_refreshed', 'reopened', 'resolved', 'superseded')",
+            name="ck_match_resolution_case_revisions_event_type",
+        ),
+        CheckConstraint(
+            "status IN ('waiting_for_evidence', 'resolved', 'superseded')",
+            name="ck_match_resolution_case_revisions_status",
+        ),
+        CheckConstraint(
+            "trigger_reason IN ('internal_identity_conflict', "
+            "'identity_evidence_unresolved', 'identity_evidence_missing')",
+            name="ck_match_resolution_case_revisions_trigger_reason",
+        ),
+        CheckConstraint(
+            "(status = 'waiting_for_evidence' AND resume_condition = 'relevant_evidence_changed' "
+            "AND closure_rationale IS NULL) OR "
+            "(status IN ('resolved', 'superseded') "
+            "AND resume_condition IS NULL AND closure_rationale IS NOT NULL "
+            "AND length(btrim(closure_rationale)) > 0)",
+            name="ck_match_resolution_case_revisions_lifecycle",
+        ),
+        ForeignKeyConstraint(
+            ["case_id"],
+            ["opportunity_match_resolution_cases.case_id"],
+            name="fk_match_resolution_case_revisions_case",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["evaluation_id"],
+            ["opportunity_match_evaluations.evaluation_id"],
+            name="fk_match_resolution_case_revisions_evaluation",
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "ix_match_resolution_case_revisions_evaluation",
+            "evaluation_id",
+        ),
+    )
+
+    revision_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    case_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    evaluation_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    trigger_reason: Mapped[str] = mapped_column(String(64), nullable=False)
+    resume_condition: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    closure_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
