@@ -251,6 +251,17 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
                 limit=10,
                 offset=0,
                 operational_status=OperationalStatus.DEGRADED,
+                operational_observed_before=now + timedelta(seconds=1),
+            )
+            (
+                stale_degraded_page,
+                stale_degraded_count,
+            ) = await authorization_repository.list_current_page(
+                status=GovernanceStatus.APPROVED,
+                limit=10,
+                offset=0,
+                operational_status=OperationalStatus.DEGRADED,
+                operational_observed_before=now - timedelta(seconds=1),
             )
             (
                 pending_degraded_page,
@@ -290,6 +301,8 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
         assert degraded_count == 1
         assert len(degraded_page) == 1
         assert degraded_page[0].authorization.source_id == operator_source_id
+        assert stale_degraded_count == 0
+        assert stale_degraded_page == ()
         assert pending_degraded_count == 0
         assert pending_degraded_page == ()
         assert searched_due_count == 1
