@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from opportunity_agent.api.v1.admin import (
+    match_resolution_cases_router,
     opportunity_page_verification_router,
     source_governance_router,
 )
@@ -15,9 +16,15 @@ from opportunity_agent.application.use_cases.source_governance import (
     ListSourceGovernanceHistory,
     ManageSourceGovernance,
 )
+from opportunity_agent.application.use_cases.source_item_matching import (
+    ListWaitingMatchResolutionCases,
+)
 from opportunity_agent.configuration import SourceGovernanceSettings
 from opportunity_agent.persistence.transactions.catalog_unit_of_work import (
     SqlAlchemyCatalogUnitOfWork,
+)
+from opportunity_agent.persistence.transactions.matching_unit_of_work import (
+    SqlAlchemyMatchingUnitOfWork,
 )
 
 
@@ -40,6 +47,10 @@ def install_source_governance_api(
         unit_of_work,
         authorizer,
     )
+    app.state.match_resolution_case_list_service = ListWaitingMatchResolutionCases(
+        SqlAlchemyMatchingUnitOfWork(session_factory),
+        authorizer,
+    )
     app.state.opportunity_page_verification_service = ManageOpportunityPageVerifications(
         unit_of_work,
         authorizer,
@@ -47,6 +58,9 @@ def install_source_governance_api(
     if not getattr(app.state, "source_governance_router_installed", False):
         app.include_router(source_governance_router)
         app.state.source_governance_router_installed = True
+    if not getattr(app.state, "match_resolution_cases_router_installed", False):
+        app.include_router(match_resolution_cases_router)
+        app.state.match_resolution_cases_router_installed = True
     if not getattr(app.state, "opportunity_page_verification_router_installed", False):
         app.include_router(opportunity_page_verification_router)
         app.state.opportunity_page_verification_router_installed = True
