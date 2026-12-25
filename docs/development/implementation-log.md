@@ -1260,7 +1260,7 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 ### Fonctionnalité ajoutée
 
 - L'évaluation du matching conserve les identifiants explicites fiables par valeur et par snapshot canonique.
-- Lorsque le même snapshot contient au moins deux valeurs distinctes pour un champ d'identité fiable, le résultat est INTERNAL_CONFLICT, avec les identifiants exacts des assertions concernées.
+- Lorsque le même snapshot contient au moins deux valeurs distinctes pour un champ d'identité fiable, y compris dans une évaluation de champ déjà marquée CONFLICTING, le résultat est INTERNAL_CONFLICT, avec les identifiants exacts des assertions concernées.
 - Le résultat conserve l'issue UNCERTAIN_MATCH : il n'enregistre ni décision DISTINCT_OPPORTUNITY, ni contrainte durable CANNOT_LINK, ni fusion.
 - Les identifiants explicitement vides après strip() sont ignorés ; ils ne deviennent pas une valeur d'identité.
 - Le worker compte séparément les évaluations internal_conflict dans ses métriques structurées.
