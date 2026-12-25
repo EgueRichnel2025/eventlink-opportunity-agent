@@ -324,6 +324,7 @@ async def test_postgres_matching_constraints_candidates_and_audit_history() -> N
 
     first = new_entity_id()
     second = new_entity_id()
+    third = new_entity_id()
     source_item_id = new_entity_id()
     first_decision = make_decision(
         first,
@@ -338,7 +339,7 @@ async def test_postgres_matching_constraints_candidates_and_audit_history() -> N
     candidate = MatchCandidate(
         source_item_id=source_item_id,
         source_item_version=1,
-        opportunity_id=first,
+        opportunity_id=third,
         opportunity_version=OpportunityVersion(1),
         retrieval_methods=frozenset(
             {
@@ -363,7 +364,7 @@ async def test_postgres_matching_constraints_candidates_and_audit_history() -> N
 
     await _seed_catalogue_rows(
         engine,
-        opportunity_ids=(first, second),
+        opportunity_ids=(first, second, third),
         source_item_id=source_item_id,
     )
 
@@ -376,6 +377,13 @@ async def test_postgres_matching_constraints_candidates_and_audit_history() -> N
             await transaction.cannot_link_constraints.add_initial(first_constraint)
             await transaction.match_candidates.add(candidate)
             assert await transaction.match_evaluations.add_if_absent(evaluation) is True
+            opened_case = await transaction.match_resolution_cases.synchronize(
+                evaluation,
+                occurred_at=NOW + timedelta(seconds=1),
+                closure_rationale=evaluation.rationale,
+            )
+            assert opened_case is not None
+            assert opened_case.status.value == "waiting_for_evidence"
             await transaction.commit()
 
         async with unit_of_work as transaction:
@@ -384,22 +392,98 @@ async def test_postgres_matching_constraints_candidates_and_audit_history() -> N
                 evaluation.fingerprint
             )
             assert persisted_evaluation == evaluation
+            same_case = await transaction.match_resolution_cases.synchronize(
+                evaluation,
+                occurred_at=NOW + timedelta(minutes=1),
+                closure_rationale=evaluation.rationale,
+            )
+            assert same_case is not None
+            assert same_case.case_id == opened_case.case_id
+            assert same_case.revision == 1
 
             newer_policy_evaluation = OpportunityMatchEvaluation.create(
                 candidate=candidate,
-                status=OpportunityMatchEvaluationStatus.INTERNAL_CONFLICT,
+                status=OpportunityMatchEvaluationStatus.UNCERTAIN,
                 suggested_outcome=MatchOutcome.UNCERTAIN_MATCH,
                 basis=evaluation.basis,
-                rationale=evaluation.rationale,
+                rationale="A policy refresh still needs independent identity evidence.",
                 compared_source_item_count=2,
-                evaluated_at=NOW + timedelta(minutes=1),
+                evaluated_at=NOW + timedelta(minutes=2),
                 evaluation_version="identity-evidence-v2",
             )
             assert newer_policy_evaluation.fingerprint != evaluation.fingerprint
             assert (
                 await transaction.match_evaluations.add_if_absent(newer_policy_evaluation) is True
             )
+            refreshed_case = await transaction.match_resolution_cases.synchronize(
+                newer_policy_evaluation,
+                occurred_at=NOW + timedelta(minutes=2, seconds=1),
+                closure_rationale=newer_policy_evaluation.rationale,
+            )
+            assert refreshed_case is not None
+            assert refreshed_case.case_id == opened_case.case_id
+            assert refreshed_case.revision == 2
             await transaction.commit()
+
+        async with unit_of_work as transaction:
+            waiting_cases = await transaction.match_resolution_cases.list_waiting_for_evidence(
+                limit=20
+            )
+            assert len(waiting_cases) == 1
+            assert waiting_cases[0].case_id == opened_case.case_id
+            assert waiting_cases[0].current_evaluation == newer_policy_evaluation
+
+        decisive_evaluation = OpportunityMatchEvaluation.create(
+            candidate=candidate,
+            status=OpportunityMatchEvaluationStatus.DECISIVE_DISTINCT,
+            suggested_outcome=MatchOutcome.DISTINCT_OPPORTUNITY,
+            basis=make_basis(MatchCriterion.CONFLICTING_TRUSTED_EVENT_IDENTIFIERS),
+            rationale="New explicit official identifiers establish distinct occurrences.",
+            compared_source_item_count=2,
+            evaluated_at=NOW + timedelta(minutes=3),
+            evaluation_version="identity-evidence-v3",
+        )
+        resolution_decision = make_decision(
+            first,
+            third,
+            MatchOutcome.DISTINCT_OPPORTUNITY,
+            MatchCriterion.CONFLICTING_TRUSTED_EVENT_IDENTIFIERS,
+            at=NOW + timedelta(minutes=3),
+        )
+        async with unit_of_work as transaction:
+            assert await transaction.match_evaluations.add_if_absent(decisive_evaluation) is True
+            await transaction.match_decisions.add(resolution_decision)
+            resolved_case = await transaction.match_resolution_cases.synchronize(
+                decisive_evaluation,
+                occurred_at=NOW + timedelta(minutes=3, seconds=1),
+                closure_rationale=decisive_evaluation.rationale,
+            )
+            assert resolved_case is not None
+            assert resolved_case.status.value == "resolved"
+            assert resolved_case.revision == 3
+            await transaction.commit()
+
+        async with unit_of_work as transaction:
+            assert (
+                await transaction.match_resolution_cases.list_waiting_for_evidence(limit=20)
+            ) == ()
+
+        async with engine.connect() as connection:
+            case_revisions = (
+                await connection.execute(
+                    text(
+                        "SELECT revision, event_type, status "
+                        "FROM opportunity_match_resolution_case_revisions "
+                        "WHERE case_id = :case_id ORDER BY revision"
+                    ),
+                    {"case_id": opened_case.case_id},
+                )
+            ).all()
+        assert case_revisions == [
+            (1, "opened", "waiting_for_evidence"),
+            (2, "evidence_refreshed", "waiting_for_evidence"),
+            (3, "resolved", "resolved"),
+        ]
 
         async with unit_of_work as transaction:
             active = await transaction.cannot_link_constraints.list_active_for_pair(
