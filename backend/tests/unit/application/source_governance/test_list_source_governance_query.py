@@ -61,3 +61,16 @@ def test_query_rejects_naive_review_cutoff() -> None:
 
     with pytest.raises(ValueError, match="timezone-aware"):
         ListSourceGovernanceQuery(review_due_before=datetime(2027, 1, 1))
+
+
+def test_query_accepts_aware_review_cutoff_and_search() -> None:
+    from datetime import UTC, datetime
+
+    cutoff = datetime(2027, 1, 1, tzinfo=UTC)
+    query = ListSourceGovernanceQuery(
+        search="  Opportunity Desk  ",
+        review_due_before=cutoff,
+    )
+
+    assert query.search == "Opportunity Desk"
+    assert query.review_due_before is cutoff

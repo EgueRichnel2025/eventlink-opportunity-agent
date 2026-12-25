@@ -48,6 +48,8 @@ class ListSourceGovernance:
                 status=query.status,
                 limit=query.limit,
                 offset=query.offset,
+                search=query.search,
+                review_due_before=query.review_due_before,
             )
             operational_states = await transaction.source_operational_states.get_current_many(
                 tuple(item.authorization.source_id for item in authorizations)

@@ -1,6 +1,7 @@
 """Tests for owner-authorized source governance registry reads."""
 
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import Self
 
 import pytest
@@ -50,14 +51,35 @@ def actor(subject: str = OWNER_SUBJECT) -> AuthenticatedActor:
 class MemoryAuthorizationRepository:
     def __init__(self, revisions: tuple[SourceAuthorizationRevision, ...]) -> None:
         self.revisions = revisions
-        self.calls: list[tuple[GovernanceStatus | None, int, int]] = []
+        self.calls: list[tuple[GovernanceStatus | None, int, int, str | None, datetime | None]] = []
 
-    async def list_current_page(self, *, status, limit, offset):
-        self.calls.append((status, limit, offset))
+    async def list_current_page(
+        self,
+        *,
+        status,
+        limit,
+        offset,
+        search=None,
+        review_due_before=None,
+    ):
+        self.calls.append((status, limit, offset, search, review_due_before))
         matching = tuple(
             revision
             for revision in self.revisions
-            if status is None or revision.authorization.governance_status is status
+            if (
+                (status is None or revision.authorization.governance_status is status)
+                and (
+                    search is None
+                    or search.casefold() in revision.authorization.source_name.casefold()
+                )
+                and (
+                    review_due_before is None
+                    or (
+                        revision.authorization.review_due_at is not None
+                        and revision.authorization.review_due_at <= review_due_before
+                    )
+                )
+            )
         )
         return matching[offset : offset + limit], len(matching)
 
@@ -162,7 +184,9 @@ async def test_owner_can_list_current_sources_with_status_filter_and_pagination(
     assert result.total_count == 1
     assert result.limit == 1
     assert result.offset == 0
-    assert unit_of_work.source_authorizations.calls == [(GovernanceStatus.REVIEW_REQUIRED, 1, 0)]
+    assert unit_of_work.source_authorizations.calls == [
+        (GovernanceStatus.REVIEW_REQUIRED, 1, 0, None, None)
+    ]
 
 
 @pytest.mark.asyncio
@@ -214,3 +238,35 @@ async def test_owner_sees_operational_state_separately_from_approval() -> None:
     assert item.authorization.authorization.governance_status is GovernanceStatus.REVIEW_REQUIRED
     assert item.operational_state == state
     assert item.operational_state.status is OperationalStatus.DEGRADED
+
+
+@pytest.mark.asyncio
+async def test_owner_can_search_source_names_and_filter_review_deadlines() -> None:
+    cutoff = datetime.now(UTC) + timedelta(days=30)
+    due_source = revision(GovernanceStatus.REVIEW_REQUIRED, "Opportunity Desk")
+    not_due_source = revision(GovernanceStatus.REVIEW_REQUIRED, "Other feed")
+    due_source = replace(
+        due_source,
+        authorization=replace(due_source.authorization, review_due_at=cutoff),
+    )
+    not_due_source = replace(
+        not_due_source,
+        authorization=replace(
+            not_due_source.authorization,
+            review_due_at=cutoff + timedelta(days=1),
+        ),
+    )
+    unit_of_work = MemoryUnitOfWork((due_source, not_due_source))
+    service = ListSourceGovernance(unit_of_work, authorizer())
+
+    result = await service.execute(
+        ListSourceGovernanceQuery(
+            search="  OPPORTUNITY desk ",
+            review_due_before=cutoff,
+        ),
+        actor=actor(),
+    )
+
+    assert len(result.sources) == 1
+    assert result.sources[0].authorization == due_source
+    assert unit_of_work.source_authorizations.calls == [(None, 50, 0, "OPPORTUNITY desk", cutoff)]
