@@ -39,8 +39,19 @@ class _IdentityFacts:
     identifier_assertion_ids_by_value: dict[str, list[EntityId]] = field(
         default_factory=lambda: dict[str, list[EntityId]]()
     )
+    conflicting_identifier_assertion_ids: list[EntityId] = field(
+        default_factory=lambda: list[EntityId]()
+    )
+    has_conflicting_identifier_assessment: bool = False
     title_assertion_ids: list[EntityId] = field(default_factory=lambda: list[EntityId]())
     source_item_count: int = 0
+
+    def conflicting_assertion_ids(self) -> tuple[EntityId, ...]:
+        """Return every assertion that contributes to an internal identity conflict."""
+        assertion_ids = list(self.conflicting_identifier_assertion_ids)
+        for values in self.identifier_assertion_ids_by_value.values():
+            assertion_ids.extend(values)
+        return tuple(assertion_ids)
 
 
 class EvaluateOpportunityMatchCandidate:
@@ -101,9 +112,22 @@ class EvaluateOpportunityMatchCandidate:
     ) -> None:
         relevant_field_paths = trusted_identity_field_paths | {_TITLE_FIELD}
         for assessment in assessments:
-            if assessment.status is not AssertionStatus.EXPLICIT:
-                continue
             if assessment.field_path not in relevant_field_paths:
+                continue
+            if assessment.status is AssertionStatus.CONFLICTING:
+                if assessment.field_path in trusted_identity_field_paths:
+                    facts.has_conflicting_identifier_assessment = True
+                    facts.conflicting_identifier_assertion_ids.extend(
+                        assertion.assertion_id for assertion in assessment.assertions
+                    )
+                elif assessment.field_path == _TITLE_FIELD:
+                    facts.title_assertion_ids.extend(
+                        assertion.assertion_id
+                        for assertion in assessment.assertions
+                        if assertion.status is AssertionStatus.EXPLICIT
+                    )
+                continue
+            if assessment.status is not AssertionStatus.EXPLICIT:
                 continue
             for assertion in assessment.assertions:
                 if assertion.status is not AssertionStatus.EXPLICIT:
@@ -229,7 +253,9 @@ class EvaluateOpportunityMatchCandidate:
             source_facts.identifier_assertion_ids + target_facts.identifier_assertion_ids
         )
         internally_conflicting_facts = tuple(
-            facts for facts in (source_facts, target_facts) if len(facts.identifier_values) > 1
+            facts
+            for facts in (source_facts, target_facts)
+            if facts.has_conflicting_identifier_assessment or len(facts.identifier_values) > 1
         )
         if internally_conflicting_facts:
             conflicting_assertion_ids = tuple(
@@ -237,8 +263,7 @@ class EvaluateOpportunityMatchCandidate:
                     {
                         assertion_id
                         for facts in internally_conflicting_facts
-                        for assertion_ids in facts.identifier_assertion_ids_by_value.values()
-                        for assertion_id in assertion_ids
+                        for assertion_id in facts.conflicting_assertion_ids()
                     },
                     key=str,
                 )

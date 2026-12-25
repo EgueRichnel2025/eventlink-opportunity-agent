@@ -272,6 +272,40 @@ async def test_conflicting_explicit_identifiers_within_one_snapshot_remain_unres
 
 
 @pytest.mark.asyncio
+async def test_field_level_conflicting_trusted_identifier_assessment_is_not_discarded():
+    evaluator, command, source, target, candidate, _, assertions = make_evaluator(
+        "GRANT-2026-01", "GRANT-2026-01"
+    )
+    first_claim = make_assessment("opportunity.identifier", "GRANT-2026-01").assertions[0]
+    second_claim = make_assessment("opportunity.identifier", "GRANT-2026-02").assertions[0]
+    conflicting_assessment = SimpleNamespace(
+        field_path="opportunity.identifier",
+        status=AssertionStatus.CONFLICTING,
+        assertions=(first_claim, second_claim),
+    )
+    source_title = make_assessment("opportunity.title", source.title)
+    target_identifier = make_assessment("opportunity.identifier", "GRANT-2026-01")
+    target_title = make_assessment("opportunity.title", target.title)
+    source_item_id_under_test = candidate.source_item_id
+
+    def load_assessments(*, source_item_id, **kwargs):
+        if source_item_id == source_item_id_under_test:
+            return (conflicting_assessment, source_title)
+        return (target_identifier, target_title)
+
+    assertions.source_assertions.list_assessments.side_effect = load_assessments
+
+    result = await evaluator.execute(command)
+
+    assert result.status is OpportunityMatchEvaluationStatus.INTERNAL_CONFLICT
+    assert result.suggested_outcome is MatchOutcome.UNCERTAIN_MATCH
+    assert set(result.basis[0].assertion_ids) == {
+        first_claim.assertion_id,
+        second_claim.assertion_id,
+    }
+
+
+@pytest.mark.asyncio
 async def test_blank_explicit_trusted_identifier_is_ignored():
     evaluator, command, *_ = make_evaluator("", "", include_titles=False)
     result = await evaluator.execute(command)
