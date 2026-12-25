@@ -1125,3 +1125,22 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - L'exécution réelle est différée : l'environnement de test de l'hôte ne fournit pas EVENTLINK_TEST_DATABASE_URL, et le réseau bridge privé du conteneur PostgreSQL n'est pas routable depuis l'hôte (No route to host). Les bases dédiées *_test ont été identifiées, mais aucune connexion externe n'a été ouverte et aucune base n'a été modifiée pour contourner cette limite.
 - Le contrôle global scripts/quality/check_all.sh est réussi : 691 tests réussis, 10 tests PostgreSQL ignorés faute de EVENTLINK_TEST_DATABASE_URL, couverture 87,21 % ; Ruff lint et format OK ; Pyright strict à 0 erreur ; génération Alembic upgrade/downgrade hors ligne OK.
 - Pour lever la limite, exécuter les tests d'intégration depuis un runner connecté au réseau Docker interne ou fournir un EVENTLINK_TEST_DATABASE_URL vers une base PostgreSQL de test dédiée. Ne pas utiliser la base de développement eventlink.
+
+
+## 25 décembre 2026 — état opérationnel séparé dans la liste des sources
+
+### Fonctionnalité ajoutée
+
+- Ajout de get_current_many au repository des états opérationnels. La lecture groupée est bornée aux identifiants présents dans la page courante, élimine les identifiants répétés, renvoie les observations existantes dans un ordre stable et évite une requête par source.
+- Le cas d'usage ListSourceGovernance récupère dans la même unité de travail les décisions de gouvernance courantes et les états opérationnels disponibles.
+- Le résultat représente chaque source par deux objets distincts : authorization et operational_state.
+- Le endpoint GET /api/v1/admin/sources expose un bloc operational_state facultatif avec statut, version, date, auteur de l'observation et justification.
+- L'absence d'état technique est représentée par null ; elle n'est jamais transformée en ENABLED. L'approbation de gouvernance ne dépend pas de la disponibilité technique et inversement.
+
+### Validation
+
+- Tests ciblés API, cas d'usage et repository des états opérationnels : 100 réussis.
+- Ruff lint et format : succès.
+- Pyright ciblé : 0 erreur, 0 avertissement, 0 information.
+- Le contrôle global précédent reste valide pour la tranche précédente : 691 tests réussis, 10 tests PostgreSQL ignorés, couverture 87,21 %. Il doit être relancé après cette extension avant de considérer la tranche globale terminée.
+- Aucun schéma ni migration modifiés ; aucune source n'a été enregistrée, approuvée ou activée ; aucun service Compose n'a été redémarré ; aucun push n'a été effectué.
