@@ -197,6 +197,7 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
         "opportunity_match_evaluations",
         "opportunity_match_resolution_cases",
         "opportunity_match_resolution_case_revisions",
+        "match_resolution_evidence_changes",
         "cannot_link_constraints",
         "cannot_link_constraint_revisions",
         "opportunity_page_verifications",
@@ -228,6 +229,14 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
     assert "FOREIGN KEY(source_decision_id)" in ddl["cannot_link_constraint_revisions"]
     assert "FOREIGN KEY(source_item_id, source_item_version)" in ddl["match_candidates"]
     assert "FOREIGN KEY(opportunity_id, opportunity_version)" in ddl["match_candidates"]
+    assert (
+        "FOREIGN KEY(source_item_id, source_item_version)"
+        in ddl["match_resolution_evidence_changes"]
+    )
+    assert (
+        "processed_at IS NULL OR processed_at >= occurred_at"
+        in ddl["match_resolution_evidence_changes"]
+    )
     assert "FOREIGN KEY(opportunity_a_id)" in ddl["opportunity_match_decisions"]
     assert "FOREIGN KEY(opportunity_b_id)" in ddl["opportunity_match_decisions"]
     assert "FOREIGN KEY(opportunity_a_id)" in ddl["cannot_link_constraints"]
@@ -259,6 +268,11 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
         for table in tables
         for index in table.indexes
     ]
+    assert any(
+        "ix_match_resolution_evidence_changes_pending" in statement
+        and "WHERE processed_at IS NULL" in statement
+        for statement in index_ddl
+    )
     assert any(
         "uq_cannot_link_constraints_active_pair" in statement
         and "WHERE current_status = 'active'" in statement

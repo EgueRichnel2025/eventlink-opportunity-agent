@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from alembic import command as alembic_command
 from alembic.config import Config
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.engine import make_url
 
 from opportunity_agent.domain.assertions import (
@@ -32,6 +32,7 @@ from opportunity_agent.persistence.database import (
     create_postgres_async_engine,
 )
 from opportunity_agent.persistence.errors import PersistenceMappingError
+from opportunity_agent.persistence.models.matching import MatchResolutionEvidenceChangeModel
 from opportunity_agent.persistence.repositories.catalog import SqlAlchemySourceItemRepository
 from opportunity_agent.persistence.repositories.source_assertions import (
     SqlAlchemySourceAssertionRepository,
@@ -251,6 +252,21 @@ async def test_postgres_assertions_round_trip_evidence_and_are_idempotent() -> N
             )
 
         async with session_factory() as session, session.begin():
+            event_count = await session.scalar(
+                select(func.count())
+                .select_from(MatchResolutionEvidenceChangeModel)
+                .where(
+                    MatchResolutionEvidenceChangeModel.source_item_id == item.source_item_id,
+                    MatchResolutionEvidenceChangeModel.source_item_version == item.version,
+                    MatchResolutionEvidenceChangeModel.analyzer_version == ANALYZER,
+                    MatchResolutionEvidenceChangeModel.prompt_version == PROMPT,
+                    MatchResolutionEvidenceChangeModel.schema_version == SCHEMA,
+                    MatchResolutionEvidenceChangeModel.processed_at.is_(None),
+                )
+            )
+            assert event_count == 1
+
+        async with session_factory() as session, session.begin():
             repository = SqlAlchemySourceAssertionRepository(session)
             stored = await repository.list_assessments(
                 source_item_id=item.source_item_id,
@@ -292,6 +308,17 @@ async def test_postgres_assertions_round_trip_evidence_and_are_idempotent() -> N
                 assessed_at=retried_at,
                 assessments=retried_assessments,
             )
+
+        async with session_factory() as session, session.begin():
+            event_count = await session.scalar(
+                select(func.count())
+                .select_from(MatchResolutionEvidenceChangeModel)
+                .where(
+                    MatchResolutionEvidenceChangeModel.source_item_id == item.source_item_id,
+                    MatchResolutionEvidenceChangeModel.source_item_version == item.version,
+                )
+            )
+            assert event_count == 1
 
         changed_amount = make_assertion(
             item,

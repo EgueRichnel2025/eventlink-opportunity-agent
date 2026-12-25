@@ -17,6 +17,9 @@ from opportunity_agent.domain.assertions import (
     FieldAssertionAssessment,
 )
 from opportunity_agent.domain.assertions.entities.extracted_assertion import AssertionValue
+from opportunity_agent.domain.matching.entities.match_resolution_evidence_change import (
+    MatchResolutionEvidenceChange,
+)
 from opportunity_agent.domain.shared.errors import DomainError
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.persistence.errors import PersistenceMappingError
@@ -26,6 +29,7 @@ from opportunity_agent.persistence.models.assertions import (
     SourceEvidenceModel,
     SourceFieldAssessmentModel,
 )
+from opportunity_agent.persistence.models.matching import MatchResolutionEvidenceChangeModel
 
 
 def _uuid(value: EntityId) -> UUID:
@@ -128,6 +132,22 @@ def _evidence_from_model(model: SourceEvidenceModel) -> Evidence:
         )
     except (DomainError, TypeError, ValueError) as error:
         raise PersistenceMappingError("Stored source evidence cannot be reconstructed.") from error
+
+
+def _evidence_change_to_model(
+    event: MatchResolutionEvidenceChange,
+) -> MatchResolutionEvidenceChangeModel:
+    """Map a domain evidence-change event into its transactional outbox row."""
+    return MatchResolutionEvidenceChangeModel(
+        event_id=_uuid(event.event_id),
+        source_item_id=_uuid(event.source_item_id),
+        source_item_version=event.source_item_version,
+        analyzer_version=event.analyzer_version,
+        prompt_version=event.prompt_version,
+        schema_version=event.schema_version,
+        occurred_at=event.occurred_at,
+        processed_at=event.processed_at,
+    )
 
 
 def _assessment_signature(assessment: FieldAssertionAssessment) -> tuple[object, ...]:
@@ -345,6 +365,18 @@ class SqlAlchemySourceAssertionRepository:
         self._session.add_all(list(evidence_models.values()))
         await self._session.flush()
         self._session.add_all(evidence_links)
+        await self._session.flush()
+        # The outbox row shares this transaction: a crash cannot persist a new
+        # assertion batch while losing its evidence-change notification.
+        evidence_change = MatchResolutionEvidenceChange.create(
+            source_item_id=source_item_id,
+            source_item_version=source_item_version,
+            analyzer_version=analyzer_version,
+            prompt_version=prompt_version,
+            schema_version=schema_version,
+            occurred_at=assessed_at,
+        )
+        self._session.add(_evidence_change_to_model(evidence_change))
         await self._session.flush()
         return True
 

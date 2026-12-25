@@ -431,7 +431,8 @@ class OpportunityMatchResolutionCaseModel(Base):
             name="ck_match_resolution_cases_monotonic_timestamps",
         ),
         CheckConstraint(
-            "status IN ('waiting_for_evidence', 'resolved', 'superseded')",
+            "status IN ('waiting_for_evidence', 'ready_for_reevaluation', "
+            "'resolved', 'superseded')",
             name="ck_match_resolution_cases_status",
         ),
         CheckConstraint(
@@ -442,6 +443,8 @@ class OpportunityMatchResolutionCaseModel(Base):
         CheckConstraint(
             "(status = 'waiting_for_evidence' "
             "AND resume_condition = 'relevant_evidence_changed' "
+            "AND closed_at IS NULL AND closure_rationale IS NULL) OR "
+            "(status = 'ready_for_reevaluation' AND resume_condition IS NULL "
             "AND closed_at IS NULL AND closure_rationale IS NULL) OR "
             "(status IN ('resolved', 'superseded') "
             "AND resume_condition IS NULL AND closed_at IS NOT NULL "
@@ -515,11 +518,13 @@ class OpportunityMatchResolutionCaseRevisionModel(Base):
             name="ck_match_resolution_case_revisions_positive_revision",
         ),
         CheckConstraint(
-            "event_type IN ('opened', 'evidence_refreshed', 'reopened', 'resolved', 'superseded')",
+            "event_type IN ('opened', 'evidence_refreshed', 'reopened', 'evidence_changed', "
+            "'resolved', 'superseded')",
             name="ck_match_resolution_case_revisions_event_type",
         ),
         CheckConstraint(
-            "status IN ('waiting_for_evidence', 'resolved', 'superseded')",
+            "status IN ('waiting_for_evidence', 'ready_for_reevaluation', "
+            "'resolved', 'superseded')",
             name="ck_match_resolution_case_revisions_status",
         ),
         CheckConstraint(
@@ -529,6 +534,8 @@ class OpportunityMatchResolutionCaseRevisionModel(Base):
         ),
         CheckConstraint(
             "(status = 'waiting_for_evidence' AND resume_condition = 'relevant_evidence_changed' "
+            "AND closure_rationale IS NULL) OR "
+            "(status = 'ready_for_reevaluation' AND resume_condition IS NULL "
             "AND closure_rationale IS NULL) OR "
             "(status IN ('resolved', 'superseded') "
             "AND resume_condition IS NULL AND closure_rationale IS NOT NULL "
@@ -563,3 +570,54 @@ class OpportunityMatchResolutionCaseRevisionModel(Base):
     resume_condition: Mapped[str | None] = mapped_column(String(64), nullable=True)
     closure_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class MatchResolutionEvidenceChangeModel(Base):
+    """Transactional outbox entry for one newly persisted assertion batch."""
+
+    __tablename__ = "match_resolution_evidence_changes"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["source_item_id", "source_item_version"],
+            ["source_item_versions.source_item_id", "source_item_versions.version"],
+            name="fk_match_resolution_evidence_changes_source_version",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "source_item_version >= 1",
+            name="ck_match_resolution_evidence_changes_positive_version",
+        ),
+        CheckConstraint(
+            "length(btrim(analyzer_version)) > 0 "
+            "AND length(btrim(prompt_version)) > 0 "
+            "AND length(btrim(schema_version)) > 0",
+            name="ck_match_resolution_evidence_changes_versions_nonblank",
+        ),
+        CheckConstraint(
+            "processed_at IS NULL OR processed_at >= occurred_at",
+            name="ck_match_resolution_evidence_changes_monotonic_timestamps",
+        ),
+        UniqueConstraint(
+            "source_item_id",
+            "source_item_version",
+            "analyzer_version",
+            "prompt_version",
+            "schema_version",
+            name="uq_match_resolution_evidence_changes_batch",
+        ),
+        Index(
+            "ix_match_resolution_evidence_changes_pending",
+            "occurred_at",
+            "event_id",
+            postgresql_where=text("processed_at IS NULL"),
+        ),
+    )
+
+    event_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    source_item_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    source_item_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    analyzer_version: Mapped[str] = mapped_column(String(128), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(128), nullable=False)
+    schema_version: Mapped[str] = mapped_column(String(128), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
