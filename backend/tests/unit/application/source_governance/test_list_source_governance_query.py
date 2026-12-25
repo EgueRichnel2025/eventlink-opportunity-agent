@@ -7,6 +7,7 @@ from opportunity_agent.application.contracts.queries.list_source_governance impo
 )
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
+    OperationalStatus,
 )
 
 
@@ -74,3 +75,18 @@ def test_query_accepts_aware_review_cutoff_and_search() -> None:
 
     assert query.search == "Opportunity Desk"
     assert query.review_due_before is cutoff
+
+
+def test_query_accepts_operational_status_independently_from_governance_status() -> None:
+    query = ListSourceGovernanceQuery(
+        status=GovernanceStatus.REVIEW_REQUIRED,
+        operational_status=OperationalStatus.DEGRADED,
+    )
+
+    assert query.status is GovernanceStatus.REVIEW_REQUIRED
+    assert query.operational_status is OperationalStatus.DEGRADED
+
+
+def test_query_rejects_untyped_operational_status() -> None:
+    with pytest.raises(ValueError, match="declared operational status"):
+        ListSourceGovernanceQuery(operational_status="DEGRADED")  # type: ignore[arg-type]

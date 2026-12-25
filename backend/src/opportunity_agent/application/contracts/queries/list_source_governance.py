@@ -5,6 +5,7 @@ from datetime import datetime
 
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
+    OperationalStatus,
 )
 
 
@@ -17,6 +18,7 @@ class ListSourceGovernanceQuery:
     status: GovernanceStatus | None = None
     search: str | None = None
     review_due_before: datetime | None = None
+    operational_status: OperationalStatus | None = None
 
     def __post_init__(self) -> None:
         if type(self.limit) is not int or not 1 <= self.limit <= 100:
@@ -25,6 +27,13 @@ class ListSourceGovernanceQuery:
             raise ValueError("Source registry offset must be between 0 and 10000.")
         if self.status is not None and type(self.status) is not GovernanceStatus:
             raise ValueError("Source registry status must be a declared governance status.")
+        if (
+            self.operational_status is not None
+            and type(self.operational_status) is not OperationalStatus
+        ):
+            raise ValueError(
+                "Source registry operational status must be a declared operational status."
+            )
         if self.search is not None:
             normalized_search = self.search.strip()
             if len(normalized_search) > 120:

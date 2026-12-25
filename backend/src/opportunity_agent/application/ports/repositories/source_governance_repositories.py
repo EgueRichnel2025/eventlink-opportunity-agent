@@ -9,6 +9,7 @@ from opportunity_agent.domain.source_governance.entities.source_authorization_re
 )
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
+    OperationalStatus,
 )
 
 
@@ -32,6 +33,7 @@ class SourceAuthorizationRepository(Protocol):
         offset: int,
         search: str | None = None,
         review_due_before: datetime | None = None,
+        operational_status: OperationalStatus | None = None,
     ) -> tuple[tuple[SourceAuthorizationRevision, ...], int]:
         """Return current decisions in stable order and the total filtered count."""
         ...

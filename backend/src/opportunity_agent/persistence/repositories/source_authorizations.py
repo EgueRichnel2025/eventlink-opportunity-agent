@@ -26,6 +26,7 @@ from opportunity_agent.domain.source_governance.value_objects.approved_scope imp
 )
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
+    OperationalStatus,
     SourceAccessMethod,
     SourceOperation,
 )
@@ -38,6 +39,7 @@ from opportunity_agent.persistence.errors import (
 from opportunity_agent.persistence.models.source_governance import (
     SourceAuthorizationModel,
     SourceAuthorizationVersionModel,
+    SourceOperationalStateModel,
 )
 
 
@@ -238,6 +240,7 @@ class SqlAlchemySourceAuthorizationRepository:
         offset: int,
         search: str | None = None,
         review_due_before: datetime | None = None,
+        operational_status: OperationalStatus | None = None,
     ) -> tuple[tuple[SourceAuthorizationRevision, ...], int]:
         """List current registry snapshots without exposing historical revisions."""
         if type(limit) is not int or not 1 <= limit <= 100:
@@ -251,6 +254,10 @@ class SqlAlchemySourceAuthorizationRepository:
             review_due_before.tzinfo is None or review_due_before.utcoffset() is None
         ):
             raise ValueError("Source review cutoff must be timezone-aware.")
+        if operational_status is not None and type(operational_status) is not OperationalStatus:
+            raise ValueError(
+                "Source registry operational status must be a declared operational status."
+            )
 
         filters: list[ColumnElement[bool]] = []
         if status is not None:
@@ -267,6 +274,14 @@ class SqlAlchemySourceAuthorizationRepository:
             )
         if review_due_before is not None:
             filters.append(SourceAuthorizationVersionModel.review_due_at <= review_due_before)
+        if operational_status is not None:
+            filters.append(
+                SourceAuthorizationModel.source_id.in_(
+                    select(SourceOperationalStateModel.source_id).where(
+                        SourceOperationalStateModel.status == operational_status.value
+                    )
+                )
+            )
 
         current_version_condition = (
             (SourceAuthorizationVersionModel.source_id == SourceAuthorizationModel.source_id)

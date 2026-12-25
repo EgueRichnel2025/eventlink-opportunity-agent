@@ -22,6 +22,7 @@ from opportunity_agent.domain.source_governance.value_objects.approved_scope imp
 )
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
+    OperationalStatus,
     SourceAccessMethod,
     SourceOperation,
 )
@@ -579,9 +580,21 @@ async def test_list_current_page_applies_status_filter_to_count_and_page() -> No
     assert total_count == 1
     assert revisions == (approved,)
     count_sql = str(
-        session.execute.await_args_list[0].args[0].compile(dialect=postgresql.dialect())
+        session.execute.await_args_list[0]
+        .args[0]
+        .compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
     )
-    page_sql = str(session.execute.await_args_list[1].args[0].compile(dialect=postgresql.dialect()))
+    page_sql = str(
+        session.execute.await_args_list[1]
+        .args[0]
+        .compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
     assert "current_status" in count_sql
     assert "current_status" in page_sql
     assert "LIMIT" in page_sql
@@ -666,6 +679,60 @@ async def test_list_current_page_rejects_invalid_pagination(
             status=None,
             limit=limit,
             offset=offset,
+        )
+
+    session.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_list_current_page_filters_by_independent_operational_status() -> None:
+    count_result = SimpleNamespace(scalar_one=Mock(return_value=1))
+    page_result = SimpleNamespace(all=Mock(return_value=[]))
+    session = SimpleNamespace(execute=AsyncMock(side_effect=[count_result, page_result]))
+
+    _, total_count = await SqlAlchemySourceAuthorizationRepository(session).list_current_page(
+        status=GovernanceStatus.REVIEW_REQUIRED,
+        limit=10,
+        offset=0,
+        operational_status=OperationalStatus.DEGRADED,
+    )
+
+    assert total_count == 1
+    count_sql = str(
+        session.execute.await_args_list[0]
+        .args[0]
+        .compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    page_sql = str(
+        session.execute.await_args_list[1]
+        .args[0]
+        .compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    for statement in (count_sql, page_sql):
+        assert "source_operational_states.status = 'DEGRADED'" in statement
+        assert "source_operational_states.source_id" in statement
+        assert "source_authorizations.source_id IN" in statement
+        assert "source_authorizations.current_status = 'REVIEW_REQUIRED'" in statement
+
+
+@pytest.mark.asyncio
+async def test_list_current_page_rejects_untyped_operational_status_before_database_access() -> (
+    None
+):
+    session = SimpleNamespace(execute=AsyncMock())
+
+    with pytest.raises(ValueError, match="declared operational status"):
+        await SqlAlchemySourceAuthorizationRepository(session).list_current_page(
+            status=None,
+            limit=10,
+            offset=0,
+            operational_status="DEGRADED",  # type: ignore[arg-type]
         )
 
     session.execute.assert_not_awaited()

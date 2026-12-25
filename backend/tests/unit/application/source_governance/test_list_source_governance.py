@@ -51,7 +51,17 @@ def actor(subject: str = OWNER_SUBJECT) -> AuthenticatedActor:
 class MemoryAuthorizationRepository:
     def __init__(self, revisions: tuple[SourceAuthorizationRevision, ...]) -> None:
         self.revisions = revisions
-        self.calls: list[tuple[GovernanceStatus | None, int, int, str | None, datetime | None]] = []
+        self.operational_states: dict[object, SourceOperationalState] = {}
+        self.calls: list[
+            tuple[
+                GovernanceStatus | None,
+                int,
+                int,
+                str | None,
+                datetime | None,
+                OperationalStatus | None,
+            ]
+        ] = []
 
     async def list_current_page(
         self,
@@ -61,8 +71,9 @@ class MemoryAuthorizationRepository:
         offset,
         search=None,
         review_due_before=None,
+        operational_status=None,
     ):
-        self.calls.append((status, limit, offset, search, review_due_before))
+        self.calls.append((status, limit, offset, search, review_due_before, operational_status))
         matching = tuple(
             revision
             for revision in self.revisions
@@ -77,6 +88,14 @@ class MemoryAuthorizationRepository:
                     or (
                         revision.authorization.review_due_at is not None
                         and revision.authorization.review_due_at <= review_due_before
+                    )
+                )
+                and (
+                    operational_status is None
+                    or (
+                        revision.authorization.source_id in self.operational_states
+                        and self.operational_states[revision.authorization.source_id].status
+                        is operational_status
                     )
                 )
             )
@@ -102,6 +121,7 @@ class MemoryUnitOfWork:
     ) -> None:
         self.source_authorizations = MemoryAuthorizationRepository(revisions)
         self.source_operational_states = MemoryOperationalStateRepository(operational_states)
+        self.source_authorizations.operational_states = self.source_operational_states.states
 
     async def __aenter__(self) -> Self:
         return self
@@ -185,7 +205,7 @@ async def test_owner_can_list_current_sources_with_status_filter_and_pagination(
     assert result.limit == 1
     assert result.offset == 0
     assert unit_of_work.source_authorizations.calls == [
-        (GovernanceStatus.REVIEW_REQUIRED, 1, 0, None, None)
+        (GovernanceStatus.REVIEW_REQUIRED, 1, 0, None, None, None)
     ]
 
 
@@ -269,4 +289,58 @@ async def test_owner_can_search_source_names_and_filter_review_deadlines() -> No
 
     assert len(result.sources) == 1
     assert result.sources[0].authorization == due_source
-    assert unit_of_work.source_authorizations.calls == [(None, 50, 0, "OPPORTUNITY desk", cutoff)]
+    assert unit_of_work.source_authorizations.calls == [
+        (None, 50, 0, "OPPORTUNITY desk", cutoff, None)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_operational_status_filter_is_independent_and_excludes_unobserved_sources() -> None:
+    review_degraded = revision(GovernanceStatus.REVIEW_REQUIRED, "Review queue degraded")
+    approved_degraded = revision(GovernanceStatus.APPROVED, "Approved but degraded")
+    review_unobserved = revision(GovernanceStatus.REVIEW_REQUIRED, "Review queue not observed")
+    states = (
+        SourceOperationalState(
+            source_id=review_degraded.authorization.source_id,
+            status=OperationalStatus.DEGRADED,
+            version=2,
+            observed_at=datetime.now(UTC),
+            observed_by="health-monitor",
+            change_reason="Recent connector timeout.",
+        ),
+        SourceOperationalState(
+            source_id=approved_degraded.authorization.source_id,
+            status=OperationalStatus.DEGRADED,
+            version=1,
+            observed_at=datetime.now(UTC),
+            observed_by="health-monitor",
+            change_reason="Recent connector timeout.",
+        ),
+    )
+    unit_of_work = MemoryUnitOfWork(
+        (review_degraded, approved_degraded, review_unobserved),
+        states,
+    )
+    service = ListSourceGovernance(unit_of_work, authorizer())
+
+    result = await service.execute(
+        ListSourceGovernanceQuery(
+            status=GovernanceStatus.REVIEW_REQUIRED,
+            operational_status=OperationalStatus.DEGRADED,
+        ),
+        actor=actor(),
+    )
+
+    assert tuple(item.authorization for item in result.sources) == (review_degraded,)
+    assert result.sources[0].operational_state == states[0]
+    assert result.total_count == 1
+    assert unit_of_work.source_authorizations.calls == [
+        (
+            GovernanceStatus.REVIEW_REQUIRED,
+            50,
+            0,
+            None,
+            None,
+            OperationalStatus.DEGRADED,
+        )
+    ]
