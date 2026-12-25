@@ -112,13 +112,6 @@ class OpportunityMatchResolutionCase:
             if evaluation_status is not OpportunityMatchEvaluationStatus.STALE_CANDIDATE:
                 raise InvalidValueObject("A superseded case requires a stale-candidate evaluation.")
             self._require_closure()
-        else:
-            if evaluation_status not in _UNRESOLVED_STATUSES:
-                raise InvalidValueObject(
-                    "An exhausted case must retain the unresolved evaluation "
-                    "that exhausted its budget."
-                )
-            self._require_closure()
 
     def _require_closure(self) -> None:
         if self.closed_at is None:
@@ -192,6 +185,10 @@ class OpportunityMatchResolutionCase:
         _require_aware(at)
         if at < self.updated_at or at < evaluation.evaluated_at:
             raise InvalidValueObject("Resolution case refresh timestamp is stale.")
+        if evaluation.evaluated_at < self.current_evaluation.evaluated_at:
+            raise InvalidValueObject(
+                "A resolution case cannot regress to an older evidence evaluation."
+            )
         if evaluation.fingerprint == self.current_evaluation.fingerprint:
             return self
         return replace(
@@ -224,6 +221,13 @@ class OpportunityMatchResolutionCase:
             OpportunityMatchEvaluationStatus.DECISIVE_DISTINCT,
         }:
             raise InvalidValueObject("A resolution case requires a decisive evaluation to resolve.")
+        _require_aware(at)
+        if at < self.updated_at or at < evaluation.evaluated_at:
+            raise InvalidValueObject("Resolution case closure timestamp is stale.")
+        if evaluation.evaluated_at < self.current_evaluation.evaluated_at:
+            raise InvalidValueObject(
+                "A resolution case cannot be closed by an older evidence evaluation."
+            )
         return replace(
             self,
             current_evaluation=evaluation,
@@ -250,6 +254,13 @@ class OpportunityMatchResolutionCase:
             )
         if evaluation.status is not OpportunityMatchEvaluationStatus.STALE_CANDIDATE:
             raise InvalidValueObject("Superseding a resolution case requires a stale candidate.")
+        _require_aware(at)
+        if at < self.updated_at or at < evaluation.evaluated_at:
+            raise InvalidValueObject("Resolution case supersession timestamp is stale.")
+        if evaluation.evaluated_at < self.current_evaluation.evaluated_at:
+            raise InvalidValueObject(
+                "A resolution case cannot be superseded by an older evidence evaluation."
+            )
         return replace(
             self,
             current_evaluation=evaluation,

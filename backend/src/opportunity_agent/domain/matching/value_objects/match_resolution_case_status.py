@@ -9,7 +9,6 @@ class MatchResolutionCaseStatus(StrEnum):
     WAITING_FOR_EVIDENCE = "waiting_for_evidence"
     RESOLVED = "resolved"
     SUPERSEDED = "superseded"
-    BUDGET_EXHAUSTED = "budget_exhausted"
 
 
 class MatchResolutionTriggerReason(StrEnum):

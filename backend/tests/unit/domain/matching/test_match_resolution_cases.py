@@ -174,6 +174,21 @@ def test_refresh_is_idempotent_for_the_same_evidence_fingerprint() -> None:
     assert refreshed.revision == 1
 
 
+def test_refresh_rejects_an_older_evaluation_even_when_replayed_later() -> None:
+    candidate = make_candidate()
+    current = make_evaluation(candidate=candidate)
+    case = OpportunityMatchResolutionCase.open(current, at=NOW + timedelta(seconds=1))
+    older = make_evaluation(
+        candidate=candidate,
+        status=OpportunityMatchEvaluationStatus.UNCERTAIN,
+        at=NOW - timedelta(minutes=1),
+        version="identity-evidence-old",
+    )
+
+    with pytest.raises(InvalidValueObject, match="cannot regress"):
+        case.refresh(older, at=NOW + timedelta(minutes=2))
+
+
 def test_case_rejects_a_different_candidate_pair() -> None:
     case = OpportunityMatchResolutionCase.open(
         make_evaluation(),
@@ -217,6 +232,26 @@ def test_case_resolves_only_from_a_decisive_evaluation(status) -> None:
     assert resolved.closed_at == NOW + timedelta(minutes=2)
     assert resolved.resume_condition is None
     assert resolved.revision == 2
+
+
+def test_case_cannot_be_resolved_by_an_older_decisive_evaluation() -> None:
+    candidate = make_candidate()
+    case = OpportunityMatchResolutionCase.open(
+        make_evaluation(candidate=candidate),
+        at=NOW + timedelta(seconds=1),
+    )
+    older = make_evaluation(
+        candidate=candidate,
+        status=OpportunityMatchEvaluationStatus.DECISIVE_SAME,
+        at=NOW - timedelta(minutes=1),
+    )
+
+    with pytest.raises(InvalidValueObject, match="older evidence evaluation"):
+        case.resolve(
+            older,
+            at=NOW + timedelta(minutes=2),
+            rationale="A delayed message must not close a newer case.",
+        )
 
 
 def test_case_can_be_superseded_only_by_a_stale_candidate_evaluation() -> None:
