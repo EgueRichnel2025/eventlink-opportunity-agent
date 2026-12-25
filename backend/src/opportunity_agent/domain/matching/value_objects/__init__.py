@@ -5,6 +5,11 @@ from .decision_authority import DecisionAuthority
 from .match_candidate import MatchCandidate
 from .match_criterion import MatchCriterion
 from .match_outcome import MatchOutcome
+from .match_resolution_case_status import (
+    MatchResolutionCaseStatus,
+    MatchResolutionResumeCondition,
+    MatchResolutionTriggerReason,
+)
 from .opportunity_match_evaluation_status import (
     OpportunityMatchEvaluationStatus,
 )
@@ -16,4 +21,7 @@ __all__ = [
     "MatchCriterion",
     "MatchOutcome",
     "OpportunityMatchEvaluationStatus",
+    "MatchResolutionCaseStatus",
+    "MatchResolutionResumeCondition",
+    "MatchResolutionTriggerReason",
 ]

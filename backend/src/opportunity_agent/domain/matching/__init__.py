@@ -6,6 +6,7 @@ from .entities import (
     MatchBasis,
     OpportunityMatchDecision,
     OpportunityMatchEvaluation,
+    OpportunityMatchResolutionCase,
 )
 from .policies import MatchDecisionPolicy
 from .value_objects import (
@@ -14,6 +15,9 @@ from .value_objects import (
     MatchCandidate,
     MatchCriterion,
     MatchOutcome,
+    MatchResolutionCaseStatus,
+    MatchResolutionResumeCondition,
+    MatchResolutionTriggerReason,
     OpportunityMatchEvaluationStatus,
 )
 
@@ -30,4 +34,8 @@ __all__ = [
     "OpportunityMatchDecision",
     "OpportunityMatchEvaluation",
     "OpportunityMatchEvaluationStatus",
+    "OpportunityMatchResolutionCase",
+    "MatchResolutionCaseStatus",
+    "MatchResolutionResumeCondition",
+    "MatchResolutionTriggerReason",
 ]
