@@ -267,6 +267,45 @@ async def test_postgres_page_observation_and_human_decision_are_version_linked_a
         assert searched_due_page[0].authorization.source_id == operator_source_id
         assert past_cutoff_count == 0
         assert past_cutoff_page == ()
+
+        # Advance the pending source to a new decision while retaining version one.
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "UPDATE source_authorizations "
+                    "SET current_version = 2, current_status = 'SUSPENDED' "
+                    "WHERE source_id = :id"
+                ),
+                {"id": review_required_source_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO source_authorization_versions "
+                    "(source_id, version, governance_status, source_name, approved_scope, "
+                    "approved_hosts, policy_reference, policy_version, reviewed_at, "
+                    "review_due_at, recorded_at, decided_by, change_reason) "
+                    "VALUES (:id, 2, 'SUSPENDED', 'Pending feed review', NULL, "
+                    "CAST('[]' AS jsonb), NULL, NULL, NULL, NULL, :now, "
+                    "'integration-test', 'Suspend source while policy review is pending')"
+                ),
+                {"id": review_required_source_id, "now": now + timedelta(seconds=1)},
+            )
+        async with session_factory() as session, session.begin():
+            history, history_count = await SqlAlchemySourceAuthorizationRepository(
+                session
+            ).list_versions(
+                review_required_source_id,
+                limit=10,
+                offset=0,
+            )
+        assert history_count == 2
+        assert tuple(item.version for item in history) == (2, 1)
+        assert tuple(item.authorization.governance_status for item in history) == (
+            GovernanceStatus.SUSPENDED,
+            GovernanceStatus.REVIEW_REQUIRED,
+        )
+        assert history[0].change_reason == ("Suspend source while policy review is pending")
+
         assert len(exact_matches) == 1
         assert exact_matches[0].authorization.source_id == operator_source_id
         assert exact_matches[0].authorization.approved_hosts == frozenset({"funder.example.test"})
