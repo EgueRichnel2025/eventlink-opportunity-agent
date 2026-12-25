@@ -241,6 +241,47 @@ async def test_different_explicit_grants_identifiers_suggest_distinct_opportunit
 
 
 @pytest.mark.asyncio
+async def test_conflicting_explicit_identifiers_within_one_snapshot_remain_unresolved():
+    evaluator, command, source, target, candidate, _, assertions = make_evaluator(
+        "GRANT-2026-01", "GRANT-2026-01"
+    )
+    source_identifier_a = make_assessment("opportunity.identifier", "GRANT-2026-01")
+    source_identifier_b = make_assessment("opportunity.identifier", "GRANT-2026-02")
+    target_identifier = make_assessment("opportunity.identifier", "GRANT-2026-01")
+    source_title = make_assessment("opportunity.title", source.title)
+    target_title = make_assessment("opportunity.title", target.title)
+    source_item_id_under_test = candidate.source_item_id
+
+    def load_assessments(*, source_item_id, **kwargs):
+        if source_item_id == source_item_id_under_test:
+            return (source_identifier_a, source_identifier_b, source_title)
+        return (target_identifier, target_title)
+
+    assertions.source_assertions.list_assessments.side_effect = load_assessments
+
+    result = await evaluator.execute(command)
+
+    assert result.status is OpportunityMatchEvaluationStatus.INTERNAL_CONFLICT
+    assert result.suggested_outcome is MatchOutcome.UNCERTAIN_MATCH
+    assert result.basis[0].criterion.value == "unresolved_identity"
+    assert set(result.basis[0].assertion_ids) == {
+        source_identifier_a.assertions[0].assertion_id,
+        source_identifier_b.assertions[0].assertion_id,
+    }
+    assert result.compared_source_item_count == 2
+
+
+@pytest.mark.asyncio
+async def test_blank_explicit_trusted_identifier_is_ignored():
+    evaluator, command, *_ = make_evaluator("", "", include_titles=False)
+    result = await evaluator.execute(command)
+
+    assert result.status is OpportunityMatchEvaluationStatus.INSUFFICIENT_EVIDENCE
+    assert result.suggested_outcome is None
+    assert result.basis == ()
+
+
+@pytest.mark.asyncio
 async def test_missing_identity_anchor_suggests_uncertain_and_uses_title_only_as_review_basis():
     evaluator, command, *_ = make_evaluator("GRANT-2026-01", None)
     result = await evaluator.execute(command)

@@ -36,6 +36,9 @@ _TITLE_FIELD = "opportunity.title"
 class _IdentityFacts:
     identifier_values: set[str] = field(default_factory=lambda: set[str]())
     identifier_assertion_ids: list[EntityId] = field(default_factory=lambda: list[EntityId]())
+    identifier_assertion_ids_by_value: dict[str, list[EntityId]] = field(
+        default_factory=lambda: dict[str, list[EntityId]]()
+    )
     title_assertion_ids: list[EntityId] = field(default_factory=lambda: list[EntityId]())
     source_item_count: int = 0
 
@@ -108,8 +111,14 @@ class EvaluateOpportunityMatchCandidate:
                 if not isinstance(assertion.value, str):
                     continue
                 if assessment.field_path in trusted_identity_field_paths:
-                    facts.identifier_values.add(assertion.value.strip())
+                    identifier = assertion.value.strip()
+                    if not identifier:
+                        continue
+                    facts.identifier_values.add(identifier)
                     facts.identifier_assertion_ids.append(assertion.assertion_id)
+                    facts.identifier_assertion_ids_by_value.setdefault(identifier, []).append(
+                        assertion.assertion_id
+                    )
                 else:
                     facts.title_assertion_ids.append(assertion.assertion_id)
 
@@ -219,6 +228,46 @@ class EvaluateOpportunityMatchCandidate:
         all_identifiers = (
             source_facts.identifier_assertion_ids + target_facts.identifier_assertion_ids
         )
+        internally_conflicting_facts = tuple(
+            facts for facts in (source_facts, target_facts) if len(facts.identifier_values) > 1
+        )
+        if internally_conflicting_facts:
+            conflicting_assertion_ids = tuple(
+                sorted(
+                    {
+                        assertion_id
+                        for facts in internally_conflicting_facts
+                        for assertion_ids in facts.identifier_assertion_ids_by_value.values()
+                        for assertion_id in assertion_ids
+                    },
+                    key=str,
+                )
+            )
+            basis = (
+                MatchBasis(
+                    criterion=MatchCriterion.UNRESOLVED_IDENTITY,
+                    assertion_ids=conflicting_assertion_ids,
+                    explanation=(
+                        "At least one canonical snapshot contains multiple distinct explicit "
+                        "values for a trusted identity field."
+                    ),
+                ),
+            )
+            return EvaluateOpportunityMatchCandidateResult(
+                candidate=candidate,
+                status=OpportunityMatchEvaluationStatus.INTERNAL_CONFLICT,
+                suggested_outcome=MatchOutcome.UNCERTAIN_MATCH,
+                basis=basis,
+                rationale=(
+                    "A canonical snapshot contains conflicting explicit trusted identifiers. "
+                    "The identity must remain unresolved; the values are preserved as evidence "
+                    "and no merge or separation decision is proposed."
+                ),
+                compared_source_item_count=(
+                    source_facts.source_item_count + target_facts.source_item_count
+                ),
+            )
+
         if len(source_facts.identifier_values) == 1 and len(target_facts.identifier_values) == 1:
             source_identifier = next(iter(source_facts.identifier_values))
             target_identifier = next(iter(target_facts.identifier_values))

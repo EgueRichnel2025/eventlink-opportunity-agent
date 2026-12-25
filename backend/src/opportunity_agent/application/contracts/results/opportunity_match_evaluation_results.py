@@ -13,6 +13,7 @@ class OpportunityMatchEvaluationStatus(StrEnum):
 
     DECISIVE_SAME = "decisive_same"
     DECISIVE_DISTINCT = "decisive_distinct"
+    INTERNAL_CONFLICT = "internal_conflict"
     UNCERTAIN = "uncertain"
     INSUFFICIENT_EVIDENCE = "insufficient_evidence"
     STALE_CANDIDATE = "stale_candidate"

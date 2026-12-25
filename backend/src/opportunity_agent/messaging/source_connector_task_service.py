@@ -236,6 +236,7 @@ class SourceConnectorTaskService:
                 evaluated_counts = {
                     "decisive_same": 0,
                     "decisive_distinct": 0,
+                    "internal_conflict": 0,
                     "uncertain": 0,
                     "insufficient_evidence": 0,
                     "stale_candidate": 0,
