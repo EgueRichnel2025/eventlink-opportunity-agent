@@ -2,6 +2,10 @@
 
 from typing import Protocol
 
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    GovernanceStatus,
+)
+
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_governance.entities.source_authorization_revision import (
     SourceAuthorizationRevision,
@@ -18,6 +22,16 @@ class SourceAuthorizationRepository(Protocol):
         for_update: bool = False,
     ) -> SourceAuthorizationRevision | None:
         """Return the current authorization snapshot, optionally locking its aggregate."""
+        ...
+
+    async def list_current_page(
+        self,
+        *,
+        status: GovernanceStatus | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[tuple[SourceAuthorizationRevision, ...], int]:
+        """Return current decisions in stable order and the total filtered count."""
         ...
 
     async def find_current_approved_by_host(

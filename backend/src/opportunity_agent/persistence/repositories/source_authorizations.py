@@ -3,7 +3,7 @@
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from opportunity_agent.domain.shared.errors import (
@@ -227,6 +227,59 @@ class SqlAlchemySourceAuthorizationRepository:
             return None
         aggregate, version = row
         return source_authorization_revision_from_models(aggregate, version)
+
+    async def list_current_page(
+        self,
+        *,
+        status: GovernanceStatus | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[tuple[SourceAuthorizationRevision, ...], int]:
+        """List current registry snapshots without exposing historical revisions."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Source registry page size must be between 1 and 100.")
+        if type(offset) is not int or not 0 <= offset <= 10_000:
+            raise ValueError("Source registry offset must be between 0 and 10000.")
+
+        filters = []
+        if status is not None:
+            filters.append(SourceAuthorizationModel.current_status == status.value)
+
+        count_statement = select(func.count()).select_from(SourceAuthorizationModel)
+        page_statement = (
+            select(SourceAuthorizationModel, SourceAuthorizationVersionModel)
+            .join(
+                SourceAuthorizationVersionModel,
+                (SourceAuthorizationVersionModel.source_id == SourceAuthorizationModel.source_id)
+                & (
+                    SourceAuthorizationVersionModel.version
+                    == SourceAuthorizationModel.current_version
+                )
+                & (
+                    SourceAuthorizationVersionModel.governance_status
+                    == SourceAuthorizationModel.current_status
+                ),
+            )
+            .order_by(
+                SourceAuthorizationModel.created_at.desc(),
+                SourceAuthorizationModel.source_id.asc(),
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+        if filters:
+            count_statement = count_statement.where(*filters)
+            page_statement = page_statement.where(*filters)
+
+        count_result = await self._session.execute(count_statement)
+        total_count = count_result.scalar_one()
+        page_result = await self._session.execute(page_statement)
+        rows = page_result.all()
+        revisions = tuple(
+            source_authorization_revision_from_models(aggregate, version)
+            for aggregate, version in rows
+        )
+        return revisions, total_count
 
     async def find_current_approved_by_host(
         self,
