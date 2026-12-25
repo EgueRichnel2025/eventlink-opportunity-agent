@@ -1328,3 +1328,21 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Les 10 tests ignorés requièrent EVENTLINK_TEST_DATABASE_URL vers une base PostgreSQL dédiée dont le nom se termine par _test. Le test matching PostgreSQL enrichi (ouverture, coalescence, actualisation, décision, historique) est présent mais n'a pas été exécuté sur un serveur PostgreSQL dans cette session.
 - Migration 0015 non appliquée à la base active ; aucun conteneur/service redémarré ; aucune source activée ; aucun push ni PR.
 - Des tests couvrent également la protection contre les réévaluations retardées : une ancienne évaluation déjà consommée ne rouvre pas un dossier résolu et une évaluation plus ancienne ne peut pas remplacer une preuve plus récente.
+
+
+## 25 décembre 2026 — consultation propriétaire des dossiers de résolution
+
+### Fonctionnalité ajoutée
+
+- Ajout d'une permission de lecture dédiée `VIEW_MATCH_RESOLUTION_CASES` et d'un cas d'utilisation qui vérifie l'identité propriétaire avant d'ouvrir la transaction de lecture.
+- Ajout de `GET /api/v1/admin/match-resolution-cases/waiting`, réservé à l'identité configurée dans `SourceGovernanceSettings`. Le service est installé par le bootstrap administratif existant et échoue fermé lorsqu'il n'est pas configuré.
+- La réponse est paginée (1 à 100 éléments, offset borné), comprend le total, l'identité exacte des deux snapshots, le dossier courant, le statut/motif de l'évaluation, le détail de provenance de récupération et les références d'assertions utilisées dans la base d'évidence.
+- Le repository SQL applique un ordre stable (`updated_at`, puis `case_id`), prend en charge l'offset et expose un comptage distinct des seuls dossiers WAITING_FOR_EVIDENCE.
+- L'endpoint est strictement read-only. Il ne lance pas de collecte, ne réévalue aucun candidat, ne réveille pas les dossiers et ne modifie aucune décision. Aucune migration n'est nécessaire.
+
+### Vérifications ciblées
+
+- Tests ciblés de persistance, cas d'utilisation, routes HTTP, permissions et bootstrap : **19 réussis**.
+- Contrôle global `scripts/quality/check_all.sh` : **801 réussis, 10 ignorés**, couverture **87,32 %**. Ruff lint : succès ; Ruff format : 342 fichiers déjà formatés ; Pyright strict : **0 erreur, 0 avertissement, 0 information**.
+- Alembic génère hors ligne l'upgrade jusqu'à 0015 puis le downgrade jusqu'à la base vierge. Les 10 tests ignorés exigent `EVENTLINK_TEST_DATABASE_URL` vers une base PostgreSQL dédiée se terminant par `_test` ; aucun cycle d'intégration PostgreSQL n'a été exécuté sur un serveur durant cette tranche.
+- Aucune base active modifiée, aucun service redémarré, aucune source activée, aucun push ni PR.

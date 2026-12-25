@@ -10424,7 +10424,7 @@ La première brique de la résolution autonome 19.8 est implémentée pour les c
 - Le dossier pointe vers l'évaluation courante, conserve l'état WAITING_FOR_EVIDENCE et la condition de reprise RELEVANT_EVIDENCE_CHANGED. Les champs et preuves détaillées restent dans les assertions, sources et évaluations versionnées.
 - Les changements de preuve/version de politique ajoutent une révision immuable. Un dossier fermé peut être rouvert seulement lorsqu'une nouvelle évaluation pertinente arrive pour le même couple de snapshots.
 - Un dossier passe à RESOLVED uniquement après une évaluation décisive dont la décision de matching a été enregistrée avec succès. Un candidat devenu obsolète passe à SUPERSEDED. Un rejet par CANNOT_LINK ne ferme pas le dossier.
-- La consultation interne des dossiers en attente est bornée à 100 lignes par requête et ordonnée par ancienneté de mise à jour ; elle ne déclenche aucune collecte et ne fait aucun polling.
+- La consultation des dossiers en attente est exposée au propriétaire via `GET /api/v1/admin/match-resolution-cases/waiting`. Elle exige l’acteur authentifié configuré et la permission dédiée `VIEW_MATCH_RESOLUTION_CASES`, propose une pagination bornée à 100 dossiers avec total_count, et renvoie le couple exact de snapshots, l’évaluation courante, les références d’assertions et la provenance de récupération. Le tri est stable par ancienneté de mise à jour puis identifiant. La lecture est strictement non destructive : aucune collecte, réévaluation, relance ni polling n’est déclenché.
 
 La migration Alembic 0015_match_resolution_cases ajoute le pointeur courant et l'historique append-only des transitions. Aucun processus applicatif ne migre le schéma au démarrage.
 
