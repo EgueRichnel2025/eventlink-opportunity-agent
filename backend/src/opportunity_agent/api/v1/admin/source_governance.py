@@ -9,6 +9,7 @@ from pydantic import AwareDatetime
 from opportunity_agent.api.dependencies import (
     get_authenticated_actor,
     get_list_source_governance,
+    get_list_source_governance_history,
 )
 from opportunity_agent.api.dependencies.source_governance import get_manage_source_governance
 from opportunity_agent.api.schemas.requests.source_governance import (
@@ -18,6 +19,7 @@ from opportunity_agent.api.schemas.requests.source_governance import (
 )
 from opportunity_agent.api.schemas.responses.source_governance import (
     ApprovedUseResponse,
+    SourceGovernanceHistoryResponse,
     SourceGovernanceListItemResponse,
     SourceGovernanceListResponse,
     SourceGovernanceRevisionResponse,
@@ -33,6 +35,9 @@ from opportunity_agent.application.contracts.commands.manage_source_governance i
 from opportunity_agent.application.contracts.queries.list_source_governance import (
     ListSourceGovernanceQuery,
 )
+from opportunity_agent.application.contracts.queries.list_source_governance_history import (
+    ListSourceGovernanceHistoryQuery,
+)
 from opportunity_agent.application.contracts.security.authenticated_actor import (
     AuthenticatedActor,
 )
@@ -44,6 +49,7 @@ from opportunity_agent.application.errors import (
 )
 from opportunity_agent.application.use_cases.source_governance import (
     ListSourceGovernance,
+    ListSourceGovernanceHistory,
     ManageSourceGovernance,
 )
 from opportunity_agent.domain.shared.errors import InvalidValueObject, InvariantViolation
@@ -66,6 +72,10 @@ ServiceDependency = Annotated[ManageSourceGovernance, Depends(get_manage_source_
 ListServiceDependency = Annotated[
     ListSourceGovernance,
     Depends(get_list_source_governance),
+]
+HistoryServiceDependency = Annotated[
+    ListSourceGovernanceHistory,
+    Depends(get_list_source_governance_history),
 ]
 
 
@@ -182,6 +192,38 @@ async def list_sources(
             )
             for item in result.sources
         ],
+        total_count=result.total_count,
+        limit=result.limit,
+        offset=result.offset,
+    )
+
+
+@router.get(
+    "/{source_id}/history",
+    response_model=SourceGovernanceHistoryResponse,
+)
+async def list_source_history(
+    source_id: UUID,
+    actor: ActorDependency,
+    service: HistoryServiceDependency,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=1_000)] = 0,
+) -> SourceGovernanceHistoryResponse:
+    """Return immutable source decisions newest-first for the project owner."""
+    try:
+        result = await service.execute(
+            ListSourceGovernanceHistoryQuery(
+                source_id=EntityId(source_id),
+                limit=limit,
+                offset=offset,
+            ),
+            actor=actor,
+        )
+    except (ApplicationResourceNotFound, SourceGovernancePermissionDenied) as error:
+        raise _translate_application_error(error) from error
+    return SourceGovernanceHistoryResponse(
+        source_id=source_id,
+        items=[_to_response(revision) for revision in result.revisions],
         total_count=result.total_count,
         limit=result.limit,
         offset=result.offset,

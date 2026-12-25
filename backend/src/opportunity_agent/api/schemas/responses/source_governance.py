@@ -46,6 +46,16 @@ class SourceGovernanceRevisionResponse(SourceGovernanceResponseModel):
     review_due_at: datetime | None
 
 
+class SourceGovernanceHistoryResponse(SourceGovernanceResponseModel):
+    """Immutable, newest-first decision history for one registered source."""
+
+    source_id: UUID
+    items: list[SourceGovernanceRevisionResponse]
+    total_count: int
+    limit: int
+    offset: int
+
+
 class SourceOperationalStateResponse(SourceGovernanceResponseModel):
     """Latest technical observation, explicitly separate from governance approval."""
 
@@ -75,6 +85,7 @@ __all__ = [
     "ApprovedUseResponse",
     "SourceGovernanceListItemResponse",
     "SourceGovernanceListResponse",
+    "SourceGovernanceHistoryResponse",
     "SourceGovernanceRevisionResponse",
     "SourceOperationalStateResponse",
 ]

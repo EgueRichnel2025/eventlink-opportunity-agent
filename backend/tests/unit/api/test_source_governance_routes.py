@@ -16,6 +16,7 @@ from opportunity_agent.application.errors import InvalidAccessToken
 from opportunity_agent.application.security import ProjectOwnerSourceGovernanceAuthorizer
 from opportunity_agent.application.use_cases.source_governance import (
     ListSourceGovernance,
+    ListSourceGovernanceHistory,
     ManageSourceGovernance,
 )
 from opportunity_agent.domain.shared.identifiers import EntityId
@@ -98,6 +99,10 @@ class MemoryAuthorizationRepository:
         revisions = tuple(sorted(revisions, key=lambda item: str(item.authorization.source_id)))
         return revisions[offset : offset + limit], len(revisions)
 
+    async def list_versions(self, source_id: EntityId, *, limit: int, offset: int):
+        revisions = tuple(reversed(self.records.get(source_id, [])))
+        return revisions[offset : offset + limit], len(revisions)
+
     async def add_initial(self, revision: SourceAuthorizationRevision) -> None:
         source_id = revision.authorization.source_id
         if source_id in self.records:
@@ -161,6 +166,10 @@ def make_app(*, include_service: bool = True) -> tuple[FastAPI, MemoryCatalogUni
             authorizer,
         )
         app.state.source_governance_list_service = ListSourceGovernance(
+            unit_of_work,
+            authorizer,
+        )
+        app.state.source_governance_history_service = ListSourceGovernanceHistory(
             unit_of_work,
             authorizer,
         )
@@ -613,6 +622,124 @@ async def test_source_registry_rejects_naive_review_due_cutoff() -> None:
         app,
         "GET",
         "/api/v1/admin/sources?review_due_before=2027-01-01T00%3A00%3A00",
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_owner_can_list_source_history_newest_first_with_pagination() -> None:
+    app, _ = make_app()
+    registered = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources",
+        body={
+            "source_name": "History source",
+            "change_reason": "Initial registration.",
+        },
+    )
+    assert registered.status_code == 201
+    source_id = registered.json()["source_id"]
+
+    suspended = await request(
+        app,
+        "POST",
+        f"/api/v1/admin/sources/{source_id}/suspend",
+        body={"change_reason": "Pause while reviewing source terms."},
+    )
+    assert suspended.status_code == 200
+
+    requested_review = await request(
+        app,
+        "POST",
+        f"/api/v1/admin/sources/{source_id}/request-review",
+        body={"change_reason": "Updated publisher policy needs review."},
+    )
+    assert requested_review.status_code == 200
+
+    history = await request(
+        app,
+        "GET",
+        f"/api/v1/admin/sources/{source_id}/history?limit=2&offset=1",
+    )
+
+    assert history.status_code == 200
+    payload = history.json()
+    assert payload["source_id"] == source_id
+    assert payload["total_count"] == 3
+    assert payload["limit"] == 2
+    assert payload["offset"] == 1
+    assert [item["version"] for item in payload["items"]] == [2, 1]
+    assert [item["governance_status"] for item in payload["items"]] == [
+        GovernanceStatus.SUSPENDED.value,
+        GovernanceStatus.REVIEW_REQUIRED.value,
+    ]
+    assert payload["items"][0]["change_reason"] == "Pause while reviewing source terms."
+
+
+@pytest.mark.asyncio
+async def test_source_history_is_forbidden_to_non_owner() -> None:
+    app, _ = make_app()
+    registered = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources",
+        body={"source_name": "Private audit source", "change_reason": "Register."},
+    )
+    source_id = registered.json()["source_id"]
+
+    response = await request(
+        app,
+        "GET",
+        f"/api/v1/admin/sources/{source_id}/history",
+        token="non-owner-token",
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_source_history_returns_not_found_for_unknown_source() -> None:
+    app, _ = make_app()
+
+    response = await request(
+        app,
+        "GET",
+        "/api/v1/admin/sources/00000000-0000-7000-8000-000000000001/history",
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_source_history_returns_503_when_reader_is_not_configured() -> None:
+    app, _ = make_app(include_service=False)
+
+    response = await request(
+        app,
+        "GET",
+        "/api/v1/admin/sources/00000000-0000-7000-8000-000000000001/history",
+    )
+
+    assert response.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_source_history_rejects_invalid_pagination() -> None:
+    app, _ = make_app()
+    registered = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources",
+        body={"source_name": "History pagination", "change_reason": "Register."},
+    )
+    source_id = registered.json()["source_id"]
+
+    response = await request(
+        app,
+        "GET",
+        f"/api/v1/admin/sources/{source_id}/history?limit=101",
     )
 
     assert response.status_code == 422
