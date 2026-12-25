@@ -1118,3 +1118,10 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Valider le contrat de lecture contre une base PostgreSQL dédiée (pagination, filtre de statut, cohérence du pointeur courant) dans un test d'intégration.
 - Utiliser ce registre pour préparer la revue humaine des sources candidates, sans les approuver automatiquement.
 - Ajouter séparément la lecture de l'état opérationnel si l'interface d'administration doit présenter gouvernance et disponibilité technique dans une vue consolidée.
+
+### Test PostgreSQL dédié ajouté — exécution différée
+
+- Le test test_postgres_page_observation_and_human_decision_are_version_linked_and_append_only contient maintenant des assertions sur list_current_page : deux sources avec des statuts différents, page 1/page 2 sans répétition, comptage total stable et filtres APPROVED / REVIEW_REQUIRED.
+- L'exécution réelle est différée : l'environnement de test de l'hôte ne fournit pas EVENTLINK_TEST_DATABASE_URL, et le réseau bridge privé du conteneur PostgreSQL n'est pas routable depuis l'hôte (No route to host). Les bases dédiées *_test ont été identifiées, mais aucune connexion externe n'a été ouverte et aucune base n'a été modifiée pour contourner cette limite.
+- Le contrôle global scripts/quality/check_all.sh est réussi : 691 tests réussis, 10 tests PostgreSQL ignorés faute de EVENTLINK_TEST_DATABASE_URL, couverture 87,21 % ; Ruff lint et format OK ; Pyright strict à 0 erreur ; génération Alembic upgrade/downgrade hors ligne OK.
+- Pour lever la limite, exécuter les tests d'intégration depuis un runner connecté au réseau Docker interne ou fournir un EVENTLINK_TEST_DATABASE_URL vers une base PostgreSQL de test dédiée. Ne pas utiliser la base de développement eventlink.
