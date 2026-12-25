@@ -732,6 +732,14 @@ async def test_source_worker_generates_match_candidates_after_successful_project
                 rationale="The same trusted official identifier is asserted.",
             )
 
+    class EvaluationRecordWorkflow:
+        def __init__(self, unit_of_work):
+            captured["evaluation_record_uow"] = unit_of_work
+
+        async def execute(self, command):
+            captured["record_evaluation_command"] = command
+            return SimpleNamespace(already_recorded=False)
+
     class DecisionWorkflow:
         def __init__(self, unit_of_work):
             captured.setdefault("decision_uows", []).append(unit_of_work)
@@ -745,6 +753,11 @@ async def test_source_worker_generates_match_candidates_after_successful_project
     monkeypatch.setattr(task_module, "ProjectSourceItemOpportunity", ProjectionWorkflow)
     monkeypatch.setattr(task_module, "GenerateOpportunityMatchCandidates", CandidateWorkflow)
     monkeypatch.setattr(task_module, "EvaluateOpportunityMatchCandidate", EvaluationWorkflow)
+    monkeypatch.setattr(
+        task_module,
+        "RecordOpportunityMatchEvaluation",
+        EvaluationRecordWorkflow,
+    )
     monkeypatch.setattr(task_module, "RecordOpportunityMatchDecision", DecisionWorkflow)
     monkeypatch.setattr(task_module, "EvaluateSourceUsage", lambda unit_of_work: "evaluator")
     monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", lambda factory: "catalog-uow")
@@ -779,6 +792,11 @@ async def test_source_worker_generates_match_candidates_after_successful_project
     evaluation_command = captured["evaluation_command"]
     assert evaluation_command.source_opportunity is opportunity
     assert evaluation_command.candidate is candidate
+    record_evaluation_command = captured["record_evaluation_command"]
+    assert record_evaluation_command.evaluation.status.value == "decisive_same"
+    assert record_evaluation_command.evaluation.suggested_outcome is (
+        task_module.MatchOutcome.SAME_OPPORTUNITY
+    )
     decision_command = captured["decision_command"]
     assert decision_command.opportunity_a_id == opportunity.opportunity_id
     assert decision_command.opportunity_b_id == candidate.opportunity_id

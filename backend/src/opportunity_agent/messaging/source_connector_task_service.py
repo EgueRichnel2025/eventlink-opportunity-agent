@@ -30,6 +30,9 @@ from opportunity_agent.application.contracts.commands.project_source_item_opport
 from opportunity_agent.application.contracts.commands.record_opportunity_match_decision import (
     RecordOpportunityMatchDecisionCommand,
 )
+from opportunity_agent.application.contracts.commands.record_opportunity_match_evaluation import (
+    RecordOpportunityMatchEvaluationCommand,
+)
 from opportunity_agent.application.contracts.commands.record_opportunity_page_verification import (
     RecordOpportunityPageVerificationCommand,
 )
@@ -74,6 +77,7 @@ from opportunity_agent.application.use_cases.source_item_matching import (
     EvaluateOpportunityMatchCandidate,
     GenerateOpportunityMatchCandidates,
     RecordOpportunityMatchDecision,
+    RecordOpportunityMatchEvaluation,
 )
 from opportunity_agent.domain.matching.value_objects.decision_authority import DecisionAuthority
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
@@ -240,6 +244,8 @@ class SourceConnectorTaskService:
                     "uncertain": 0,
                     "insufficient_evidence": 0,
                     "stale_candidate": 0,
+                    "evaluations_created": 0,
+                    "evaluations_reused": 0,
                     "decisions_created": 0,
                     "decisions_reused": 0,
                     "decisions_blocked": 0,
@@ -254,6 +260,19 @@ class SourceConnectorTaskService:
                         )
                     )
                     evaluated_counts[evaluation.status.value] += 1
+                    recorded_evaluation = await RecordOpportunityMatchEvaluation(
+                        SqlAlchemyMatchingUnitOfWork(self._session_factory)
+                    ).execute(
+                        RecordOpportunityMatchEvaluationCommand(
+                            evaluation=evaluation,
+                            evaluated_at=evaluated_at,
+                        )
+                    )
+                    if recorded_evaluation.already_recorded:
+                        evaluated_counts["evaluations_reused"] += 1
+                    else:
+                        evaluated_counts["evaluations_created"] += 1
+
                     suggested_outcome = evaluation.suggested_outcome
                     if suggested_outcome is None or suggested_outcome not in {
                         MatchOutcome.SAME_OPPORTUNITY,
