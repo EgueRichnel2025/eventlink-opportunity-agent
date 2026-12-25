@@ -1151,3 +1151,23 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Ruff lint : succès ; Ruff format : 314 fichiers déjà formatés ; Pyright strict : 0 erreur, 0 avertissement, 0 information.
 - Contrôle de verrou des dépendances et génération Alembic offline upgrade/downgrade : succès.
 - Les 10 tests ignorés sont les tests PostgreSQL d'intégration, car EVENTLINK_TEST_DATABASE_URL n'est pas configuré dans l'environnement d'exécution. Le test d'intégration qui couvre la pagination et les filtres du registre est présent mais n'a pas été exécuté contre PostgreSQL dans cette session.
+
+
+## 25 décembre 2026 — recherche de sources et filtre d'échéance de revue
+
+### Fonctionnalité ajoutée
+
+- ListSourceGovernanceQuery accepte maintenant search et review_due_before, en plus du statut et de la pagination. Le texte est normalisé, vide traité comme absence de filtre et limité à 120 caractères. Les dates doivent inclure un fuseau horaire.
+- Le repository applique la recherche ILIKE sur le nom de la révision courante. Les caractères %, _ et antislash sont échappés afin que la recherche utilisateur reste littérale.
+- Le filtre review_due_before retient les révisions courantes avec review_due_at <= cutoff. Les sources sans échéance renseignée sont exclues uniquement lorsque ce filtre est demandé.
+- La requête de comptage et la requête de page joignent toutes deux le snapshot courant et appliquent les mêmes filtres, afin d'éviter les écarts entre total_count et items.
+- Le endpoint propriétaire GET /api/v1/admin/sources expose les paramètres q et review_due_before. Pydantic AwareDatetime rejette les dates sans fuseau à la frontière HTTP.
+- Les filtres peuvent être combinés avec status, limit et offset. La lecture reste non destructive : aucune échéance ne déclenche automatiquement une suspension ni une approbation.
+
+### Validation
+
+- Tests ciblés des contrats, cas d'usage, repository et API : 77 réussis.
+- Ruff lint et format sur les fichiers modifiés : succès.
+- Pyright ciblé sur le port et le repository SQLAlchemy : 0 erreur, 0 avertissement, 0 information.
+- Le test PostgreSQL dédié a été étendu pour couvrir recherche insensible à la casse et filtre de date. Son exécution réelle reste différée tant que le runner ne dispose pas de EVENTLINK_TEST_DATABASE_URL et d'un accès au réseau PostgreSQL Docker.
+- Aucun changement de schéma, aucune migration nécessaire, aucune source enregistrée ou activée, aucun service Compose redémarré et aucun push effectué.
