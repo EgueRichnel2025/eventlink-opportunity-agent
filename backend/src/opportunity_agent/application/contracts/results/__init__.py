@@ -18,12 +18,12 @@ from .opportunity_page_verification_results import (
     RecordOpportunityPageVerificationResult,
 )
 from .source_authorization_results import RecordSourceAuthorizationRevisionResult
-from .source_governance_list_results import ListSourceGovernanceResult
 from .source_connector_results import (
     CheckSourceConnectorHealthResult,
     DiscoverSourceItemsResult,
 )
 from .source_governance_administration_results import SourceGovernanceAdministrationResult
+from .source_governance_list_results import ListSourceGovernanceResult
 from .source_item_ingestion_results import (
     PersistNormalizedSourceItemResult,
     SourceItemPersistenceDisposition,
