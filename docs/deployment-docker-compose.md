@@ -44,6 +44,13 @@ The migration job must exit successfully before the worker starts. PostgreSQL an
 RabbitMQ data are held in named volumes. No database, AMQP, or management ports are
 published on the host by default.
 
+The repository currently includes Alembic revision 0014_match_evaluation_history,
+which adds append-only, idempotent records for matching evidence evaluations. The
+migration job applies the repository's current Alembic head on a fresh deployment;
+for an existing shared database, review the revision and confirm backup/rollback
+readiness before running the one-shot migration job. Application processes do not
+run migrations themselves.
+
 ## Administration API and owner authentication
 
 ### Configure a no-cost ZITADEL Cloud OIDC instance

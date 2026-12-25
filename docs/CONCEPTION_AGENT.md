@@ -10400,3 +10400,16 @@ L'évaluation du rapprochement distingue maintenant deux situations qui ne doive
 - **Plusieurs valeurs explicites différentes dans le même snapshot canonique :** l'évaluation retourne internal_conflict, référence les assertions justificatives et propose uniquement UNCERTAIN_MATCH. Elle ne crée aucune décision DISTINCT_OPPORTUNITY, aucun CANNOT_LINK et aucune fusion.
 
 La détection couvre à la fois plusieurs assertions explicites distinctes agrégées dans un snapshot et une évaluation de champ déjà marquée CONFLICTING par le pipeline d'extraction. Les identifiants vides après suppression des espaces périphériques sont ignorés ; ils ne constituent ni une identité ni une contradiction. Les valeurs et références d'assertion à l'origine du conflit restent conservées. Cette détection ne résout pas le conflit : le dossier de résolution persistant, la recherche de preuves complémentaires, les relances bornées et la réévaluation autonome restent à implémenter.
+
+
+## Évaluations de rapprochement immuables — 25 décembre 2026
+
+Chaque évaluation d'un candidat de rapprochement possède maintenant un objet métier versionné et une persistance append-only prévue par la migration Alembic 0014_match_evaluation_history.
+
+- La ligne conserve le candidat exact (identifiant de publication et version, opportunité canonique et version, méthode/version de récupération, horodatage et score de classement), la version de l'évaluateur, le statut, la suggestion éventuelle, les assertions justificatives, la raison, le nombre de publications examinées et la date d'évaluation.
+- Une empreinte SHA-256 stable exclut l'identifiant d'audit et l'heure d'exécution : une relivraison du même couple/version avec les mêmes preuves, résultat et version de politique retrouve le même enregistrement. Une nouvelle version de politique ou une nouvelle base de preuves produit une autre empreinte.
+- Une contrainte UNIQUE sur l'empreinte et un INSERT ... ON CONFLICT DO NOTHING garantissent l'idempotence en concurrence. Les clés étrangères vers les versions exactes de publication et d'opportunité empêchent de conserver une évaluation détachée de ses snapshots.
+- Le worker enregistre chaque évaluation avant toute éventuelle décision déterministe. Les cas INTERNAL_CONFLICT, UNCERTAIN, INSUFFICIENT_EVIDENCE et STALE_CANDIDATE sont donc persistés même lorsqu'aucune décision n'est admissible.
+- Cette trace n'est pas une décision de rapprochement : seule la politique de décision existante peut enregistrer SAME_OPPORTUNITY ou DISTINCT_OPPORTUNITY. Les évaluations ambiguës ne créent ni fusion ni contrainte CANNOT_LINK.
+
+La migration est vérifiée par génération Alembic hors ligne et par un test d'intégration PostgreSQL dédié qui couvre l'idempotence, la relecture et une nouvelle version de politique. L'application de la révision sur la base de développement ou sur un environnement partagé reste une étape de déploiement distincte. Le endpoint de consultation/queue de résolution et l'orchestration autonome de recherche de preuves complémentaires ne sont pas encore implémentés.
