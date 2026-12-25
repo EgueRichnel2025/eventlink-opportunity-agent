@@ -368,7 +368,7 @@ async def test_repository_lists_only_waiting_cases_with_bounded_limit() -> None:
     )
     repository = SqlAlchemyOpportunityMatchResolutionCaseRepository(session)
 
-    rows = await repository.list_waiting_for_evidence(limit=20)
+    rows = await repository.list_waiting_for_evidence(limit=20, offset=5)
 
     assert rows == (case,)
     statement = session.execute.call_args.args[0]
@@ -380,6 +380,30 @@ async def test_repository_lists_only_waiting_cases_with_bounded_limit() -> None:
     )
     assert "opportunity_match_resolution_cases.status = 'waiting_for_evidence'" in compiled
     assert "LIMIT" in compiled
+    assert "OFFSET 5" in compiled
 
     with pytest.raises(ValueError, match="between 1 and 100"):
         await repository.list_waiting_for_evidence(limit=0)
+    with pytest.raises(ValueError, match="offset"):
+        await repository.list_waiting_for_evidence(limit=10, offset=10_001)
+
+
+@pytest.mark.asyncio
+async def test_repository_counts_only_waiting_cases() -> None:
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(scalar_one=Mock(return_value=4)))
+    )
+    repository = SqlAlchemyOpportunityMatchResolutionCaseRepository(session)
+
+    count = await repository.count_waiting_for_evidence()
+
+    assert count == 4
+    statement = session.execute.call_args.args[0]
+    compiled = str(
+        statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert "count(*)" in compiled.lower()
+    assert "opportunity_match_resolution_cases.status = 'waiting_for_evidence'" in compiled

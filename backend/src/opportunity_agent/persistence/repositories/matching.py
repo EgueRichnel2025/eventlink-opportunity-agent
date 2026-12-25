@@ -1074,9 +1074,12 @@ class SqlAlchemyOpportunityMatchResolutionCaseRepository(OpportunityMatchResolut
         self,
         *,
         limit: int,
+        offset: int = 0,
     ) -> tuple[OpportunityMatchResolutionCase, ...]:
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Resolution case list limit must be between 1 and 100.")
+        if type(offset) is not int or not 0 <= offset <= 10_000:
+            raise ValueError("Resolution case list offset must be between 0 and 10000.")
         statement = (
             select(OpportunityMatchResolutionCaseModel, OpportunityMatchEvaluationModel)
             .join(
@@ -1093,9 +1096,22 @@ class SqlAlchemyOpportunityMatchResolutionCaseRepository(OpportunityMatchResolut
                 OpportunityMatchResolutionCaseModel.case_id,
             )
             .limit(limit)
+            .offset(offset)
         )
         result = await self._session.execute(statement)
         return tuple(
             _resolution_case_from_models(case_model, evaluation_model)
             for case_model, evaluation_model in result.all()
         )
+
+    async def count_waiting_for_evidence(self) -> int:
+        statement = (
+            select(func.count())
+            .select_from(OpportunityMatchResolutionCaseModel)
+            .where(
+                OpportunityMatchResolutionCaseModel.status
+                == MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE.value
+            )
+        )
+        result = await self._session.execute(statement)
+        return int(result.scalar_one())

@@ -93,8 +93,13 @@ class OpportunityMatchResolutionCaseRepository(Protocol):
         self,
         *,
         limit: int,
+        offset: int = 0,
     ) -> tuple[OpportunityMatchResolutionCase, ...]:
         """Return dormant cases waiting for relevant evidence to change."""
+        ...
+
+    async def count_waiting_for_evidence(self) -> int:
+        """Return the total number of cases currently waiting for evidence."""
         ...
 
 
