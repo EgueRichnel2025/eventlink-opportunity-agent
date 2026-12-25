@@ -7,6 +7,7 @@ class MatchResolutionCaseStatus(StrEnum):
     """Keep resolution progress distinct from evaluation and canonical opportunity states."""
 
     WAITING_FOR_EVIDENCE = "waiting_for_evidence"
+    READY_FOR_REEVALUATION = "ready_for_reevaluation"
     RESOLVED = "resolved"
     SUPERSEDED = "superseded"
 

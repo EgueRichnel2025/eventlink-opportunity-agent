@@ -85,21 +85,46 @@ class OpportunityMatchResolutionCase:
                 raise InvalidValueObject("Resolution case closure time is inconsistent.")
 
         evaluation_status = self.current_evaluation.status
-        if self.status is MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE:
-            if evaluation_status not in _UNRESOLVED_STATUSES:
+        if self.status in {
+            MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE,
+            MatchResolutionCaseStatus.READY_FOR_REEVALUATION,
+        }:
+            if self.status is MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE and (
+                evaluation_status not in _UNRESOLVED_STATUSES
+            ):
                 raise InvalidValueObject(
                     "A waiting resolution case must reference an unresolved evaluation."
                 )
-            if (
+            if self.status is MatchResolutionCaseStatus.READY_FOR_REEVALUATION and (
+                evaluation_status not in _UNRESOLVED_STATUSES
+                and evaluation_status
+                not in {
+                    OpportunityMatchEvaluationStatus.DECISIVE_SAME,
+                    OpportunityMatchEvaluationStatus.DECISIVE_DISTINCT,
+                }
+            ):
+                raise InvalidValueObject(
+                    "A ready resolution case must reference a matchable prior evaluation."
+                )
+            if self.status is MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE and (
                 self.resume_condition
                 is not MatchResolutionResumeCondition.RELEVANT_EVIDENCE_CHANGED
             ):
                 raise InvalidValueObject(
                     "A waiting resolution case must wait for relevant evidence to change."
                 )
+            if self.status is MatchResolutionCaseStatus.READY_FOR_REEVALUATION and (
+                self.resume_condition is not None
+            ):
+                raise InvalidValueObject(
+                    "A ready resolution case cannot retain a waiting condition."
+                )
             if self.closed_at is not None or self.closure_rationale is not None:
                 raise InvalidValueObject("An open resolution case cannot have closure metadata.")
-            if self.trigger_reason is not _trigger_for(evaluation_status):
+            if (
+                evaluation_status in _UNRESOLVED_STATUSES
+                and self.trigger_reason is not _trigger_for(evaluation_status)
+            ):
                 raise InvalidValueObject("Resolution case trigger does not match its evaluation.")
         elif self.status is MatchResolutionCaseStatus.RESOLVED:
             if evaluation_status not in {
@@ -168,6 +193,37 @@ class OpportunityMatchResolutionCase:
         encoded = json.dumps(payload, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
+    def wake_for_relevant_evidence(
+        self,
+        *,
+        evidence_changed_at: datetime,
+        at: datetime,
+    ) -> OpportunityMatchResolutionCase:
+        """Wake a waiting/resolved case only when evidence postdates its current evaluation."""
+        _require_aware(evidence_changed_at)
+        _require_aware(at)
+        if self.status not in {
+            MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE,
+            MatchResolutionCaseStatus.READY_FOR_REEVALUATION,
+            MatchResolutionCaseStatus.RESOLVED,
+        }:
+            return self
+        if evidence_changed_at <= self.current_evaluation.evaluated_at:
+            return self
+        if at < self.updated_at or at < self.current_evaluation.evaluated_at:
+            raise InvalidValueObject("Resolution case wake timestamp is stale.")
+        if evidence_changed_at > at:
+            raise InvalidValueObject("A resolution case cannot be woken by future evidence.")
+        return replace(
+            self,
+            status=MatchResolutionCaseStatus.READY_FOR_REEVALUATION,
+            revision=self.revision + 1,
+            updated_at=at,
+            resume_condition=None,
+            closed_at=None,
+            closure_rationale=None,
+        )
+
     def refresh(
         self,
         evaluation: OpportunityMatchEvaluation,
@@ -190,6 +246,14 @@ class OpportunityMatchResolutionCase:
                 "A resolution case cannot regress to an older evidence evaluation."
             )
         if evaluation.fingerprint == self.current_evaluation.fingerprint:
+            if self.status is MatchResolutionCaseStatus.READY_FOR_REEVALUATION:
+                return replace(
+                    self,
+                    status=MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE,
+                    revision=self.revision + 1,
+                    updated_at=at,
+                    resume_condition=(MatchResolutionResumeCondition.RELEVANT_EVIDENCE_CHANGED),
+                )
             return self
         return replace(
             self,

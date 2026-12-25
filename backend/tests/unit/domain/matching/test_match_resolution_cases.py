@@ -317,3 +317,169 @@ def test_closed_case_requires_closure_rationale_and_timestamp() -> None:
         )
     with pytest.raises(InvalidValueObject, match="cannot predate"):
         OpportunityMatchResolutionCase.open(evaluation, at=NOW - timedelta(minutes=1))
+
+
+def test_newer_relevant_evidence_wakes_case_for_reevaluation() -> None:
+    case = OpportunityMatchResolutionCase.open(
+        make_evaluation(),
+        at=NOW + timedelta(seconds=1),
+    )
+
+    ready = case.wake_for_relevant_evidence(
+        evidence_changed_at=NOW + timedelta(minutes=1),
+        at=NOW + timedelta(minutes=2),
+    )
+
+    assert ready.status is MatchResolutionCaseStatus.READY_FOR_REEVALUATION
+    assert ready.revision == 2
+    assert ready.updated_at == NOW + timedelta(minutes=2)
+    assert ready.resume_condition is None
+    assert ready.closed_at is None
+    assert ready.closure_rationale is None
+    assert ready.current_evaluation is case.current_evaluation
+
+
+def test_evidence_older_than_evaluation_does_not_wake_case() -> None:
+    case = OpportunityMatchResolutionCase.open(
+        make_evaluation(),
+        at=NOW + timedelta(seconds=1),
+    )
+
+    unchanged = case.wake_for_relevant_evidence(
+        evidence_changed_at=NOW,
+        at=NOW + timedelta(minutes=2),
+    )
+
+    assert unchanged is case
+
+
+def test_new_evidence_during_ready_state_advances_case_revision() -> None:
+    case = OpportunityMatchResolutionCase.open(
+        make_evaluation(),
+        at=NOW + timedelta(seconds=1),
+    )
+    ready = case.wake_for_relevant_evidence(
+        evidence_changed_at=NOW + timedelta(minutes=1),
+        at=NOW + timedelta(minutes=2),
+    )
+
+    duplicate = ready.wake_for_relevant_evidence(
+        evidence_changed_at=NOW + timedelta(minutes=3),
+        at=NOW + timedelta(minutes=4),
+    )
+
+    assert duplicate is not ready
+    assert duplicate.revision == 3
+    assert duplicate.updated_at == NOW + timedelta(minutes=4)
+
+
+def test_wakeup_rejects_future_evidence_and_stale_processing_timestamp() -> None:
+    case = OpportunityMatchResolutionCase.open(
+        make_evaluation(),
+        at=NOW + timedelta(seconds=1),
+    )
+
+    with pytest.raises(InvalidValueObject, match="future evidence"):
+        case.wake_for_relevant_evidence(
+            evidence_changed_at=NOW + timedelta(minutes=2),
+            at=NOW + timedelta(minutes=1),
+        )
+    with pytest.raises(InvalidValueObject, match="timestamp is stale"):
+        case.wake_for_relevant_evidence(
+            evidence_changed_at=NOW + timedelta(minutes=1),
+            at=NOW,
+        )
+
+
+def test_new_evidence_can_reopen_a_resolved_case_for_reevaluation() -> None:
+    candidate = make_candidate()
+    initial = OpportunityMatchResolutionCase.open(
+        make_evaluation(candidate=candidate),
+        at=NOW + timedelta(seconds=1),
+    )
+    decisive = make_evaluation(
+        candidate=candidate,
+        status=OpportunityMatchEvaluationStatus.DECISIVE_SAME,
+        at=NOW + timedelta(minutes=1),
+    )
+    resolved = initial.resolve(
+        decisive,
+        at=NOW + timedelta(minutes=2),
+        rationale="The official identifier matched in the then-current snapshots.",
+    )
+
+    ready = resolved.wake_for_relevant_evidence(
+        evidence_changed_at=NOW + timedelta(minutes=3),
+        at=NOW + timedelta(minutes=4),
+    )
+
+    assert ready.status is MatchResolutionCaseStatus.READY_FOR_REEVALUATION
+    assert ready.revision == 3
+    assert ready.closed_at is None
+    assert ready.closure_rationale is None
+    assert ready.current_evaluation is decisive
+
+
+def test_newer_evidence_advances_an_already_ready_case_revision() -> None:
+    case = OpportunityMatchResolutionCase.open(
+        make_evaluation(),
+        at=NOW + timedelta(seconds=1),
+    )
+    first_ready = case.wake_for_relevant_evidence(
+        evidence_changed_at=NOW + timedelta(minutes=1),
+        at=NOW + timedelta(minutes=2),
+    )
+
+    second_ready = first_ready.wake_for_relevant_evidence(
+        evidence_changed_at=NOW + timedelta(minutes=3),
+        at=NOW + timedelta(minutes=4),
+    )
+
+    assert second_ready.status is MatchResolutionCaseStatus.READY_FOR_REEVALUATION
+    assert second_ready.revision == 3
+    assert second_ready.updated_at == NOW + timedelta(minutes=4)
+
+
+def test_superseded_case_is_not_reopened_by_evidence_for_its_old_snapshot() -> None:
+    candidate = make_candidate()
+    case = OpportunityMatchResolutionCase.open(
+        make_evaluation(candidate=candidate),
+        at=NOW + timedelta(seconds=1),
+    )
+    stale = make_evaluation(
+        candidate=candidate,
+        status=OpportunityMatchEvaluationStatus.STALE_CANDIDATE,
+        at=NOW + timedelta(minutes=1),
+    )
+    superseded = case.supersede(
+        stale,
+        at=NOW + timedelta(minutes=2),
+        rationale="The canonical candidate snapshots are no longer current.",
+    )
+
+    unchanged = superseded.wake_for_relevant_evidence(
+        evidence_changed_at=NOW + timedelta(minutes=3),
+        at=NOW + timedelta(minutes=4),
+    )
+
+    assert unchanged is superseded
+
+
+def test_re_evaluating_unchanged_unresolved_evidence_parks_ready_case_again() -> None:
+    case = OpportunityMatchResolutionCase.open(
+        make_evaluation(),
+        at=NOW + timedelta(seconds=1),
+    )
+    ready = case.wake_for_relevant_evidence(
+        evidence_changed_at=NOW + timedelta(minutes=1),
+        at=NOW + timedelta(minutes=2),
+    )
+
+    parked = ready.refresh(
+        case.current_evaluation,
+        at=NOW + timedelta(minutes=3),
+    )
+
+    assert parked.status is MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE
+    assert parked.revision == 3
+    assert parked.resume_condition is MatchResolutionResumeCondition.RELEVANT_EVIDENCE_CHANGED
