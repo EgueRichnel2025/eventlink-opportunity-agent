@@ -629,19 +629,46 @@ async def test_grants_gov_cursor_is_not_advanced_when_canonical_projection_fails
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("connector_id", "access_method", "content_type", "requested_by"),
+    (
+        "connector_id",
+        "access_method",
+        "content_type",
+        "requested_by",
+        "evaluation_status",
+        "suggested_outcome_value",
+    ),
     [
         (
             "grants-gov-api-v1",
             SourceAccessMethod.OFFICIAL_API,
             "application/json",
             "grants-gov-identity-policy-v1",
+            "decisive_same",
+            "same_opportunity",
         ),
         (
             "rss-atom-feed-v1",
             SourceAccessMethod.PUBLIC_FEED,
             "application/rss+xml",
             "rss-opportunity-identity-policy-v1",
+            "decisive_same",
+            "same_opportunity",
+        ),
+        (
+            "grants-gov-api-v1",
+            SourceAccessMethod.OFFICIAL_API,
+            "application/json",
+            "grants-gov-identity-policy-v1",
+            "internal_conflict",
+            "uncertain_match",
+        ),
+        (
+            "rss-atom-feed-v1",
+            SourceAccessMethod.PUBLIC_FEED,
+            "application/rss+xml",
+            "rss-opportunity-identity-policy-v1",
+            "internal_conflict",
+            "uncertain_match",
         ),
     ],
 )
@@ -651,6 +678,8 @@ async def test_source_worker_generates_match_candidates_after_successful_project
     access_method: SourceAccessMethod,
     content_type: str,
     requested_by: str,
+    evaluation_status: str,
+    suggested_outcome_value: str,
 ) -> None:
     from opportunity_agent.application.contracts.results import OpportunityProjectionOutcome
     from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
@@ -726,8 +755,8 @@ async def test_source_worker_generates_match_candidates_after_successful_project
         async def execute(self, command):
             captured["evaluation_command"] = command
             return SimpleNamespace(
-                status=SimpleNamespace(value="decisive_same"),
-                suggested_outcome=task_module.MatchOutcome.SAME_OPPORTUNITY,
+                status=SimpleNamespace(value=evaluation_status),
+                suggested_outcome=task_module.MatchOutcome(suggested_outcome_value),
                 basis=("explicit-assertion-basis",),
                 rationale="The same trusted official identifier is asserted.",
             )
@@ -738,7 +767,15 @@ async def test_source_worker_generates_match_candidates_after_successful_project
 
         async def execute(self, command):
             captured["record_evaluation_command"] = command
-            return SimpleNamespace(already_recorded=False)
+            return SimpleNamespace(already_recorded=False, evaluation=command.evaluation)
+
+    class ResolutionCaseWorkflow:
+        def __init__(self, unit_of_work):
+            captured.setdefault("resolution_case_uows", []).append(unit_of_work)
+
+        async def execute(self, command):
+            captured.setdefault("resolution_case_commands", []).append(command)
+            return SimpleNamespace(case=object())
 
     class DecisionWorkflow:
         def __init__(self, unit_of_work):
@@ -757,6 +794,11 @@ async def test_source_worker_generates_match_candidates_after_successful_project
         task_module,
         "RecordOpportunityMatchEvaluation",
         EvaluationRecordWorkflow,
+    )
+    monkeypatch.setattr(
+        task_module,
+        "SynchronizeOpportunityMatchResolutionCase",
+        ResolutionCaseWorkflow,
     )
     monkeypatch.setattr(task_module, "RecordOpportunityMatchDecision", DecisionWorkflow)
     monkeypatch.setattr(task_module, "EvaluateSourceUsage", lambda unit_of_work: "evaluator")
@@ -793,19 +835,28 @@ async def test_source_worker_generates_match_candidates_after_successful_project
     assert evaluation_command.source_opportunity is opportunity
     assert evaluation_command.candidate is candidate
     record_evaluation_command = captured["record_evaluation_command"]
-    assert record_evaluation_command.evaluation.status.value == "decisive_same"
+    assert record_evaluation_command.evaluation.status.value == evaluation_status
     assert record_evaluation_command.evaluation.suggested_outcome is (
-        task_module.MatchOutcome.SAME_OPPORTUNITY
+        task_module.MatchOutcome(suggested_outcome_value)
     )
-    decision_command = captured["decision_command"]
-    assert decision_command.opportunity_a_id == opportunity.opportunity_id
-    assert decision_command.opportunity_b_id == candidate.opportunity_id
-    assert decision_command.outcome is task_module.MatchOutcome.SAME_OPPORTUNITY
-    assert decision_command.basis == ("explicit-assertion-basis",)
-    assert decision_command.authority is task_module.DecisionAuthority.DETERMINISTIC_POLICY
-    assert decision_command.requested_by == requested_by
-    assert decision_command.similarity_score == 0.91
-    assert captured["decision_uows"] == ["matching-uow"]
+    assert len(captured["resolution_case_commands"]) == 1
+    resolution_command = captured["resolution_case_commands"][0]
+    assert resolution_command.evaluation is record_evaluation_command.evaluation
+    assert resolution_command.occurred_at is captured["record_evaluation_command"].evaluated_at
+    assert captured["resolution_case_uows"] == ["matching-uow"]
+
+    if suggested_outcome_value in {"same_opportunity", "distinct_opportunity"}:
+        decision_command = captured["decision_command"]
+        assert decision_command.opportunity_a_id == opportunity.opportunity_id
+        assert decision_command.opportunity_b_id == candidate.opportunity_id
+        assert decision_command.outcome is task_module.MatchOutcome(suggested_outcome_value)
+        assert decision_command.basis == ("explicit-assertion-basis",)
+        assert decision_command.authority is task_module.DecisionAuthority.DETERMINISTIC_POLICY
+        assert decision_command.requested_by == requested_by
+        assert decision_command.similarity_score == 0.91
+        assert captured["decision_uows"] == ["matching-uow"]
+    else:
+        assert "decision_command" not in captured
     assert set(captured["evaluation_workflow"]["assertion_extractors"]) == {
         "grants-gov-api-v1",
         "rss-atom-feed-v1",

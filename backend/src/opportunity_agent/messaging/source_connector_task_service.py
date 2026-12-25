@@ -36,6 +36,9 @@ from opportunity_agent.application.contracts.commands.record_opportunity_match_e
 from opportunity_agent.application.contracts.commands.record_opportunity_page_verification import (
     RecordOpportunityPageVerificationCommand,
 )
+from opportunity_agent.application.contracts.commands.sync_match_resolution_case import (
+    SynchronizeOpportunityMatchResolutionCaseCommand,
+)
 from opportunity_agent.application.contracts.connectors.source_connector import (
     ConnectorDiscoveryRequest,
 )
@@ -78,6 +81,7 @@ from opportunity_agent.application.use_cases.source_item_matching import (
     GenerateOpportunityMatchCandidates,
     RecordOpportunityMatchDecision,
     RecordOpportunityMatchEvaluation,
+    SynchronizeOpportunityMatchResolutionCase,
 )
 from opportunity_agent.domain.matching.value_objects.decision_authority import DecisionAuthority
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
@@ -278,6 +282,15 @@ class SourceConnectorTaskService:
                         MatchOutcome.SAME_OPPORTUNITY,
                         MatchOutcome.DISTINCT_OPPORTUNITY,
                     }:
+                        await SynchronizeOpportunityMatchResolutionCase(
+                            SqlAlchemyMatchingUnitOfWork(self._session_factory)
+                        ).execute(
+                            SynchronizeOpportunityMatchResolutionCaseCommand(
+                                evaluation=recorded_evaluation.evaluation,
+                                occurred_at=evaluated_at,
+                                closure_rationale=evaluation.rationale,
+                            )
+                        )
                         continue
                     try:
                         recorded = await RecordOpportunityMatchDecision(
@@ -321,6 +334,15 @@ class SourceConnectorTaskService:
                         evaluated_counts["decisions_reused"] += 1
                     else:
                         evaluated_counts["decisions_created"] += 1
+                    await SynchronizeOpportunityMatchResolutionCase(
+                        SqlAlchemyMatchingUnitOfWork(self._session_factory)
+                    ).execute(
+                        SynchronizeOpportunityMatchResolutionCaseCommand(
+                            evaluation=recorded_evaluation.evaluation,
+                            occurred_at=evaluated_at,
+                            closure_rationale=evaluation.rationale,
+                        )
+                    )
                 logger.info(
                     "Completed evidence-backed opportunity identity evaluation.",
                     extra={
