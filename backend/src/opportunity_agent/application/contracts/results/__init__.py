@@ -40,6 +40,7 @@ from .source_item_opportunity_projection_results import (
 )
 from .source_operational_status_results import RecordSourceOperationalStatusResult
 from .source_usage_results import EvaluateSourceUsageResult
+from .waiting_match_resolution_case_results import ListWaitingMatchResolutionCasesResult
 
 __all__ = [
     "CheckSourceConnectorHealthResult",
@@ -50,6 +51,7 @@ __all__ = [
     "ListOpportunityPageVerificationsResult",
     "ListSourceGovernanceResult",
     "ListSourceGovernanceHistoryResult",
+    "ListWaitingMatchResolutionCasesResult",
     "CurrentSourceRegistryItem",
     "RecordOpportunityPageReviewDecisionResult",
     "RecordOpportunityPageVerificationResult",
