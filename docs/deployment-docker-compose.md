@@ -44,10 +44,11 @@ The migration job must exit successfully before the worker starts. PostgreSQL an
 RabbitMQ data are held in named volumes. No database, AMQP, or management ports are
 published on the host by default.
 
-The repository currently includes Alembic revision 0014_match_evaluation_history,
-which adds append-only, idempotent records for matching evidence evaluations. The
+The repository currently includes Alembic revisions 0014_match_evaluation_history
+and 0015_match_resolution_cases. They add append-only candidate evaluations and
+version-scoped identity-resolution cases with immutable transition history. The
 migration job applies the repository's current Alembic head on a fresh deployment;
-for an existing shared database, review the revision and confirm backup/rollback
+for an existing shared database, review the revisions and confirm backup/rollback
 readiness before running the one-shot migration job. Application processes do not
 run migrations themselves.
 

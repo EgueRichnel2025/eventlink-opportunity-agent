@@ -10412,4 +10412,20 @@ Chaque évaluation d'un candidat de rapprochement possède maintenant un objet m
 - Le worker enregistre chaque évaluation avant toute éventuelle décision déterministe. Les cas INTERNAL_CONFLICT, UNCERTAIN, INSUFFICIENT_EVIDENCE et STALE_CANDIDATE sont donc persistés même lorsqu'aucune décision n'est admissible.
 - Cette trace n'est pas une décision de rapprochement : seule la politique de décision existante peut enregistrer SAME_OPPORTUNITY ou DISTINCT_OPPORTUNITY. Les évaluations ambiguës ne créent ni fusion ni contrainte CANNOT_LINK.
 
-La migration est vérifiée par génération Alembic hors ligne et par un test d'intégration PostgreSQL dédié qui couvre l'idempotence, la relecture et une nouvelle version de politique. L'application de la révision sur la base de développement ou sur un environnement partagé reste une étape de déploiement distincte. Le endpoint de consultation/queue de résolution et l'orchestration autonome de recherche de preuves complémentaires ne sont pas encore implémentés.
+Le cycle de vie durable des dossiers (ouverture, coalescence, actualisation, réouverture sur nouvelle preuve, résolution après décision effectivement enregistrée et clôture d'un candidat devenu obsolète) est relié au worker. Les transitions sont versionnées et les événements append-only. Les livraisons retardées d'une ancienne évaluation ne peuvent pas faire régresser ou rouvrir un dossier déjà résolu. La migration est vérifiée par génération Alembic hors ligne et par un test d'intégration PostgreSQL dédié qui couvre l'idempotence, la relecture, les nouvelles versions de politique et l'historique des transitions. L'application de la révision sur la base de développement ou sur un environnement partagé reste une étape de déploiement distincte. Le endpoint propriétaire de consultation des dossiers, le réveil sur événement de preuve nouvelle, la collecte complémentaire autorisée et les budgets de tentatives bornés ne sont pas encore implémentés.
+
+
+## Dossiers durables de résolution d'identité — implémentation du 25 décembre 2026
+
+La première brique de la résolution autonome 19.8 est implémentée pour les cas de matching incertains :
+
+- Un dossier est ouvert pour les évaluations INTERNAL_CONFLICT, UNCERTAIN et INSUFFICIENT_EVIDENCE. Son motif distingue conflit interne, identité non résolue et preuve d'identité absente.
+- L'identité du dossier est le couple exact Source Item/version et opportunité canonique/version. Les redélivraisons du même couple sont coalescées ; elles ne créent pas plusieurs dossiers concurrents.
+- Le dossier pointe vers l'évaluation courante, conserve l'état WAITING_FOR_EVIDENCE et la condition de reprise RELEVANT_EVIDENCE_CHANGED. Les champs et preuves détaillées restent dans les assertions, sources et évaluations versionnées.
+- Les changements de preuve/version de politique ajoutent une révision immuable. Un dossier fermé peut être rouvert seulement lorsqu'une nouvelle évaluation pertinente arrive pour le même couple de snapshots.
+- Un dossier passe à RESOLVED uniquement après une évaluation décisive dont la décision de matching a été enregistrée avec succès. Un candidat devenu obsolète passe à SUPERSEDED. Un rejet par CANNOT_LINK ne ferme pas le dossier.
+- La consultation interne des dossiers en attente est bornée à 100 lignes par requête et ordonnée par ancienneté de mise à jour ; elle ne déclenche aucune collecte et ne fait aucun polling.
+
+La migration Alembic 0015_match_resolution_cases ajoute le pointeur courant et l'historique append-only des transitions. Aucun processus applicatif ne migre le schéma au démarrage.
+
+Cette tranche ne collecte pas encore de preuve externe et ne crée pas de tentative d'acquisition. Le réveil effectif sur événement pertinent, le journal des tentatives de collecte, les budgets par dossier/source/temps, l'épuisement borné, la recherche de corroboration et la réévaluation complète restent à construire. Aucun chiffre de budget ou d'intervalle de retry n'est inventé. Tant que ces éléments ne sont pas disponibles, les dossiers attendent un changement pertinent de preuve et ne relancent pas les mêmes sources à l'identique.

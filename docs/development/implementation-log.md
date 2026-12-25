@@ -1298,3 +1298,33 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Contrôle global scripts/quality/check_all.sh : **762 tests réussis, 10 ignorés**, couverture **87,41 %** ; verrou des dépendances et génération Alembic offline upgrade/downgrade réussis.
 - Les 10 tests ignorés exigent EVENTLINK_TEST_DATABASE_URL vers une base dédiée _test ; les tests d'intégration PostgreSQL, notamment l'idempotence réelle de la nouvelle table, restent à exécuter depuis un runner connecté.
 - La migration 0014 n'est pas appliquée à la base active. Aucun service n'a été redémarré et aucun push n'a été effectué.
+
+
+## 25 décembre 2026 — dossiers autonomes de résolution des identités
+
+### Fonctionnalité ajoutée
+
+- Ajout de l'agrégat OpportunityMatchResolutionCase avec trois états implémentés : WAITING_FOR_EVIDENCE, RESOLVED et SUPERSEDED. Les raisons d'ouverture distinguent contradiction interne, identité non résolue et absence de preuve explicite.
+- Un dossier correspond à un couple exact Source Item/version et opportunité canonique/version. Sa clé stable ignore les redélivraisons de récupération, ce qui coalesce les mêmes snapshots.
+- Ajout des tables opportunity_match_resolution_cases et opportunity_match_resolution_case_revisions via Alembic 0015_match_resolution_cases. Le pointeur courant conserve l'évaluation active ; les événements ouverts/actualisés/réouverts/résolus/obsolètes restent append-only.
+- Le repository synchronise le dossier avec verrou de ligne, contrôle de révision UPDATE RETURNING et INSERT ON CONFLICT DO NOTHING. La liste des dossiers en attente est bornée à 100 résultats et ordonnée de la plus ancienne mise à jour.
+- Le cas d'utilisation SynchronizeOpportunityMatchResolutionCase applique les transitions. Le worker ouvre/actualise les cas non décisifs ; il ne résout un dossier qu'après persistance de la décision correspondante. Une décision SAME_OPPORTUNITY bloquée par CANNOT_LINK laisse le dossier ouvert.
+- Le test PostgreSQL matching est étendu pour couvrir l'ouverture, la réutilisation idempotente, l'actualisation avec une nouvelle version d'évaluateur, la résolution et l'historique des trois transitions.
+- Aucun collecteur de preuves externes, compteur de tentatives, budget chiffré, planificateur de relance ou endpoint public de dossier n'est ajouté dans cette tranche. Le workflow attend un événement de changement de preuve et ne réinterroge pas automatiquement une source inchangée. Les budgets et reprises seront ajoutés avec le moteur de collecte et une politique explicitement configurée.
+
+### Vérifications ciblées
+
+- Domaine, cas d'utilisation, worker, repositories, métadonnées SQL et intégration PostgreSQL conditionnelle : **188 réussis, 6 ignorés**.
+- Les 6 tests ignorés, incluant le cycle PostgreSQL enrichi, exigent EVENTLINK_TEST_DATABASE_URL vers une base dédiée se terminant par _test.
+- Ruff lint/format : succès ; Pyright strict : 0 erreur, 0 avertissement, 0 information.
+- La migration 0015 est contrôlée par le script qualité en upgrade/downgrade hors ligne ; elle n'est pas appliquée à la base active. Aucun service n'a été redémarré, aucune source n'a été activée et aucun push n'a été effectué.
+
+
+### Validation globale de la tranche des dossiers de résolution — 25 décembre 2026
+
+- scripts/quality/check_all.sh : **792 tests réussis, 10 ignorés**, couverture **87,23 %**.
+- Dépendances verrouillées ; Ruff lint OK ; Ruff format : 334 fichiers déjà formatés ; Pyright strict : **0 erreur, 0 avertissement, 0 information**.
+- Alembic génère hors ligne l'upgrade complet de la base vierge jusqu'à 0015_match_resolution_cases, puis le downgrade jusqu'à la base vierge.
+- Les 10 tests ignorés requièrent EVENTLINK_TEST_DATABASE_URL vers une base PostgreSQL dédiée dont le nom se termine par _test. Le test matching PostgreSQL enrichi (ouverture, coalescence, actualisation, décision, historique) est présent mais n'a pas été exécuté sur un serveur PostgreSQL dans cette session.
+- Migration 0015 non appliquée à la base active ; aucun conteneur/service redémarré ; aucune source activée ; aucun push ni PR.
+- Des tests couvrent également la protection contre les réévaluations retardées : une ancienne évaluation déjà consommée ne rouvre pas un dossier résolu et une évaluation plus ancienne ne peut pas remplacer une preuve plus récente.
