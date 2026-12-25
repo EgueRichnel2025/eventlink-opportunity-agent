@@ -6,6 +6,7 @@ from typing import Protocol, Self
 from opportunity_agent.application.ports.repositories.matching_repositories import (
     CannotLinkConstraintRepository,
     MatchCandidateRepository,
+    MatchResolutionEvidenceChangeRepository,
     OpportunityMatchDecisionRepository,
     OpportunityMatchEvaluationRepository,
     OpportunityMatchResolutionCaseRepository,
@@ -34,6 +35,11 @@ class MatchingUnitOfWork(Protocol):
     @property
     def match_resolution_cases(self) -> OpportunityMatchResolutionCaseRepository:
         """Repository for durable autonomous identity-resolution cases."""
+        ...
+
+    @property
+    def match_resolution_evidence_changes(self) -> MatchResolutionEvidenceChangeRepository:
+        """Repository for transactionally recorded source-evidence change events."""
         ...
 
     @property

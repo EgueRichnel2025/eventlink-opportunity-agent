@@ -6,6 +6,9 @@ from typing import Protocol
 
 from opportunity_agent.domain.matching.entities.cannot_link_constraint import CannotLinkConstraint
 from opportunity_agent.domain.matching.entities.match_basis import MatchBasis
+from opportunity_agent.domain.matching.entities.match_resolution_evidence_change import (
+    MatchResolutionEvidenceChange,
+)
 from opportunity_agent.domain.matching.entities.opportunity_match_decision import (
     OpportunityMatchDecision,
 )
@@ -100,6 +103,37 @@ class OpportunityMatchResolutionCaseRepository(Protocol):
 
     async def count_waiting_for_evidence(self) -> int:
         """Return the total number of cases currently waiting for evidence."""
+        ...
+
+    async def wake_for_evidence_change(
+        self,
+        evidence_change: MatchResolutionEvidenceChange,
+        *,
+        at: datetime,
+    ) -> int:
+        """Wake cases whose exact source/canonical snapshot contains the new evidence."""
+        ...
+
+
+class MatchResolutionEvidenceChangeRepository(Protocol):
+    """Transactional outbox for newly persisted source assertion batches."""
+
+    async def list_pending(
+        self,
+        *,
+        limit: int,
+        occurred_before: datetime,
+    ) -> tuple[MatchResolutionEvidenceChange, ...]:
+        """Lock and return pending evidence-change events without claiming by side effect."""
+        ...
+
+    async def mark_processed(
+        self,
+        event_id: EntityId,
+        *,
+        at: datetime,
+    ) -> None:
+        """Mark one locked event processed in the same transaction as case wakeups."""
         ...
 
 

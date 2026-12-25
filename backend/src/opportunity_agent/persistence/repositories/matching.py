@@ -22,6 +22,9 @@ from opportunity_agent.domain.matching.entities.cannot_link_constraint import (
     ConstraintStatus,
 )
 from opportunity_agent.domain.matching.entities.match_basis import MatchBasis
+from opportunity_agent.domain.matching.entities.match_resolution_evidence_change import (
+    MatchResolutionEvidenceChange,
+)
 from opportunity_agent.domain.matching.entities.opportunity_match_decision import (
     OpportunityMatchDecision,
 )
@@ -65,6 +68,7 @@ from opportunity_agent.persistence.models.matching import (
     CannotLinkConstraintModel,
     CannotLinkConstraintRevisionModel,
     MatchCandidateModel,
+    MatchResolutionEvidenceChangeModel,
     OpportunityMatchDecisionModel,
     OpportunityMatchEvaluationModel,
     OpportunityMatchResolutionCaseModel,
@@ -968,7 +972,10 @@ class SqlAlchemyOpportunityMatchResolutionCaseRepository(OpportunityMatchResolut
                     "A concurrent resolution case insert could not be read back."
                 )
 
-        if model.status != MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE.value:
+        if model.status in {
+            MatchResolutionCaseStatus.RESOLVED.value,
+            MatchResolutionCaseStatus.SUPERSEDED.value,
+        }:
             previous_attempt = await self._session.execute(
                 select(OpportunityMatchResolutionCaseRevisionModel.revision_id)
                 .where(
@@ -987,7 +994,8 @@ class SqlAlchemyOpportunityMatchResolutionCaseRepository(OpportunityMatchResolut
             return current
         event_type = (
             "reopened"
-            if current.status is not MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE
+            if current.status
+            in {MatchResolutionCaseStatus.RESOLVED, MatchResolutionCaseStatus.SUPERSEDED}
             else "evidence_refreshed"
         )
         await self._save_transition(
@@ -1115,3 +1123,144 @@ class SqlAlchemyOpportunityMatchResolutionCaseRepository(OpportunityMatchResolut
         )
         result = await self._session.execute(statement)
         return int(result.scalar_one())
+
+    async def wake_for_evidence_change(
+        self,
+        evidence_change: MatchResolutionEvidenceChange,
+        *,
+        at: datetime,
+    ) -> int:
+        """Wake exact source/target cases whose evidence snapshot changed after evaluation."""
+        source_side_match = and_(
+            OpportunityMatchResolutionCaseModel.source_item_id
+            == _uuid(evidence_change.source_item_id),
+            OpportunityMatchResolutionCaseModel.source_item_version
+            == evidence_change.source_item_version,
+        )
+        target_side_match = exists(
+            select(1)
+            .select_from(CanonicalOpportunitySourceLinkModel)
+            .where(
+                CanonicalOpportunitySourceLinkModel.opportunity_id
+                == OpportunityMatchResolutionCaseModel.opportunity_id,
+                CanonicalOpportunitySourceLinkModel.attached_in_version
+                == OpportunityMatchResolutionCaseModel.opportunity_version,
+                CanonicalOpportunitySourceLinkModel.source_item_id
+                == _uuid(evidence_change.source_item_id),
+                CanonicalOpportunitySourceLinkModel.source_item_version
+                == evidence_change.source_item_version,
+            )
+            .correlate(OpportunityMatchResolutionCaseModel)
+        )
+        statement = (
+            select(OpportunityMatchResolutionCaseModel, OpportunityMatchEvaluationModel)
+            .join(
+                OpportunityMatchEvaluationModel,
+                OpportunityMatchEvaluationModel.evaluation_id
+                == OpportunityMatchResolutionCaseModel.current_evaluation_id,
+            )
+            .where(
+                OpportunityMatchResolutionCaseModel.status.in_(
+                    [
+                        MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE.value,
+                        MatchResolutionCaseStatus.READY_FOR_REEVALUATION.value,
+                        MatchResolutionCaseStatus.RESOLVED.value,
+                    ]
+                ),
+                or_(source_side_match, target_side_match),
+            )
+            .order_by(
+                OpportunityMatchResolutionCaseModel.updated_at,
+                OpportunityMatchResolutionCaseModel.case_id,
+            )
+            .with_for_update(of=OpportunityMatchResolutionCaseModel)
+        )
+        result = await self._session.execute(statement)
+        woken_count = 0
+        for case_model, evaluation_model in result.all():
+            current = _resolution_case_from_models(case_model, evaluation_model)
+            updated_case = current.wake_for_relevant_evidence(
+                evidence_changed_at=evidence_change.occurred_at,
+                at=at,
+            )
+            if updated_case is current:
+                continue
+            await self._save_transition(
+                current,
+                updated_case,
+                event_type="evidence_changed",
+                occurred_at=at,
+            )
+            woken_count += 1
+        return woken_count
+
+
+class SqlAlchemyMatchResolutionEvidenceChangeRepository:
+    """Lock pending assertion-change events and mark them in the caller transaction."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def list_pending(
+        self,
+        *,
+        limit: int,
+        occurred_before: datetime,
+    ) -> tuple[MatchResolutionEvidenceChange, ...]:
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Evidence change batch size must be between 1 and 100.")
+        statement = (
+            select(MatchResolutionEvidenceChangeModel)
+            .where(
+                MatchResolutionEvidenceChangeModel.processed_at.is_(None),
+                MatchResolutionEvidenceChangeModel.occurred_at <= occurred_before,
+            )
+            .order_by(
+                MatchResolutionEvidenceChangeModel.occurred_at,
+                MatchResolutionEvidenceChangeModel.event_id,
+            )
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        result = await self._session.execute(statement)
+        events: list[MatchResolutionEvidenceChange] = []
+        for model in result.scalars().all():
+            try:
+                events.append(
+                    MatchResolutionEvidenceChange(
+                        event_id=EntityId(model.event_id),
+                        source_item_id=EntityId(model.source_item_id),
+                        source_item_version=model.source_item_version,
+                        analyzer_version=model.analyzer_version,
+                        prompt_version=model.prompt_version,
+                        schema_version=model.schema_version,
+                        occurred_at=model.occurred_at,
+                        processed_at=model.processed_at,
+                    )
+                )
+            except (DomainError, TypeError, ValueError) as error:
+                raise PersistenceMappingError(
+                    "Stored match-resolution evidence-change event is malformed."
+                ) from error
+        return tuple(events)
+
+    async def mark_processed(
+        self,
+        event_id: EntityId,
+        *,
+        at: datetime,
+    ) -> None:
+        statement = (
+            update(MatchResolutionEvidenceChangeModel)
+            .where(
+                MatchResolutionEvidenceChangeModel.event_id == _uuid(event_id),
+                MatchResolutionEvidenceChangeModel.processed_at.is_(None),
+            )
+            .values(processed_at=at)
+            .returning(MatchResolutionEvidenceChangeModel.event_id)
+        )
+        result = await self._session.execute(statement)
+        if result.scalar_one_or_none() is None:
+            raise PersistenceConcurrencyConflict(
+                "Evidence-change event was already processed or is no longer pending."
+            )

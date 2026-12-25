@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from opportunity_agent.application.ports.repositories.matching_repositories import (
     CannotLinkConstraintRepository,
     MatchCandidateRepository,
+    MatchResolutionEvidenceChangeRepository,
     OpportunityMatchDecisionRepository,
     OpportunityMatchEvaluationRepository,
     OpportunityMatchResolutionCaseRepository,
@@ -15,6 +16,7 @@ from opportunity_agent.application.ports.repositories.matching_repositories impo
 from opportunity_agent.persistence.repositories.matching import (
     SqlAlchemyCannotLinkConstraintRepository,
     SqlAlchemyMatchCandidateRepository,
+    SqlAlchemyMatchResolutionEvidenceChangeRepository,
     SqlAlchemyOpportunityMatchDecisionRepository,
     SqlAlchemyOpportunityMatchEvaluationRepository,
     SqlAlchemyOpportunityMatchResolutionCaseRepository,
@@ -30,6 +32,9 @@ class SqlAlchemyMatchingUnitOfWork:
         self._match_decisions: OpportunityMatchDecisionRepository | None = None
         self._cannot_link_constraints: CannotLinkConstraintRepository | None = None
         self._match_candidates: MatchCandidateRepository | None = None
+        self._match_resolution_evidence_changes: MatchResolutionEvidenceChangeRepository | None = (
+            None
+        )
         self._match_evaluations: OpportunityMatchEvaluationRepository | None = None
         self._match_resolution_cases: OpportunityMatchResolutionCaseRepository | None = None
         self._committed = False
@@ -45,6 +50,12 @@ class SqlAlchemyMatchingUnitOfWork:
         if self._cannot_link_constraints is None:
             raise RuntimeError("Matching unit of work has not been entered.")
         return self._cannot_link_constraints
+
+    @property
+    def match_resolution_evidence_changes(self) -> MatchResolutionEvidenceChangeRepository:
+        if self._match_resolution_evidence_changes is None:
+            raise RuntimeError("Matching unit of work has not been entered.")
+        return self._match_resolution_evidence_changes
 
     @property
     def match_candidates(self) -> MatchCandidateRepository:
@@ -77,6 +88,9 @@ class SqlAlchemyMatchingUnitOfWork:
         self._match_decisions = SqlAlchemyOpportunityMatchDecisionRepository(session)
         self._cannot_link_constraints = SqlAlchemyCannotLinkConstraintRepository(session)
         self._match_candidates = SqlAlchemyMatchCandidateRepository(session)
+        self._match_resolution_evidence_changes = SqlAlchemyMatchResolutionEvidenceChangeRepository(
+            session
+        )
         self._match_evaluations = SqlAlchemyOpportunityMatchEvaluationRepository(session)
         self._match_resolution_cases = SqlAlchemyOpportunityMatchResolutionCaseRepository(session)
         self._committed = False
@@ -100,6 +114,7 @@ class SqlAlchemyMatchingUnitOfWork:
             self._match_decisions = None
             self._cannot_link_constraints = None
             self._match_candidates = None
+            self._match_resolution_evidence_changes = None
             self._match_evaluations = None
             self._match_resolution_cases = None
             self._committed = False
