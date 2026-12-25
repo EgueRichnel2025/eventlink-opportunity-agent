@@ -1346,3 +1346,23 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Contrôle global `scripts/quality/check_all.sh` : **801 réussis, 10 ignorés**, couverture **87,32 %**. Ruff lint : succès ; Ruff format : 342 fichiers déjà formatés ; Pyright strict : **0 erreur, 0 avertissement, 0 information**.
 - Alembic génère hors ligne l'upgrade jusqu'à 0015 puis le downgrade jusqu'à la base vierge. Les 10 tests ignorés exigent `EVENTLINK_TEST_DATABASE_URL` vers une base PostgreSQL dédiée se terminant par `_test` ; aucun cycle d'intégration PostgreSQL n'a été exécuté sur un serveur durant cette tranche.
 - Aucune base active modifiée, aucun service redémarré, aucune source activée, aucun push ni PR.
+
+
+## 25 décembre 2026 — réveil événementiel des dossiers de résolution
+
+### Fonctionnalité ajoutée
+
+- Une nouvelle extraction d'assertions crée maintenant un événement `MatchResolutionEvidenceChange` dans la même transaction que les évaluations de champs, assertions et observations. Une contrainte d'unicité cible exactement `(source_item_id, source_item_version, analyzer_version, prompt_version, schema_version)` ; les retries d'un lot inchangé n'ajoutent pas un second événement.
+- La migration Alembic 0016 ajoute `match_resolution_evidence_changes`, sa FK vers la version exacte du Source Item, son index partiel des événements en attente, ainsi que le statut `ready_for_reevaluation` et le type de révision `evidence_changed`.
+- Le processeur lit les événements dans un lot borné avec `FOR UPDATE SKIP LOCKED`, puis cherche les dossiers WAITING/READY/RESOLVED dont la publication source/version est identique ou dont le snapshot cible contient exactement cette publication/version. Un timestamp qui n'est pas postérieur à l'évaluation courante ne réveille rien. Les dossiers SUPERSEDED restent fermés.
+- Les dossiers concernés passent à `READY_FOR_REEVALUATION` avec un événement de révision immuable, y compris lorsqu'une preuve nouvelle impose de rouvrir un rapprochement précédemment résolu. Les événements supplémentaires reçus pendant READY incrémentent la révision. Les transitions de dossiers utilisent un verrou de ligne bloquant pour ne pas acquitter un événement pendant qu'une réévaluation concurrente clôt/park le dossier. L'accusé outbox et toutes les transitions de dossier sont persistés dans une seule transaction. Les notifications non pertinentes ou anciennes sont tout de même accusées afin d'éviter leur retraitement sans fin.
+- Le traitement outbox est branché après le pipeline d'extraction/projection du worker de connecteurs. Il traite les événements laissés en attente par un arrêt précédent dès qu'un prochain élément source passe dans ce workflow. Il ne s'agit pas encore d'un planificateur indépendant qui consommerait l'outbox en l'absence de tâches de connecteur.
+- Limite de périmètre : ce processeur ne réalise pas encore la réévaluation du couple candidat. Les dossiers `READY_FOR_REEVALUATION` sont durables et traçables, mais leur dépilage et réévaluation effective constituent la tranche suivante. Aucun collecteur externe, budget d'acquisition ou délai numérique n'est introduit.
+
+### Validation
+
+- Tests ciblés domaine, repository, application, persistance des assertions et worker : **122 réussis**.
+- Contrôle global `scripts/quality/check_all.sh` : **825 réussis, 10 ignorés**, couverture **87,83 %**. Ruff lint : succès ; Ruff format : 350 fichiers déjà formatés ; Pyright strict : **0 erreur, 0 avertissement, 0 information**.
+- Alembic génère hors ligne l'upgrade complet jusqu'à `0016_match_resolution_evidence_wakeups` et le downgrade jusqu'à la base vierge. Le downgrade adapte les révisions READY vers WAITING avant de retirer l'outbox.
+- Les 10 tests ignorés exigent `EVENTLINK_TEST_DATABASE_URL` vers une base PostgreSQL dédiée se terminant par `_test`. Le test PostgreSQL d'assertion, désormais étendu à l'outbox atomique et à son idempotence, est présent mais n'a pas été exécuté sur un serveur dans cette session.
+- La migration 0016 n'est pas appliquée à une base active. Aucun service n'est redémarré, aucune source n'est activée et aucun push/PR n'est effectué.
