@@ -1277,3 +1277,24 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Ruff lint : succès ; Ruff format : 319 fichiers déjà formatés ; Pyright strict : 0 erreur, 0 avertissement, 0 information.
 - Verrou des dépendances et génération Alembic hors ligne upgrade/downgrade : succès.
 - Les 10 tests ignorés sont les tests d'intégration PostgreSQL exigeant EVENTLINK_TEST_DATABASE_URL vers une base dédiée terminant par _test. Ils ne sont pas comptés comme exécutés.
+
+
+## 25 décembre 2026 — historique immuable des évaluations de rapprochement
+
+### Fonctionnalité ajoutée
+
+- Ajout de l'entité de domaine OpportunityMatchEvaluation et de statuts placés dans la couche domaine. Les invariants distinguent suggestion décisive, ambiguïté, contradiction interne, manque de preuve et candidat périmé.
+- Ajout d'une empreinte SHA-256 idempotente fondée sur les versions du candidat, les preuves, le résultat et la version de l'évaluateur ; l'identifiant d'audit et l'heure de retry sont exclus.
+- Ajout de la table append-only opportunity_match_evaluations par la migration 0014_match_evaluation_history. Elle référence les versions exactes du Source Item et de l'opportunité canonique, valide les combinaisons statut/résultat, borne les scores et compteurs, et impose une empreinte unique.
+- Le repository SQL utilise INSERT ... ON CONFLICT DO NOTHING pour garantir l'insertion unique sous retries concurrents. La lecture reconstruit l'objet candidat et repasse par les validations métier.
+- Ajout du cas d'utilisation RecordOpportunityMatchEvaluation et de son contrat de résultat. Une même empreinte retourne l'évaluation existante ; une version de politique différente crée un nouvel enregistrement.
+- Le worker persiste désormais toutes les évaluations immédiatement après leur calcul et avant l'éventuelle écriture d'une décision SAME_OPPORTUNITY ou DISTINCT_OPPORTUNITY. Les métriques distinguent les évaluations créées et réutilisées.
+- Le test PostgreSQL de cycle de vie matching couvre l'enregistrement, le duplicate no-op et une nouvelle version de politique. Il est conditionné à EVENTLINK_TEST_DATABASE_URL et n'a pas été exécuté sur PostgreSQL dans cette session.
+
+### Vérifications ciblées
+
+- Matching, use case d'enregistrement, repository SQL et worker : 129 tests ciblés réussis avant la dernière validation globale ; les tests d'intégration PostgreSQL restent ignorés faute d'URL disponible.
+- Ruff lint/format et Pyright strict : succès ; 326 fichiers déjà formatés, 0 erreur, 0 avertissement, 0 information.
+- Contrôle global scripts/quality/check_all.sh : **762 tests réussis, 10 ignorés**, couverture **87,41 %** ; verrou des dépendances et génération Alembic offline upgrade/downgrade réussis.
+- Les 10 tests ignorés exigent EVENTLINK_TEST_DATABASE_URL vers une base dédiée _test ; les tests d'intégration PostgreSQL, notamment l'idempotence réelle de la nouvelle table, restent à exécuter depuis un runner connecté.
+- La migration 0014 n'est pas appliquée à la base active. Aucun service n'a été redémarré et aucun push n'a été effectué.
