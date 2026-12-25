@@ -20,6 +20,7 @@ from .matching import (
     CannotLinkConstraintRevisionModel,
     MatchCandidateModel,
     OpportunityMatchDecisionModel,
+    OpportunityMatchEvaluationModel,
 )
 from .page_verification import (
     OpportunityPageReviewDecisionModel,
@@ -43,6 +44,7 @@ __all__ = [
     "ExtractedAssertionModel",
     "MatchCandidateModel",
     "OpportunityMatchDecisionModel",
+    "OpportunityMatchEvaluationModel",
     "OpportunityPageReviewDecisionModel",
     "OpportunityPageVerificationModel",
     "SourceAuthorizationModel",

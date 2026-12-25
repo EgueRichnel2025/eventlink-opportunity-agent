@@ -56,6 +56,7 @@ EVENTLINK_DATABASE_URL="$migration_url" UV_LINK_MODE=copy uv run --no-sync \
     > "$migration_check_dir/downgrade.sql"
 
 grep -q 'CREATE TABLE match_candidates' "$migration_check_dir/upgrade.sql"
+grep -q 'CREATE TABLE opportunity_match_evaluations' "$migration_check_dir/upgrade.sql"
 grep -q 'CREATE TABLE opportunity_match_decisions' "$migration_check_dir/upgrade.sql"
 grep -q 'CREATE TABLE cannot_link_constraints' "$migration_check_dir/upgrade.sql"
 grep -q 'CREATE TABLE cannot_link_constraint_revisions' "$migration_check_dir/upgrade.sql"
@@ -76,6 +77,7 @@ grep -q 'fk_match_candidates_source_item_version' "$migration_check_dir/upgrade.
 grep -q 'fk_match_decisions_opportunity_a' "$migration_check_dir/upgrade.sql"
 grep -q 'uq_cannot_link_constraints_active_pair' "$migration_check_dir/upgrade.sql"
 grep -q 'DROP TABLE match_candidates' "$migration_check_dir/downgrade.sql"
+grep -q 'DROP TABLE opportunity_match_evaluations' "$migration_check_dir/downgrade.sql"
 grep -q 'DROP TABLE source_operational_states' "$migration_check_dir/downgrade.sql"
 grep -q 'DROP TABLE source_authorization_versions' "$migration_check_dir/downgrade.sql"
 grep -q 'DROP TABLE source_authorizations' "$migration_check_dir/downgrade.sql"

@@ -290,3 +290,113 @@ class CannotLinkConstraintRevisionModel(Base):
         Uuid(as_uuid=True),
         nullable=True,
     )
+
+
+class OpportunityMatchEvaluationModel(Base):
+    """Append-only evidence evaluation for an exact versioned candidate pair."""
+
+    __tablename__ = "opportunity_match_evaluations"
+    __table_args__ = (
+        UniqueConstraint(
+            "evaluation_fingerprint",
+            name="uq_match_evaluations_fingerprint",
+        ),
+        CheckConstraint(
+            "length(evaluation_fingerprint) = 64",
+            name="ck_match_evaluations_fingerprint_length",
+        ),
+        CheckConstraint(
+            "source_item_version >= 1 AND opportunity_version >= 1",
+            name="ck_match_evaluations_positive_versions",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(retrieval_methods) = 'array' "
+            "AND jsonb_array_length(retrieval_methods) > 0",
+            name="ck_match_evaluations_retrieval_methods",
+        ),
+        CheckConstraint(
+            "retrieval_score IS NULL OR (retrieval_score >= 0 AND retrieval_score <= 1)",
+            name="ck_match_evaluations_retrieval_score",
+        ),
+        CheckConstraint(
+            "status IN ('decisive_same', 'decisive_distinct', 'internal_conflict', "
+            "'uncertain', 'insufficient_evidence', 'stale_candidate')",
+            name="ck_match_evaluations_status",
+        ),
+        CheckConstraint(
+            "suggested_outcome IS NULL OR suggested_outcome IN "
+            "('same_opportunity', 'distinct_opportunity', 'uncertain_match')",
+            name="ck_match_evaluations_suggested_outcome",
+        ),
+        CheckConstraint(
+            "(status = 'decisive_same' AND suggested_outcome = 'same_opportunity') OR "
+            "(status = 'decisive_distinct' AND suggested_outcome = 'distinct_opportunity') OR "
+            "(status IN ('internal_conflict', 'uncertain') "
+            "AND suggested_outcome = 'uncertain_match') OR "
+            "(status IN ('insufficient_evidence', 'stale_candidate') "
+            "AND suggested_outcome IS NULL)",
+            name="ck_match_evaluations_status_outcome",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(basis) = 'array' AND "
+            "((suggested_outcome IS NULL AND jsonb_array_length(basis) = 0) OR "
+            "(suggested_outcome IS NOT NULL AND jsonb_array_length(basis) > 0))",
+            name="ck_match_evaluations_basis_consistency",
+        ),
+        CheckConstraint(
+            "compared_source_item_count >= 0",
+            name="ck_match_evaluations_nonnegative_source_count",
+        ),
+        CheckConstraint(
+            "length(btrim(rationale)) > 0 AND length(btrim(evaluation_version)) > 0",
+            name="ck_match_evaluations_audit_text",
+        ),
+        ForeignKeyConstraint(
+            ["source_item_id", "source_item_version"],
+            ["source_item_versions.source_item_id", "source_item_versions.version"],
+            name="fk_match_evaluations_source_item_version",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["opportunity_id", "opportunity_version"],
+            [
+                "canonical_opportunity_versions.opportunity_id",
+                "canonical_opportunity_versions.version",
+            ],
+            name="fk_match_evaluations_opportunity_version",
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "ix_match_evaluations_source_version_time",
+            "source_item_id",
+            "source_item_version",
+            "evaluated_at",
+        ),
+        Index(
+            "ix_match_evaluations_opportunity_version_time",
+            "opportunity_id",
+            "opportunity_version",
+            "evaluated_at",
+        ),
+    )
+
+    evaluation_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    evaluation_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_item_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    source_item_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    opportunity_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    opportunity_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    retrieval_methods: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    retrieval_version: Mapped[str] = mapped_column(String(128), nullable=False)
+    candidate_retrieved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    retrieval_score: Mapped[Decimal | None] = mapped_column(Numeric(20, 18), nullable=True)
+    evaluation_version: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    suggested_outcome: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    basis: Mapped[list[dict[str, object]]] = mapped_column(JSONB, nullable=False)
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    compared_source_item_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
