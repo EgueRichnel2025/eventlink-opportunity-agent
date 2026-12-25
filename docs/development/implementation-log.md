@@ -1144,3 +1144,10 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Pyright ciblé : 0 erreur, 0 avertissement, 0 information.
 - Le contrôle global précédent reste valide pour la tranche précédente : 691 tests réussis, 10 tests PostgreSQL ignorés, couverture 87,21 %. Il doit être relancé après cette extension avant de considérer la tranche globale terminée.
 - Aucun schéma ni migration modifiés ; aucune source n'a été enregistrée, approuvée ou activée ; aucun service Compose n'a été redémarré ; aucun push n'a été effectué.
+
+### Validation globale après projection de l'état opérationnel — 25 décembre 2026
+
+- Exécution de scripts/quality/check_all.sh après l'intégration de la santé dans la liste du registre : **694 tests réussis, 10 ignorés**, couverture **87,24 %**.
+- Ruff lint : succès ; Ruff format : 314 fichiers déjà formatés ; Pyright strict : 0 erreur, 0 avertissement, 0 information.
+- Contrôle de verrou des dépendances et génération Alembic offline upgrade/downgrade : succès.
+- Les 10 tests ignorés sont les tests PostgreSQL d'intégration, car EVENTLINK_TEST_DATABASE_URL n'est pas configuré dans l'environnement d'exécution. Le test d'intégration qui couvre la pagination et les filtres du registre est présent mais n'a pas été exécuté contre PostgreSQL dans cette session.
