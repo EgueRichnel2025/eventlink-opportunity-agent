@@ -1387,3 +1387,29 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Tests ciblés sur le cas d'utilisation, le worker de connecteurs et le repository : 65 réussis.
 - Ruff lint et format : succès. Pyright strict : 0 erreur, 0 avertissement, 0 information.
 - Le contrôle qualité global sera relancé après cette tranche. Les tests exigeant une base PostgreSQL dédiée restent soumis à EVENTLINK_TEST_DATABASE_URL ; aucune base active n'est utilisée.
+
+
+## 26 décembre 2026 — déclenchement indépendant des dossiers prêts
+
+### Fonctionnalité ajoutée
+
+- Ajout d'un acteur Dramatiq nommé reevaluate_ready_match_resolution_cases sur la queue source-connectors. Il ouvre uniquement les ressources PostgreSQL nécessaires au cas d'utilisation, utilise les assertions persistées et les versions de politique des extracteurs déjà supportées, et ferme toujours le moteur. Il ne construit pas de registre de sources, ne contacte aucun endpoint HTTP et propage les erreurs techniques pour permettre les retries bornés du broker.
+- Le runner APScheduler peut maintenant envoyer périodiquement l'acteur. L'intervalle SOURCE_AUTOMATION_MATCH_RESOLUTION_INTERVAL_SECONDS reste optionnel (60 à 86 400 secondes) et désactivé par défaut ; la taille du lot SOURCE_AUTOMATION_MATCH_RESOLUTION_LIMIT est bornée à 1–100 et vaut 50 par défaut.
+- L'intervalle de réévaluation peut être activé même sans source connector configurée : le scheduler crée alors uniquement le job d'identité. Les jobs health/discovery existants restent inchangés pour les sources explicitement configurées.
+- Le scheduler n'exécute aucun SQL : il publie un message. Le travail de base de données est exécuté dans le processus Dramatiq, avec isolation de boucle asyncio et fermeture du moteur à chaque livraison. Le déclenchement après projection canonique réussie reste également en place.
+- Aucun intervalle n'est activé implicitement, aucune source n'est activée et aucune collecte externe n'est introduite.
+
+### Vérifications ciblées
+
+- Tests de configuration, scheduler et acteur : 24 réussis.
+- Ruff lint/format : succès ; Pyright strict : 0 erreur, 0 avertissement, 0 information.
+- Le contrôle global sera relancé après l'intégration de cette tranche.
+
+
+### Équité du dépilage READY et historique des reports
+
+- Les dossiers qui ne peuvent pas être traités de façon décisive parce que le rattachement canonique est ambigu ou parce qu'une contrainte CANNOT_LINK bloque la décision restent READY, mais ne peuvent plus monopoliser la première page.
+- Le domaine expose defer_reevaluation : il conserve le statut, le snapshot d'évaluation, la condition de reprise et les métadonnées d'ouverture/clôture ; seule la révision et updated_at avancent.
+- Le repository relit le dossier sous verrou FOR UPDATE puis applique le compare-and-swap de révision et ajoute l'événement append-only reevaluation_deferred. Le tri par updated_at fait alors passer les dossiers reportés derrière les autres dossiers READY.
+- La migration 0018_match_resolution_deferred_attempts étend uniquement la contrainte des types d'événements. Son downgrade remappe reevaluation_deferred en evidence_changed avant de restaurer la contrainte précédente.
+- Les tests domaine, application et repository vérifient le statut/évaluation invariants, la révision de report et le verrou de ligne.
