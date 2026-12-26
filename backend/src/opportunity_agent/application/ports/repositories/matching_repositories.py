@@ -101,6 +101,14 @@ class OpportunityMatchResolutionCaseRepository(Protocol):
         """Return dormant cases waiting for relevant evidence to change."""
         ...
 
+    async def list_ready_for_reevaluation(
+        self,
+        *,
+        limit: int,
+    ) -> tuple[OpportunityMatchResolutionCase, ...]:
+        """Return one bounded, oldest-first page of cases ready for fresh evaluation."""
+        ...
+
     async def count_waiting_for_evidence(self) -> int:
         """Return the total number of cases currently waiting for evidence."""
         ...

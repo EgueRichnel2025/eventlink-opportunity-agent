@@ -604,6 +604,35 @@ def test_match_evaluation_row_round_trips_candidate_and_evidence() -> None:
 
 
 @pytest.mark.asyncio
+async def test_resolution_case_repository_lists_ready_cases_with_a_bounded_query() -> None:
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(all=Mock(return_value=[])))
+    )
+    repository = SqlAlchemyOpportunityMatchResolutionCaseRepository(session)
+
+    cases = await repository.list_ready_for_reevaluation(limit=25)
+
+    assert cases == ()
+    statement = session.execute.call_args.args[0]
+    compiled = str(
+        statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert "ready_for_reevaluation" in compiled
+    assert "opportunity_match_resolution_cases.updated_at" in compiled
+    assert "LIMIT" in compiled
+
+
+@pytest.mark.parametrize("limit", [0, -1, 101, True])
+async def test_resolution_case_repository_rejects_invalid_ready_page_size(limit) -> None:
+    repository = SqlAlchemyOpportunityMatchResolutionCaseRepository(SimpleNamespace())
+    with pytest.raises(ValueError, match="between 1 and 100"):
+        await repository.list_ready_for_reevaluation(limit=limit)
+
+
+@pytest.mark.asyncio
 async def test_match_evaluation_repository_inserts_once_using_fingerprint_conflict_target() -> None:
     evaluation = make_evaluation()
     session = SimpleNamespace(

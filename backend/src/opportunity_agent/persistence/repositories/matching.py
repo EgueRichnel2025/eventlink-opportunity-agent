@@ -1112,6 +1112,37 @@ class SqlAlchemyOpportunityMatchResolutionCaseRepository(OpportunityMatchResolut
             for case_model, evaluation_model in result.all()
         )
 
+    async def list_ready_for_reevaluation(
+        self,
+        *,
+        limit: int,
+    ) -> tuple[OpportunityMatchResolutionCase, ...]:
+        """Return a bounded page of ready cases in deterministic oldest-first order."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Ready resolution case limit must be between 1 and 100.")
+        statement = (
+            select(OpportunityMatchResolutionCaseModel, OpportunityMatchEvaluationModel)
+            .join(
+                OpportunityMatchEvaluationModel,
+                OpportunityMatchEvaluationModel.evaluation_id
+                == OpportunityMatchResolutionCaseModel.current_evaluation_id,
+            )
+            .where(
+                OpportunityMatchResolutionCaseModel.status
+                == MatchResolutionCaseStatus.READY_FOR_REEVALUATION.value
+            )
+            .order_by(
+                OpportunityMatchResolutionCaseModel.updated_at,
+                OpportunityMatchResolutionCaseModel.case_id,
+            )
+            .limit(limit)
+        )
+        result = await self._session.execute(statement)
+        return tuple(
+            _resolution_case_from_models(case_model, evaluation_model)
+            for case_model, evaluation_model in result.all()
+        )
+
     async def count_waiting_for_evidence(self) -> int:
         statement = (
             select(func.count())
