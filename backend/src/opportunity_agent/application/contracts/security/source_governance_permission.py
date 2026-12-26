@@ -4,7 +4,7 @@ from enum import StrEnum
 
 
 class SourceGovernancePermission(StrEnum):
-    """Sensitive source governance actions, separate from source usage permissions."""
+    """Sensitive administrative actions, separate from source usage permissions."""
 
     VIEW_SOURCE_REGISTRY = "VIEW_SOURCE_REGISTRY"
     VIEW_SOURCE_REGISTRY_HISTORY = "VIEW_SOURCE_REGISTRY_HISTORY"
@@ -15,4 +15,5 @@ class SourceGovernancePermission(StrEnum):
     SUSPEND_SOURCE = "SUSPEND_SOURCE"
     REJECT_SOURCE = "REJECT_SOURCE"
     REVIEW_OPPORTUNITY_PAGE = "REVIEW_OPPORTUNITY_PAGE"
+    REVIEW_OFFICIAL_OPPORTUNITY_PAGE = "REVIEW_OFFICIAL_OPPORTUNITY_PAGE"
     VIEW_OPPORTUNITY_PAGE_VERIFICATIONS = "VIEW_OPPORTUNITY_PAGE_VERIFICATIONS"

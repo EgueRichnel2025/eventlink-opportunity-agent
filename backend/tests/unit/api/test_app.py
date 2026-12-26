@@ -44,6 +44,17 @@ async def test_api_liveness_and_unconfigured_oidc_fail_closed(
             )
             assert unauthenticated.status_code == 401
 
+            unauthenticated_review = await client.post(
+                "/api/v1/admin/opportunity-page-reviews",
+                json={
+                    "rss_source_id": "00000000-0000-7000-8000-000000000101",
+                    "source_item_id": "00000000-0000-7000-8000-000000000102",
+                    "source_item_version": 1,
+                    "provider_page_url": "https://provider.example.test/opportunity",
+                },
+            )
+            assert unauthenticated_review.status_code == 401
+
             unverified = await client.post(
                 "/api/v1/admin/sources",
                 headers={"Authorization": "Bearer not-a-real-token"},
@@ -68,6 +79,7 @@ def test_openapi_exposes_authorization_code_flow_for_swagger_pkce(
     )
     app = create_app()
     schema = app.openapi()
+    assert "/api/v1/admin/opportunity-page-reviews" in schema["paths"]
     schemes = schema["components"]["securitySchemes"]
     oauth = schemes["OAuth2AuthorizationCodeBearer"]
     assert oauth["type"] == "oauth2"

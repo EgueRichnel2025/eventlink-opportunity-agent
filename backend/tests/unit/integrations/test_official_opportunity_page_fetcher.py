@@ -118,6 +118,22 @@ async def test_rejects_non_html_response() -> None:
 
 
 @pytest.mark.asyncio
+async def test_rejects_xhtml_when_only_text_html_is_governance_approved() -> None:
+    adapter, client = fetcher(
+        lambda request: httpx.Response(
+            200,
+            headers={"content-type": "application/xhtml+xml"},
+            content=b"<html><body>Not in the approved MIME scope.</body></html>",
+        )
+    )
+    try:
+        with pytest.raises(ValueError, match="content type"):
+            await adapter.fetch("https://provider.example/opportunity")
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
 async def test_rejects_oversized_response() -> None:
     adapter, client = fetcher(
         lambda request: httpx.Response(

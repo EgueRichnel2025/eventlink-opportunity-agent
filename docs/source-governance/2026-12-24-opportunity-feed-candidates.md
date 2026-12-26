@@ -48,11 +48,48 @@ Security boundary: page requests reject obvious local hostnames, non-public IP l
 
 Offline tests cover page parsing, safe and unsafe link extraction, script suppression, redirects, MIME type, response-size limits, and unsafe page URL rejection. The current local tree passed 561 tests, including all 8 PostgreSQL integration tests against a fresh isolated `eventlink_agent_test` database; Ruff passed and Pyright reported 0 errors, 0 warnings, and 0 informational messages. The existing `eventlink_test` database was left untouched because it records migration `0011_official_page_reviews`, which is not present in this branch; both the production `eventlink` database and the fresh test database report migration `0010_application_fields`.
 
+## Official-page fact extraction and source comparison — 2026-12-24
+
+A deterministic `OfficialOpportunityFactExtractor` now analyzes an `OfficialPageSnapshot` without browser execution or model inference. It extracts only explicitly labelled statements for seven fields: organizer, application deadline, application URL, eligible countries, eligibility description, study level, and funding description. Each extracted fact retains the exact visible quote, page URL, observation timestamp, and a page-local locator. Unlabelled values remain `MISSING`; multiple distinct labelled values become `CONFLICTING`; a deadline statement that cannot be parsed suppresses a single otherwise parseable date rather than silently choosing it. Application URLs are taken only from explicit Apply/Application/Submit-style anchors and must pass HTTPS URL validation.
+
+`compare_official_page_facts` compares the overlapping RSS and provider-page assessments field by field. Exact normalized matches are recorded as `MATCH`; different explicit deadlines are `CONFLICT`; textual, organizer, eligibility, and application-link differences are `REVIEW_REQUIRED`; absent facts are `UNAVAILABLE`. A conflicting RSS or provider assessment cannot be promoted to a match. The result deliberately has no global `verified` flag and must not be treated as proof that the organizer owns the domain, that a country is eligible, or that funding is guaranteed. In particular, country names are preserved as source text and are not yet mapped to a country ontology or checked against a user's nationality/residence.
+
+This extraction/comparison layer is deterministic and currently in-memory only: it does not persist official-page HTML, create source authorization records, change opportunity lifecycle state, or publish candidates. It is not yet wired into the worker's RSS pipeline. Integrating the fetcher, fact extractor, evidence persistence, human review, and a final publication gate remains a separate step. The candidate feeds remain unregistered and inactive.
+
+Offline tests cover explicit extraction for all seven fields, decimal amounts, multiple and unparseable deadlines, application-link selection, URL mismatch review, missing/conflicting evidence, field-level comparison outcomes, and duplicate-assessment rejection.
+
+## Governed official-page review and durable evidence — 2026-12-24
+
+An application use case, `ReviewOfficialOpportunityPage`, composes the bounded page fetcher, labelled fact extractor, domain comparison service, and review repository. It requires four independent usage-policy approvals before any provider-page network request:
+
+- Official provider: `PUBLIC_WEB_PAGE / FETCH_DETAILS / text/html / opportunity_official_provider_verification`.
+- Official provider: `PUBLIC_WEB_PAGE / ANALYZE_CONTENT / text/html / opportunity_official_provider_verification`.
+- Official provider: `PUBLIC_WEB_PAGE / STORE_CONTENT / text/html / opportunity_official_provider_verification`.
+- RSS aggregator: `PUBLIC_FEED / ANALYZE_CONTENT / application/rss+xml / opportunity_discovery` (or the exact method, MIME type, and purpose bound to that feed).
+
+The STORE_CONTENT approval is mandatory because the workflow retains labelled quotations and extracted facts from the provider page. The current workflow accepts only `text/html` so the fetched MIME type exactly matches all three provider scopes; XHTML and other response types are rejected. All four checks happen before the GET.
+
+The use case loads the exact persisted RSS source-item version, verifies that its source identity and media type match the authorized RSS source, and loads the matching versioned assertion batch. A missing batch, wrong source identity, wrong media type, mismatched configured provider hostname, or denied usage scope stops the workflow. Redirects remain disabled. The provider source ID and exact expected hostname must come from trusted, reviewed application configuration; HTTP availability alone does not prove domain ownership.
+
+The review record is appended to `official_opportunity_page_reviews` (Alembic migration `0011_official_page_reviews`). It retains both source IDs, the exact RSS item/version and analyzer tuple, provider URL/hostname and fetch metadata, explicit provider fact values and quotations, and field-level comparison statuses/reasons. It deliberately does not store the raw HTML, the page's full visible text, or duplicate RSS values; those remain traceable through the existing assertion batch. The record is append-only and does not change canonical opportunity status or publish a candidate.
+
+Offline tests cover the four governance preflights, denial of any one scope before network access, RSS item/source/content-type binding, hostname validation, domain invariants, JSONB serialization, repository flush, transaction commit/rollback, PostgreSQL DDL/FK/index generation, and the HTTP request boundary.
+
+The workflow is exposed through an owner-authenticated endpoint: `POST /api/v1/admin/opportunity-page-reviews`. It accepts only `rss_source_id`, `source_item_id`, `source_item_version`, and `provider_page_url`. The caller cannot provide an official source ID, expected hostname, content type, governance purpose, or analyzer versions. The official source ID and hostname are resolved only from the operator-managed `OFFICIAL_OPPORTUNITY_PROVIDERS` JSON allowlist; the RSS source ID and MIME type are resolved from `SOURCE_CONNECTOR_RSS_FEEDS`. A request for an unlisted provider hostname or unconfigured RSS source is rejected before the review service is invoked. The authenticated actor must match the configured project owner, and the four source-use approvals still have to pass inside the application use case.
+
+Example provider allowlist entry (only after the source has been registered and the domain independently reviewed):
+
+```json
+OFFICIAL_OPPORTUNITY_PROVIDERS=[{"source_id":"<registered-official-source-uuid>","hostname":"funder.example.org"}]
+```
+
+Migration `0011_official_page_reviews` has **not** been applied to the production database in this step. No official provider or RSS source was registered or approved; no official page was fetched and no review rows were written. Both candidate RSS feeds remain disabled. Human review and independent domain-ownership validation remain required.
+
 ## Remaining requirements before activating these feeds
 
 1. Verify rights for discovery, storage, and AI processing with an authorized source owner. Register each source through the authenticated governance workflow; registration alone must leave it `REVIEW_REQUIRED`.
 2. Approve only the required scope: `PUBLIC_FEED / DISCOVER / application/rss+xml / opportunity_discovery`, `PUBLIC_FEED / STORE_CONTENT / application/rss+xml / opportunity_discovery`, and a separately reviewed `PUBLIC_FEED / ANALYZE_CONTENT / application/rss+xml / opportunity_discovery`. Add `PUBLIC_FEED / CHECK_HEALTH / application/rss+xml / source_health_monitoring` only when scheduled health probes are intended.
-3. Add an official-provider verification step before treating an aggregator lead as verified. Resolve the original organizer page and confirm the application URL, deadline, eligible countries, study/career level, and funding conditions. The current RSS extractor does not fetch or independently verify those official pages.
+3. Add source-owner/domain-ownership review, validate application endpoints against provider-owned destinations, map eligible countries to a controlled country vocabulary, and confirm study/career level and funding conditions before any user-facing verification decision. A background actor must remain a separate, explicitly approved workflow.
 4. Keep unparseable, missing, or conflicting facts unknown; do not turn an aggregator headline into an eligibility determination.
 5. Run a bounded pilot only after governance approval (one feed page per source). Compare persisted counts, cross-source candidate rates, deadline parsing, and the proportion of leads whose original provider/application pages can be verified before increasing limits.
 

@@ -6,10 +6,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from opportunity_agent.bootstrap.access_tokens import install_access_token_verifier
+from opportunity_agent.bootstrap.official_opportunity_page_reviews import (
+    install_official_opportunity_page_review_api,
+)
 from opportunity_agent.bootstrap.opportunity_catalog import install_opportunity_catalog_api
 from opportunity_agent.bootstrap.source_governance import install_source_governance_api
 from opportunity_agent.configuration import (
     AccessTokenSettings,
+    OfficialOpportunityReviewSettings,
     SourceConnectorSettings,
     SourceGovernanceSettings,
     WorkerRuntimeSettings,
@@ -54,15 +58,25 @@ def create_app() -> FastAPI:
 
     install_access_token_verifier(app, token_settings)
     session_factory = create_async_session_factory(engine)
+    governance_settings = SourceGovernanceSettings()
+    connector_settings = SourceConnectorSettings()
+    provider_settings = OfficialOpportunityReviewSettings()
     install_source_governance_api(
         app,
         session_factory=session_factory,
-        settings=SourceGovernanceSettings(),
+        settings=governance_settings,
     )
     install_opportunity_catalog_api(
         app,
         session_factory=session_factory,
-        settings=SourceConnectorSettings(),
+        settings=connector_settings,
+    )
+    install_official_opportunity_page_review_api(
+        app,
+        session_factory=session_factory,
+        provider_settings=provider_settings,
+        connector_settings=connector_settings,
+        governance_settings=governance_settings,
     )
     app.router.on_shutdown.append(engine.dispose)
 

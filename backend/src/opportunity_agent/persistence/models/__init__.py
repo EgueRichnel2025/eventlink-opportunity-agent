@@ -25,6 +25,7 @@ from .matching import (
     OpportunityMatchResolutionCaseModel,
     OpportunityMatchResolutionCaseRevisionModel,
 )
+from .official_verification import OfficialOpportunityPageReviewModel
 from .page_verification import (
     OpportunityPageReviewDecisionModel,
     OpportunityPageVerificationModel,
@@ -51,6 +52,7 @@ __all__ = [
     "OpportunityMatchEvaluationModel",
     "OpportunityMatchResolutionCaseModel",
     "OpportunityMatchResolutionCaseRevisionModel",
+    "OfficialOpportunityPageReviewModel",
     "OpportunityPageReviewDecisionModel",
     "OpportunityPageVerificationModel",
     "SourceAuthorizationModel",

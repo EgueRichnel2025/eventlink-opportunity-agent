@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from opportunity_agent.application.ports.integrations import OfficialPageSnapshot
+from opportunity_agent.domain.official_verification.entities import OfficialPageSnapshot
 from opportunity_agent.domain.shared.errors import InvalidValueObject
 from opportunity_agent.domain.source_governance.value_objects import normalize_approved_host
 from opportunity_agent.integrations.common.http.public_network_transport import (
@@ -137,7 +137,7 @@ class OfficialOpportunityPageFetcher:
     def __init__(
         self,
         *,
-        allowed_hosts: Iterable[str],
+        allowed_hosts: Iterable[str] | None = None,
         http_client: httpx.AsyncClient | None = None,
         timeout_seconds: float = 10.0,
         max_response_bytes: int = _MAX_RESPONSE_BYTES,
@@ -148,8 +148,12 @@ class OfficialOpportunityPageFetcher:
             raise ValueError("Page response limit must be between 1 KiB and 10 MiB.")
         if http_client is not None and http_client.follow_redirects:
             raise ValueError("Injected page HTTP clients must disable redirects.")
-        self._allowed_hosts = frozenset(_normalize_allowed_host(host) for host in allowed_hosts)
-        if not self._allowed_hosts:
+        self._allowed_hosts = (
+            frozenset(_normalize_allowed_host(host) for host in allowed_hosts)
+            if allowed_hosts is not None
+            else None
+        )
+        if self._allowed_hosts is not None and not self._allowed_hosts:
             raise ValueError("At least one explicitly approved page host is required.")
         self._max_response_bytes = max_response_bytes
         self._client = http_client or httpx.AsyncClient(
@@ -202,14 +206,14 @@ class OfficialOpportunityPageFetcher:
     async def fetch(self, url: str) -> OfficialPageSnapshot:
         requested_url = self.validate_url(url)
         requested_host = urlsplit(requested_url).hostname
-        if (
-            requested_host is None
-            or _normalize_allowed_host(requested_host) not in self._allowed_hosts
+        if requested_host is None or (
+            self._allowed_hosts is not None
+            and _normalize_allowed_host(requested_host) not in self._allowed_hosts
         ):
             raise ValueError("Candidate page host is outside the exact-host allow-list.")
         try:
             async with self._client.stream(
-                "GET", requested_url, headers={"accept": "text/html,application/xhtml+xml"}
+                "GET", requested_url, headers={"accept": "text/html"}
             ) as response:
                 if 300 <= response.status_code < 400:
                     raise ValueError(
@@ -220,7 +224,7 @@ class OfficialOpportunityPageFetcher:
                 content_type = (
                     response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
                 )
-                if content_type not in {"text/html", "application/xhtml+xml"}:
+                if content_type != "text/html":
                     raise ValueError("Provider page content type is not HTML.")
                 content_length = response.headers.get("content-length")
                 if content_length and int(content_length) > self._max_response_bytes:

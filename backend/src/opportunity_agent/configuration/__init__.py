@@ -4,6 +4,8 @@ from .sections import (
     AccessTokenSettings,
     GrantsGovApiSourceSettings,
     MessagingSettings,
+    OfficialOpportunityProviderSettings,
+    OfficialOpportunityReviewSettings,
     RssFeedSourceSettings,
     SourceAutomationSettings,
     SourceConnectorSettings,
@@ -13,6 +15,8 @@ from .sections import (
 
 __all__ = [
     "AccessTokenSettings",
+    "OfficialOpportunityProviderSettings",
+    "OfficialOpportunityReviewSettings",
     "MessagingSettings",
     "SourceAutomationSettings",
     "GrantsGovApiSourceSettings",
