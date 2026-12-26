@@ -21,6 +21,7 @@ from .record_opportunity_match_decision import RecordOpportunityMatchDecisionCom
 from .record_opportunity_match_evaluation import RecordOpportunityMatchEvaluationCommand
 from .record_source_authorization_revision import RecordSourceAuthorizationRevisionCommand
 from .record_source_operational_status import RecordSourceOperationalStatusCommand
+from .reevaluate_ready_match_resolution_cases import ReevaluateReadyMatchResolutionCasesCommand
 from .release_cannot_link_constraint import ReleaseCannotLinkConstraintCommand
 from .sync_match_resolution_case import (
     SynchronizeOpportunityMatchResolutionCaseCommand,
@@ -35,6 +36,7 @@ __all__ = [
     "PersistNormalizedSourceItemCommand",
     "ProjectSourceItemOpportunityCommand",
     "ProcessMatchResolutionEvidenceChangesCommand",
+    "ReevaluateReadyMatchResolutionCasesCommand",
     "GenerateOpportunityMatchCandidatesCommand",
     "RecordOpportunityMatchDecisionCommand",
     "RecordOpportunityMatchEvaluationCommand",

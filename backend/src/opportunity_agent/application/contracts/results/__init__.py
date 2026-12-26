@@ -21,6 +21,9 @@ from .opportunity_page_verification_results import (
     RecordOpportunityPageReviewDecisionResult,
     RecordOpportunityPageVerificationResult,
 )
+from .reevaluate_ready_match_resolution_cases_results import (
+    ReevaluateReadyMatchResolutionCasesResult,
+)
 from .source_authorization_results import RecordSourceAuthorizationRevisionResult
 from .source_connector_results import (
     CheckSourceConnectorHealthResult,
@@ -66,6 +69,7 @@ __all__ = [
     "RecordOpportunityMatchEvaluationResult",
     "SynchronizeOpportunityMatchResolutionCaseResult",
     "ProcessMatchResolutionEvidenceChangesResult",
+    "ReevaluateReadyMatchResolutionCasesResult",
     "RecordSourceAuthorizationRevisionResult",
     "RecordSourceOperationalStatusResult",
     "ReleaseCannotLinkConstraintResult",
