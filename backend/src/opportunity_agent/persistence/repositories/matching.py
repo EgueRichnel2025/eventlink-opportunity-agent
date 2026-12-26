@@ -1112,6 +1112,33 @@ class SqlAlchemyOpportunityMatchResolutionCaseRepository(OpportunityMatchResolut
             for case_model, evaluation_model in result.all()
         )
 
+    async def defer_reevaluation(
+        self,
+        case_id: EntityId,
+        *,
+        at: datetime,
+    ) -> OpportunityMatchResolutionCase | None:
+        """Audit a deferred READY attempt and rotate it behind other ready cases."""
+        result = await self._session.execute(
+            select(OpportunityMatchResolutionCaseModel)
+            .where(OpportunityMatchResolutionCaseModel.case_id == _uuid(case_id))
+            .with_for_update()
+        )
+        model = result.scalar_one_or_none()
+        if model is None:
+            return None
+        current = await self._load_case(model)
+        updated = current.defer_reevaluation(at=at)
+        if updated is current:
+            return current
+        await self._save_transition(
+            current,
+            updated,
+            event_type="reevaluation_deferred",
+            occurred_at=at,
+        )
+        return updated
+
     async def list_ready_for_reevaluation(
         self,
         *,

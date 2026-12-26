@@ -483,3 +483,46 @@ def test_re_evaluating_unchanged_unresolved_evidence_parks_ready_case_again() ->
     assert parked.status is MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE
     assert parked.revision == 3
     assert parked.resume_condition is MatchResolutionResumeCondition.RELEVANT_EVIDENCE_CHANGED
+
+
+def test_deferring_ready_case_keeps_status_and_evaluation_but_advances_fifo_revision() -> None:
+    case = OpportunityMatchResolutionCase.open(
+        make_evaluation(),
+        at=NOW + timedelta(seconds=1),
+    )
+    ready = case.wake_for_relevant_evidence(
+        evidence_changed_at=NOW + timedelta(minutes=1),
+        at=NOW + timedelta(minutes=2),
+    )
+
+    deferred = ready.defer_reevaluation(at=NOW + timedelta(minutes=3))
+
+    assert deferred.status is MatchResolutionCaseStatus.READY_FOR_REEVALUATION
+    assert deferred.current_evaluation is ready.current_evaluation
+    assert deferred.revision == ready.revision + 1
+    assert deferred.updated_at == NOW + timedelta(minutes=3)
+    assert deferred.resume_condition is None
+    assert deferred.closed_at is None
+
+
+def test_deferring_non_ready_case_is_idempotent() -> None:
+    case = OpportunityMatchResolutionCase.open(
+        make_evaluation(),
+        at=NOW + timedelta(seconds=1),
+    )
+
+    assert case.defer_reevaluation(at=NOW + timedelta(minutes=2)) is case
+
+
+def test_deferral_rejects_stale_timestamp() -> None:
+    case = OpportunityMatchResolutionCase.open(
+        make_evaluation(),
+        at=NOW + timedelta(seconds=1),
+    )
+    ready = case.wake_for_relevant_evidence(
+        evidence_changed_at=NOW + timedelta(minutes=1),
+        at=NOW + timedelta(minutes=2),
+    )
+
+    with pytest.raises(InvalidValueObject, match="deferral timestamp is stale"):
+        ready.defer_reevaluation(at=NOW + timedelta(minutes=1))

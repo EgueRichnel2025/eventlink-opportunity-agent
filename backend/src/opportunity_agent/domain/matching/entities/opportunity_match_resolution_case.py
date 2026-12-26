@@ -224,6 +224,23 @@ class OpportunityMatchResolutionCase:
             closure_rationale=None,
         )
 
+    def defer_reevaluation(
+        self,
+        *,
+        at: datetime,
+    ) -> OpportunityMatchResolutionCase:
+        """Keep the READY case open while moving it behind other ready cases."""
+        _require_aware(at)
+        if self.status is not MatchResolutionCaseStatus.READY_FOR_REEVALUATION:
+            return self
+        if at < self.updated_at:
+            raise InvalidValueObject("Resolution case deferral timestamp is stale.")
+        return replace(
+            self,
+            revision=self.revision + 1,
+            updated_at=at,
+        )
+
     def refresh(
         self,
         evaluation: OpportunityMatchEvaluation,

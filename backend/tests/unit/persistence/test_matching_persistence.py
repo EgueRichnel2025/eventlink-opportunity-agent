@@ -21,6 +21,9 @@ from opportunity_agent.domain.matching.entities.opportunity_match_decision impor
 from opportunity_agent.domain.matching.entities.opportunity_match_evaluation import (
     OpportunityMatchEvaluation,
 )
+from opportunity_agent.domain.matching.entities.opportunity_match_resolution_case import (
+    OpportunityMatchResolutionCase,
+)
 from opportunity_agent.domain.matching.value_objects.candidate_retrieval_method import (
     CandidateRetrievalMethod,
 )
@@ -911,3 +914,46 @@ async def test_decision_repository_finds_equivalent_outcome_and_basis() -> None:
     sql = str(statement.compile(dialect=postgresql.dialect()))
     assert "opportunity_match_decisions.opportunity_a_id" in sql
     assert "opportunity_match_decisions.basis" in sql
+
+
+@pytest.mark.asyncio
+async def test_resolution_case_repository_deferral_locks_case_and_appends_fifo_revision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    evaluation = make_evaluation()
+    opened = OpportunityMatchResolutionCase.open(
+        evaluation,
+        at=NOW + timedelta(seconds=1),
+    )
+    ready = opened.wake_for_relevant_evidence(
+        evidence_changed_at=NOW + timedelta(minutes=1),
+        at=NOW + timedelta(minutes=2),
+    )
+    model = SimpleNamespace(case_id=ready.case_id)
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(scalar_one_or_none=Mock(return_value=model)))
+    )
+    repository = SqlAlchemyOpportunityMatchResolutionCaseRepository(session)
+    load_case = AsyncMock(return_value=ready)
+    save_transition = AsyncMock()
+    monkeypatch.setattr(repository, "_load_case", load_case)
+    monkeypatch.setattr(repository, "_save_transition", save_transition)
+
+    deferred = await repository.defer_reevaluation(
+        ready.case_id,
+        at=NOW + timedelta(minutes=3),
+    )
+
+    assert deferred is not None
+    assert deferred.status.value == "ready_for_reevaluation"
+    assert deferred.revision == ready.revision + 1
+    assert deferred.updated_at == NOW + timedelta(minutes=3)
+    statement = session.execute.call_args.args[0]
+    compiled = str(statement.compile(dialect=postgresql.dialect()))
+    assert "FOR UPDATE" in compiled
+    save_transition.assert_awaited_once_with(
+        ready,
+        deferred,
+        event_type="reevaluation_deferred",
+        occurred_at=NOW + timedelta(minutes=3),
+    )

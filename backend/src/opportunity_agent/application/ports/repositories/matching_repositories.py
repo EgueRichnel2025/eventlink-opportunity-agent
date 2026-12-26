@@ -101,6 +101,15 @@ class OpportunityMatchResolutionCaseRepository(Protocol):
         """Return dormant cases waiting for relevant evidence to change."""
         ...
 
+    async def defer_reevaluation(
+        self,
+        case_id: EntityId,
+        *,
+        at: datetime,
+    ) -> OpportunityMatchResolutionCase | None:
+        """Record a deferred READY attempt and move the case behind its peers."""
+        ...
+
     async def list_ready_for_reevaluation(
         self,
         *,

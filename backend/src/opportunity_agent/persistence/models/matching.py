@@ -432,7 +432,7 @@ class OpportunityMatchResolutionCaseModel(Base):
         ),
         CheckConstraint(
             "status IN ('waiting_for_evidence', 'ready_for_reevaluation', "
-            "'resolved', 'superseded')",
+            "'reevaluation_deferred', 'resolved', 'superseded')",
             name="ck_match_resolution_cases_status",
         ),
         CheckConstraint(

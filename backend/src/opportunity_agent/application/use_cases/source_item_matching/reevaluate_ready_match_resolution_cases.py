@@ -25,6 +25,7 @@ from opportunity_agent.domain.matching.value_objects.match_resolution_case_statu
     MatchResolutionCaseStatus,
 )
 from opportunity_agent.domain.shared.errors import InvariantViolation
+from opportunity_agent.domain.shared.identifiers import EntityId
 
 from .evaluate_opportunity_match_candidate import EvaluateOpportunityMatchCandidate
 from .record_opportunity_match_decision import RecordOpportunityMatchDecision
@@ -51,6 +52,12 @@ class ReevaluateReadyMatchResolutionCases:
         self._matching_unit_of_work_factory = matching_unit_of_work_factory
         self._catalog_unit_of_work_factory = catalog_unit_of_work_factory
         self._evaluator_factory = evaluator_factory
+
+    async def _defer_case(self, case_id: EntityId, *, at: datetime) -> None:
+        """Rotate a no-decision case behind its peers to prevent FIFO starvation."""
+        async with self._matching_unit_of_work_factory() as transaction:
+            await transaction.match_resolution_cases.defer_reevaluation(case_id, at=at)
+            await transaction.commit()
 
     async def execute(
         self,
@@ -79,6 +86,7 @@ class ReevaluateReadyMatchResolutionCases:
             if len(source_opportunities) > 1:
                 # Never select a source-side canonical aggregate arbitrarily.
                 ambiguous_count += 1
+                await self._defer_case(case.case_id, at=datetime.now(UTC))
                 continue
             source_opportunity = source_opportunities[0] if source_opportunities else None
 
@@ -156,8 +164,9 @@ class ReevaluateReadyMatchResolutionCases:
                     if error.code != _BLOCKED_BY_CANNOT_LINK:
                         raise
                     # Keep the case READY. A later evidence/constraint change may permit
-                    # a safe decision; this pass must not close a blocked case.
+                    # a safe decision; rotate this attempt behind other READY cases.
                     blocked_count += 1
+                    await self._defer_case(case.case_id, at=datetime.now(UTC))
                     continue
 
             synchronized = await SynchronizeOpportunityMatchResolutionCase(

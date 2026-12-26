@@ -144,6 +144,12 @@ class MemoryCases:
             return ()
         return (self.state.case,)[:limit]
 
+    async def defer_reevaluation(self, case_id, *, at):
+        if self.state.case.case_id != case_id:
+            return None
+        self.state.case = self.state.case.defer_reevaluation(at=at)
+        return self.state.case
+
     async def synchronize(self, evaluation, *, occurred_at, closure_rationale):
         self.state.sync_calls.append(evaluation)
         current = self.state.case
@@ -323,6 +329,8 @@ async def test_ambiguous_source_canonical_link_is_left_ready() -> None:
     assert result.ambiguous_source_case_count == 1
     assert result.processed_case_count == 0
     assert state.case.status is MatchResolutionCaseStatus.READY_FOR_REEVALUATION
+    assert state.case.revision == case.revision + 1
+    assert state.case.updated_at > case.updated_at
     assert evaluator.calls == []
 
 
@@ -338,6 +346,8 @@ async def test_cannot_link_blocked_decision_does_not_close_ready_case() -> None:
     assert result.blocked_decision_count == 1
     assert result.resolved_case_count == 0
     assert state.case.status is MatchResolutionCaseStatus.READY_FOR_REEVALUATION
+    assert state.case.revision == case.revision + 1
+    assert state.case.updated_at > case.updated_at
     assert state.sync_calls == []
 
 
