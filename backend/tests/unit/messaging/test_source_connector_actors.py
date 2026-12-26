@@ -26,8 +26,12 @@ def actors_module():
 def test_actor_declarations_use_dedicated_queue_and_bounded_retries(actors_module) -> None:
     health = actors_module.check_source_connector_health
     discovery = actors_module.discover_source_items
+    reevaluate = actors_module.reevaluate_ready_match_resolution_cases
 
     assert health.queue_name == "source-connectors"
+    assert reevaluate.queue_name == "source-connectors"
+    assert reevaluate.options["max_retries"] == 2
+    assert reevaluate.options["time_limit"] == 180_000
     assert discovery.queue_name == "source-connectors"
     assert health.options["max_retries"] == 2
     assert discovery.options["time_limit"] == 180_000
@@ -185,4 +189,136 @@ async def test_worker_runtime_closes_http_and_database_resources_on_every_exit(
 
     assert lifecycle["resolved_source"] == source_id
     assert lifecycle["registry_closed"] is True
+    assert lifecycle["engine_disposed"] is True
+
+
+def test_match_resolution_actor_validates_batch_limit_before_runtime_setup(
+    actors_module, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+    monkeypatch.setattr(
+        actors_module,
+        "_run_match_resolution_reevaluation",
+        lambda limit: calls.append(limit),
+    )
+    actor = actors_module.reevaluate_ready_match_resolution_cases
+
+    for invalid_limit in (0, 101, True):
+        with pytest.raises(ValueError, match="between 1 and 100"):
+            actor.fn(invalid_limit)
+
+    actor.fn(40)
+    assert calls == [40]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail_workflow", [False, True])
+async def test_scheduled_reevaluation_uses_only_database_and_closes_engine(
+    actors_module,
+    monkeypatch: pytest.MonkeyPatch,
+    fail_workflow: bool,
+) -> None:
+    lifecycle = {"engine_disposed": False, "received_limit": None}
+
+    class FakeRuntimeSettings:
+        def require_database_url(self):
+            return "postgresql+psycopg://worker:test@db.example.test/eventlink"
+
+        def create_pool_settings(self):
+            return object()
+
+    class FakeEngine:
+        async def dispose(self):
+            lifecycle["engine_disposed"] = True
+
+    engine = FakeEngine()
+    session_factory = object()
+
+    class FakeResult:
+        ready_case_count = 3
+        processed_case_count = 2
+        resolved_case_count = 1
+        superseded_case_count = 0
+        waiting_case_count = 1
+        blocked_decision_count = 0
+        ambiguous_source_case_count = 1
+
+    class FakeWorkflow:
+        def __init__(
+            self,
+            *,
+            matching_unit_of_work_factory,
+            catalog_unit_of_work_factory,
+            evaluator_factory,
+        ):
+            lifecycle["matching_uow"] = matching_unit_of_work_factory()
+            lifecycle["catalog_uow"] = catalog_unit_of_work_factory()
+            lifecycle["evaluator"] = evaluator_factory()
+
+        async def execute(self, command):
+            lifecycle["received_limit"] = command.limit
+            if fail_workflow:
+                raise RuntimeError("simulated database processing failure")
+            return FakeResult()
+
+    monkeypatch.setattr(actors_module, "WorkerRuntimeSettings", FakeRuntimeSettings)
+    monkeypatch.setattr(actors_module, "create_postgres_async_engine", lambda *a, **k: engine)
+    monkeypatch.setattr(
+        actors_module,
+        "create_async_session_factory",
+        lambda received_engine: session_factory,
+    )
+    monkeypatch.setattr(
+        actors_module,
+        "SqlAlchemyMatchingUnitOfWork",
+        lambda received_factory: ("matching", received_factory),
+    )
+    monkeypatch.setattr(
+        actors_module,
+        "SqlAlchemyCatalogUnitOfWork",
+        lambda received_factory: ("catalog", received_factory),
+    )
+    monkeypatch.setattr(
+        actors_module,
+        "SqlAlchemySourceAssertionUnitOfWork",
+        lambda received_factory: ("assertions", received_factory),
+    )
+
+    class FakeEvaluator:
+        def __init__(self, **kwargs):
+            lifecycle["evaluator_kwargs"] = kwargs
+
+    monkeypatch.setattr(actors_module, "EvaluateOpportunityMatchCandidate", FakeEvaluator)
+    monkeypatch.setattr(actors_module, "ReevaluateReadyMatchResolutionCases", FakeWorkflow)
+
+    def unexpected_source_setup(*args, **kwargs):
+        raise AssertionError("Scheduled case re-evaluation must not configure source connectors.")
+
+    monkeypatch.setattr(actors_module, "SourceConnectorSettings", unexpected_source_setup)
+    monkeypatch.setattr(actors_module, "SourceConnectorTaskService", unexpected_source_setup)
+
+    if fail_workflow:
+        with pytest.raises(RuntimeError, match="simulated database processing failure"):
+            await actors_module._execute_match_resolution_reevaluation(30)
+    else:
+        result = await actors_module._execute_match_resolution_reevaluation(30)
+        assert result == {
+            "status": "completed",
+            "ready_case_count": 3,
+            "processed_case_count": 2,
+            "resolved_case_count": 1,
+            "superseded_case_count": 0,
+            "waiting_case_count": 1,
+            "blocked_decision_count": 0,
+            "ambiguous_source_case_count": 1,
+        }
+
+    assert lifecycle["received_limit"] == 30
+    assert lifecycle["matching_uow"] == ("matching", session_factory)
+    assert lifecycle["catalog_uow"] == ("catalog", session_factory)
+    assert lifecycle["evaluator"] is not None
+    assert set(lifecycle["evaluator_kwargs"]["assertion_extractors"]) == {
+        "grants-gov-api-v1",
+        "rss-atom-feed-v1",
+    }
     assert lifecycle["engine_disposed"] is True

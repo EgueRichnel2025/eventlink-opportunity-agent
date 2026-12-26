@@ -14,6 +14,12 @@ broker = configure_rabbitmq_broker(MessagingSettings())
 from opportunity_agent.messaging.actors import (  # noqa: E402
     check_source_connector_health,
     discover_source_items,
+    reevaluate_ready_match_resolution_cases,
 )
 
-__all__ = ["broker", "check_source_connector_health", "discover_source_items"]
+__all__ = [
+    "broker",
+    "check_source_connector_health",
+    "discover_source_items",
+    "reevaluate_ready_match_resolution_cases",
+]
