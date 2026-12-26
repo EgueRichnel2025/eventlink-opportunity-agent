@@ -62,6 +62,8 @@ def test_source_automation_defaults_are_bounded_and_explicit() -> None:
     assert settings.initial_discovery_delay_seconds == 60
     assert settings.discovery_purpose == "opportunity_discovery"
     assert settings.discovery_limit == 25
+    assert settings.match_resolution_interval_seconds is None
+    assert settings.match_resolution_limit == 50
 
 
 def test_source_automation_rejects_invalid_intervals_and_wildcard_purpose() -> None:
@@ -71,3 +73,20 @@ def test_source_automation_rejects_invalid_intervals_and_wildcard_purpose() -> N
         SourceAutomationSettings(discovery_interval_seconds=86401)
     with pytest.raises(ValidationError):
         SourceAutomationSettings(discovery_purpose="*")
+
+
+def test_match_resolution_schedule_settings_are_opt_in_and_bounded() -> None:
+    settings = SourceAutomationSettings(
+        match_resolution_interval_seconds=600,
+        match_resolution_limit=20,
+    )
+
+    assert settings.match_resolution_interval_seconds == 600
+    assert settings.match_resolution_limit == 20
+
+    with pytest.raises(ValidationError):
+        SourceAutomationSettings(match_resolution_interval_seconds=30)
+    with pytest.raises(ValidationError):
+        SourceAutomationSettings(match_resolution_interval_seconds=86401)
+    with pytest.raises(ValidationError):
+        SourceAutomationSettings(match_resolution_limit=101)

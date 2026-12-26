@@ -1,4 +1,4 @@
-"""APScheduler jobs that enqueue health and discovery messages into RabbitMQ."""
+"""APScheduler jobs that enqueue connector and identity-resolution work into RabbitMQ."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
@@ -25,6 +25,14 @@ class DiscoveryTaskDispatcher(Protocol):
         ...
 
 
+class MatchResolutionTaskDispatcher(Protocol):
+    """Identity-resolution actor signature required by the scheduler."""
+
+    def send(self, limit: int) -> object:
+        """Publish one bounded ready-case re-evaluation message."""
+        ...
+
+
 def _enqueue_discovery(
     task: DiscoveryTaskDispatcher,
     source_id: str,
@@ -41,6 +49,7 @@ def build_source_connector_scheduler(
     health_task: HealthTaskDispatcher,
     discovery_task: DiscoveryTaskDispatcher,
     settings: SourceAutomationSettings,
+    match_resolution_task: MatchResolutionTaskDispatcher | None = None,
     now: datetime | None = None,
 ) -> BlockingScheduler:
     """Build (but do not start) the standalone scheduler for configured source IDs.
@@ -49,8 +58,15 @@ def build_source_connector_scheduler(
     delay so that an initial health result can be recorded first. All actual I/O and
     governance checks execute in Dramatiq workers, not in the scheduler process.
     """
-    if not source_ids:
-        raise ValueError("At least one source connector must be configured for scheduling.")
+    if not source_ids and settings.match_resolution_interval_seconds is None:
+        raise ValueError(
+            "At least one source connector must be configured unless the match-resolution "
+            "schedule is enabled."
+        )
+    if settings.match_resolution_interval_seconds is not None and match_resolution_task is None:
+        raise ValueError(
+            "A match-resolution task dispatcher is required when its schedule is enabled."
+        )
     scheduled_at = now or datetime.now(UTC)
     if scheduled_at.tzinfo is None or scheduled_at.utcoffset() is None:
         raise ValueError("Scheduler reference time must be timezone-aware.")
@@ -90,11 +106,27 @@ def build_source_connector_scheduler(
             misfire_grace_time=settings.misfire_grace_seconds,
             replace_existing=True,
         )
+    if settings.match_resolution_interval_seconds is not None:
+        assert match_resolution_task is not None
+        scheduler.add_job(  # pyright: ignore[reportUnknownMemberType]
+            match_resolution_task.send,
+            trigger="interval",
+            seconds=settings.match_resolution_interval_seconds,
+            args=(settings.match_resolution_limit,),
+            id="match-resolution-reevaluation",
+            name="Re-evaluate evidence-ready identity cases",
+            next_run_time=scheduled_at,
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=settings.misfire_grace_seconds,
+            replace_existing=True,
+        )
     return scheduler
 
 
 __all__ = [
     "DiscoveryTaskDispatcher",
     "HealthTaskDispatcher",
+    "MatchResolutionTaskDispatcher",
     "build_source_connector_scheduler",
 ]

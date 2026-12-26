@@ -89,3 +89,61 @@ def test_scheduler_rejects_naive_reference_time() -> None:
             settings=SourceAutomationSettings(),
             now=datetime(2026, 12, 15, 12, 0),
         )
+
+
+def test_scheduler_adds_opt_in_match_resolution_job() -> None:
+    match_resolution_task = Mock()
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
+    settings = SourceAutomationSettings(
+        match_resolution_interval_seconds=300,
+        match_resolution_limit=40,
+    )
+
+    scheduler = build_source_connector_scheduler(
+        source_ids=(new_entity_id(),),
+        health_task=Mock(),
+        discovery_task=Mock(),
+        match_resolution_task=match_resolution_task,
+        settings=settings,
+        now=now,
+    )
+
+    job = scheduler.get_job("match-resolution-reevaluation")
+    assert job is not None
+    assert job.next_run_time == now
+    assert job.trigger.interval.total_seconds() == 300
+    assert job.args == (40,)
+    assert job.max_instances == 1
+    assert job.coalesce is True
+
+    job.func(*job.args)
+    match_resolution_task.send.assert_called_once_with(40)
+
+
+def test_scheduler_can_run_match_resolution_without_configured_sources() -> None:
+    match_resolution_task = Mock()
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
+
+    scheduler = build_source_connector_scheduler(
+        source_ids=(),
+        health_task=Mock(),
+        discovery_task=Mock(),
+        match_resolution_task=match_resolution_task,
+        settings=SourceAutomationSettings(match_resolution_interval_seconds=600),
+        now=now,
+    )
+
+    jobs = scheduler.get_jobs()
+    assert len(jobs) == 1
+    assert jobs[0].id == "match-resolution-reevaluation"
+    assert jobs[0].args == (50,)
+
+
+def test_scheduler_requires_resolution_dispatcher_when_schedule_is_enabled() -> None:
+    with pytest.raises(ValueError, match="dispatcher is required"):
+        build_source_connector_scheduler(
+            source_ids=(new_entity_id(),),
+            health_task=Mock(),
+            discovery_task=Mock(),
+            settings=SourceAutomationSettings(match_resolution_interval_seconds=300),
+        )

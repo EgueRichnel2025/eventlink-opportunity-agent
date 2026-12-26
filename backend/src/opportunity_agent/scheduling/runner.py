@@ -25,13 +25,14 @@ logger = logging.getLogger(__name__)
 
 
 def main() -> None:
-    """Configure RabbitMQ and start interval jobs for the operator allowlist."""
+    """Configure RabbitMQ and start operator-configured connector/resolution jobs."""
     configure_rabbitmq_broker(MessagingSettings())
 
     # Import actors only after the process-wide RabbitMQ broker has been installed.
     from opportunity_agent.messaging.actors import (  # noqa: PLC0415
         check_source_connector_health,
         discover_source_items,
+        reevaluate_ready_match_resolution_cases,
     )
 
     registry = SourceConnectorSettings().create_registry()
@@ -39,21 +40,28 @@ def main() -> None:
         configured_sources = registry.source_ids
     finally:
         asyncio.run(registry.aclose())
-    if not configured_sources:
+    automation_settings = SourceAutomationSettings()
+    if not configured_sources and automation_settings.match_resolution_interval_seconds is None:
         raise RuntimeError(
-            "SOURCE_CONNECTOR_RSS_FEEDS must contain at least one connector before "
-            "the scheduler can start."
+            "Configure SOURCE_CONNECTOR_RSS_FEEDS or enable "
+            "SOURCE_AUTOMATION_MATCH_RESOLUTION_INTERVAL_SECONDS before the scheduler starts."
         )
 
     scheduler = build_source_connector_scheduler(
         source_ids=configured_sources,
         health_task=check_source_connector_health,
         discovery_task=discover_source_items,
-        settings=SourceAutomationSettings(),
+        settings=automation_settings,
+        match_resolution_task=reevaluate_ready_match_resolution_cases,
     )
     logger.info(
-        "Starting source connector scheduler.",
-        extra={"configured_source_count": len(configured_sources)},
+        "Starting opportunity automation scheduler.",
+        extra={
+            "configured_source_count": len(configured_sources),
+            "match_resolution_schedule_enabled": (
+                automation_settings.match_resolution_interval_seconds is not None
+            ),
+        },
     )
     try:
         scheduler.start()  # pyright: ignore[reportUnknownMemberType]

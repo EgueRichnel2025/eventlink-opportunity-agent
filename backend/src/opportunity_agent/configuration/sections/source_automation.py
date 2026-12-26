@@ -15,6 +15,8 @@ class SourceAutomationSettings(BaseSettings):
     discovery_purpose: str = "opportunity_discovery"
     discovery_limit: int = Field(default=25, ge=1, le=100)
     misfire_grace_seconds: int = Field(default=120, ge=1, le=3600)
+    match_resolution_interval_seconds: int | None = Field(default=None, ge=60, le=86400)
+    match_resolution_limit: int = Field(default=50, ge=1, le=100)
 
     @field_validator("discovery_purpose")
     @classmethod
