@@ -813,6 +813,22 @@ async def test_source_worker_generates_match_candidates_after_successful_project
             captured["evidence_change_command"] = command
             return SimpleNamespace(processed_event_count=2, woken_case_count=3)
 
+    class ReadyCaseReevaluationWorkflow:
+        def __init__(self, **kwargs):
+            captured["ready_case_reevaluation_workflow"] = kwargs
+
+        async def execute(self, command):
+            captured["ready_case_reevaluation_command"] = command
+            return SimpleNamespace(
+                ready_case_count=0,
+                processed_case_count=0,
+                resolved_case_count=0,
+                superseded_case_count=0,
+                waiting_case_count=0,
+                blocked_decision_count=0,
+                ambiguous_source_case_count=0,
+            )
+
     monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
     monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
     monkeypatch.setattr(task_module, "ProjectSourceItemOpportunity", ProjectionWorkflow)
@@ -833,6 +849,11 @@ async def test_source_worker_generates_match_candidates_after_successful_project
         task_module,
         "ProcessMatchResolutionEvidenceChanges",
         EvidenceChangeWorkflow,
+    )
+    monkeypatch.setattr(
+        task_module,
+        "ReevaluateReadyMatchResolutionCases",
+        ReadyCaseReevaluationWorkflow,
     )
     monkeypatch.setattr(task_module, "EvaluateSourceUsage", lambda unit_of_work: "evaluator")
     monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", lambda factory: "catalog-uow")
@@ -862,6 +883,10 @@ async def test_source_worker_generates_match_candidates_after_successful_project
     assert captured["matching_uow"] == "matching-uow"
     assert captured["evidence_change_uow"] == "matching-uow"
     assert captured["evidence_change_command"].limit == 50
+    assert captured["ready_case_reevaluation_command"].limit == 50
+    assert "matching_unit_of_work_factory" in captured["ready_case_reevaluation_workflow"]
+    assert "catalog_unit_of_work_factory" in captured["ready_case_reevaluation_workflow"]
+    assert "evaluator_factory" in captured["ready_case_reevaluation_workflow"]
     command = captured["candidate_command"]
     assert command.source_item_id == source_item.source_item_id
     assert command.source_item_version == source_item.version

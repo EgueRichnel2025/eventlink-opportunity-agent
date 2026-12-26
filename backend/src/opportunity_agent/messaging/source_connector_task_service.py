@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from opportunity_agent.application.contracts.commands import (
     ProcessMatchResolutionEvidenceChangesCommand,
+    ReevaluateReadyMatchResolutionCasesCommand,
 )
 from opportunity_agent.application.contracts.commands.check_source_connector_health import (
     CheckSourceConnectorHealthCommand,
@@ -85,6 +86,7 @@ from opportunity_agent.application.use_cases.source_item_matching import (
     ProcessMatchResolutionEvidenceChanges,
     RecordOpportunityMatchDecision,
     RecordOpportunityMatchEvaluation,
+    ReevaluateReadyMatchResolutionCases,
     SynchronizeOpportunityMatchResolutionCase,
 )
 from opportunity_agent.domain.matching.value_objects.decision_authority import DecisionAuthority
@@ -216,6 +218,37 @@ class SourceConnectorTaskService:
                 OpportunityProjectionOutcome.UPDATED,
                 OpportunityProjectionOutcome.UNCHANGED,
             }:
+                reevaluation_result = await ReevaluateReadyMatchResolutionCases(
+                    matching_unit_of_work_factory=lambda: SqlAlchemyMatchingUnitOfWork(
+                        self._session_factory
+                    ),
+                    catalog_unit_of_work_factory=self._unit_of_work,
+                    evaluator_factory=lambda: EvaluateOpportunityMatchCandidate(
+                        catalog_unit_of_work=self._unit_of_work(),
+                        source_assertion_unit_of_work=SqlAlchemySourceAssertionUnitOfWork(
+                            self._session_factory
+                        ),
+                        assertion_extractors={
+                            "grants-gov-api-v1": GrantsGovMetadataExtractor(),
+                            "rss-atom-feed-v1": RssOpportunityMetadataExtractor(),
+                        },
+                    ),
+                ).execute(ReevaluateReadyMatchResolutionCasesCommand(limit=50))
+                if reevaluation_result.ready_case_count:
+                    logger.info(
+                        "Re-evaluated durable identity cases after source-evidence wakeups.",
+                        extra={
+                            "ready_case_count": reevaluation_result.ready_case_count,
+                            "processed_case_count": reevaluation_result.processed_case_count,
+                            "resolved_case_count": reevaluation_result.resolved_case_count,
+                            "superseded_case_count": reevaluation_result.superseded_case_count,
+                            "waiting_case_count": reevaluation_result.waiting_case_count,
+                            "blocked_decision_count": reevaluation_result.blocked_decision_count,
+                            "ambiguous_source_case_count": (
+                                reevaluation_result.ambiguous_source_case_count
+                            ),
+                        },
+                    )
                 if projection_result.opportunity.application_url is not None:
                     await self.inspect_application_page(
                         opportunity_id=projection_result.opportunity.opportunity_id,
