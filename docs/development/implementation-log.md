@@ -1366,3 +1366,24 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Alembic génère hors ligne l'upgrade complet jusqu'à `0016_match_resolution_evidence_wakeups` et le downgrade jusqu'à la base vierge. Le downgrade adapte les révisions READY vers WAITING avant de retirer l'outbox.
 - Les 10 tests ignorés exigent `EVENTLINK_TEST_DATABASE_URL` vers une base PostgreSQL dédiée se terminant par `_test`. Le test PostgreSQL d'assertion, désormais étendu à l'outbox atomique et à son idempotence, est présent mais n'a pas été exécuté sur un serveur dans cette session.
 - La migration 0016 n'est pas appliquée à une base active. Aucun service n'est redémarré, aucune source n'est activée et aucun push/PR n'est effectué.
+
+
+## 26 décembre 2026 — réévaluation des dossiers prêts
+
+### Fonctionnalité ajoutée
+
+- Ajout de list_ready_for_reevaluation, un accès repository borné (1 à 100) et trié par ancienneté de mise à jour puis identifiant, qui relit le dossier avec son évaluation courante.
+- Ajout du cas d'utilisation ReevaluateReadyMatchResolutionCases, avec une limite par défaut de 50 dossiers et des compteurs dédiés aux évaluations, résolutions, candidats obsolètes, dossiers remis en attente, décisions bloquées et rattachements ambigus.
+- Le cas d'utilisation retrouve le rattachement canonique courant du Source Item. Il ne choisit jamais entre plusieurs opportunités source possibles ; ces dossiers demeurent READY. Si le rattachement a disparu ou si la source est désormais la cible elle-même, le candidat historique est explicitement superseded.
+- L'évaluateur existant est relancé sur le MatchCandidate sauvegardé, avec son source_item_version et son opportunity_version exacts. Il relit les assertions versionnées existantes et vérifie que les snapshots sont encore courants ; aucun contenu externe n'est acquis.
+- Les évaluations sont enregistrées dans l'historique append-only. Une preuve toujours insuffisante replace le dossier en WAITING_FOR_EVIDENCE ; une preuve décisive passe par la politique de décision et ne résout le dossier qu'après écriture de la décision. Une décision bloquée par CANNOT_LINK laisse le dossier READY et n'est jamais présentée comme une résolution.
+- Le worker déclenche une page de réévaluation après le traitement outbox, uniquement à la suite d'une projection canonique réussie. L'orchestration n'est pas un scheduler autonome ; les dossiers READY ne sont drainés qu'à l'occasion d'un futur traitement de connecteur avec projection canonique valide.
+- Aucune collecte complémentaire externe, activation de source, politique de budget, temporisation de retry ou migration de schéma n'est introduite.
+
+### Vérifications ciblées
+
+- Les tests du cas d'utilisation couvrent une nouvelle évaluation incertaine, une décision SAME décisive, la disparition du rattachement source, plusieurs rattachements ambigus, un blocage CANNOT_LINK et les bornes de lot.
+- Les tests de persistance vérifient le filtre READY, le tri stable et la limite SQL. Le test du worker vérifie l'appel du cas d'utilisation après le réveil outbox, uniquement pour une projection canonique valide.
+- Tests ciblés sur le cas d'utilisation, le worker de connecteurs et le repository : 65 réussis.
+- Ruff lint et format : succès. Pyright strict : 0 erreur, 0 avertissement, 0 information.
+- Le contrôle qualité global sera relancé après cette tranche. Les tests exigeant une base PostgreSQL dédiée restent soumis à EVENTLINK_TEST_DATABASE_URL ; aucune base active n'est utilisée.
