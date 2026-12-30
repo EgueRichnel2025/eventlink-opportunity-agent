@@ -49,7 +49,7 @@ def validate_restore_database_url(database_url: str) -> str:
     return url.set(drivername="postgresql+psycopg").render_as_string(hide_password=False)
 
 
-def _read_verified_records(
+def read_verified_job_history_records(
     archive_dir: Path,
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     """Load the bundle after the public verifier has checked every record and sequence."""
@@ -95,7 +95,7 @@ async def restore_job_history_archive(
     archive_dir: Path,
 ) -> dict[str, object]:
     """Restore a verified archive additively; matching rows are treated as idempotent."""
-    run_records, event_records = _read_verified_records(archive_dir)
+    run_records, event_records = read_verified_job_history_records(archive_dir)
     run_ids = {UUID(str(record["job_id"])) for record in run_records}
     parent_ids = {
         UUID(str(record["parent_job_id"]))
@@ -237,6 +237,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 __all__ = [
     "build_parser",
     "main",
+    "read_verified_job_history_records",
     "restore_job_history_archive",
     "validate_restore_database_url",
 ]
