@@ -209,7 +209,10 @@ class SqlAlchemyJobHistoryRepository:
         run.operation = event.operation
         run.source_id = _uuid(event.source_id) or run.source_id
         run.parent_job_id = _uuid(event.parent_job_id) or run.parent_job_id
-        run.trigger_type = event.trigger or run.trigger_type
+        # Preserve the originating trigger (scheduler/manual/API) across later worker
+        # attempts; event.trigger describes the emitter for this individual event.
+        if run.last_event_sequence == 0 and event.trigger is not None:
+            run.trigger_type = event.trigger
         run.correlation_id = event.correlation_id or run.correlation_id
         run.trace_id = event.trace_id or run.trace_id
         run.last_event_sequence = sequence

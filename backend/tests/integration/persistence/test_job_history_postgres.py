@@ -106,18 +106,24 @@ async def test_job_history_is_durable_idempotent_ordered_and_concurrency_safe() 
         status=JobStatus.QUEUED,
         occurred_at=now,
     )
-    started = _event(
-        job_id=job_id,
-        event_type=JobEventType.STARTED,
-        status=JobStatus.RUNNING,
-        occurred_at=now + timedelta(seconds=1),
+    started = replace(
+        _event(
+            job_id=job_id,
+            event_type=JobEventType.STARTED,
+            status=JobStatus.RUNNING,
+            occurred_at=now + timedelta(seconds=1),
+        ),
+        trigger="rabbitmq",
     )
-    succeeded = _event(
-        job_id=job_id,
-        event_type=JobEventType.SUCCEEDED,
-        status=JobStatus.SUCCEEDED,
-        occurred_at=now + timedelta(seconds=3),
-        details={"discovered": 12, "persisted": 8},
+    succeeded = replace(
+        _event(
+            job_id=job_id,
+            event_type=JobEventType.SUCCEEDED,
+            status=JobStatus.SUCCEEDED,
+            occurred_at=now + timedelta(seconds=3),
+            details={"discovered": 12, "persisted": 8},
+        ),
+        trigger="rabbitmq",
     )
     try:
         async with session_factory() as session, session.begin():
@@ -159,6 +165,7 @@ async def test_job_history_is_durable_idempotent_ordered_and_concurrency_safe() 
             run = await repository.get_run(job_id)
             assert run is not None
             assert run.status is JobStatus.SUCCEEDED
+            assert run.trigger_type == "scheduler"
             assert run.attempt_count == 1
             assert run.last_event_sequence == 3
             assert run.created_at == now
@@ -172,6 +179,9 @@ async def test_job_history_is_durable_idempotent_ordered_and_concurrency_safe() 
                 JobEventType.STARTED,
                 JobEventType.SUCCEEDED,
             ]
+            assert events[0].trigger == "scheduler"
+            assert events[1].trigger == "rabbitmq"
+            assert events[2].trigger == "rabbitmq"
             assert [item.event_id for item in events] == [
                 queued.event_id,
                 started.event_id,
