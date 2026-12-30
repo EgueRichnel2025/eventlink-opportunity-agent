@@ -2386,3 +2386,9 @@ Le reporter `ProcessHeartbeatReporter` est couvert dans le cas d'une panne Postg
 Le test PostgreSQL d'intégration démarre six reporters worker en parallèle avec des UUID indépendants, confirme les six lignes actives et l'augmentation équivalente de la métrique de liveness, puis arrête proprement les reporters. La suite complète passe avec **1 622 tests unitaires/architecture** et **23 tests d'intégration**. Les seuls avertissements sont les dépréciations Pika `BlockingConnection` déjà identifiées.
 
 Aucune purge Job History n'est créée : la rétention, l'archivage et les conditions de purge des événements append-only doivent être définis avec les exigences d'audit et de sauvegarde avant toute suppression. Les reporters de heartbeat gardent leur cycle technique distinct de 30 jours.
+
+### 2026-12-30 — Stress concurrentiel Job History renforcé
+
+- Le test PostgreSQL réel `test_job_history_is_durable_idempotent_ordered_and_concurrency_safe` exerce maintenant 48 écritures concurrentes supplémentaires sur une même tâche, en plus du scénario initial à deux écrivains.
+- Le test vérifie la conservation des 49 événements (événement initial inclus), l'absence de trous/duplicats dans les séquences 1–49 et la cohérence du compteur `last_event_sequence`.
+- Exécution validée sur la base dédiée `eventlink_stage_c_test` : 1 test réussi. Aucun service applicatif n'a été redémarré.
