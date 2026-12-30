@@ -7,6 +7,7 @@ import importlib
 import os
 from datetime import UTC
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from alembic import command as alembic_command
@@ -15,7 +16,7 @@ from sqlalchemy.engine import make_url
 
 from opportunity_agent.application.contracts.job_history import JobEventType, JobStatus
 from opportunity_agent.configuration import MessagingSettings
-from opportunity_agent.domain.shared.identifiers import new_entity_id
+from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
 from opportunity_agent.messaging.rabbitmq import configure_rabbitmq_broker
 from opportunity_agent.observability.metrics import (
     create_api_metrics,
@@ -168,6 +169,91 @@ async def test_dramatiq_attempt_lifecycle_is_persisted_without_payloads(
                 {"job_type": "source_discovery", "event_type": "started"},
             )
             >= 1.0
+        )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_scheduler_dispatch_observer_persists_queue_and_publish_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = os.environ.get("EVENTLINK_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip(
+            "Set EVENTLINK_TEST_DATABASE_URL to a dedicated PostgreSQL database ending in _test."
+        )
+    serialized_url = await _upgrade_test_schema(database_url)
+    monkeypatch.setenv("EVENTLINK_DATABASE_URL", serialized_url)
+    from opportunity_agent.scheduling.job_history_dispatch_observer import (
+        PostgresJobHistoryDispatchObserver,
+    )
+
+    observer = PostgresJobHistoryDispatchObserver()
+    queued_job_id = str(new_entity_id())
+    failed_job_id = str(new_entity_id())
+    source_id = str(new_entity_id())
+    await asyncio.to_thread(
+        observer.record_queued,
+        job_id=queued_job_id,
+        job_type="source_discovery",
+        operation="discover",
+        source_id=source_id,
+    )
+    await asyncio.to_thread(
+        observer.record_queued,
+        job_id=failed_job_id,
+        job_type="source_discovery",
+        operation="discover",
+        source_id=source_id,
+    )
+    await asyncio.to_thread(
+        observer.record_publish_failed,
+        job_id=failed_job_id,
+        job_type="source_discovery",
+        operation="discover",
+        source_id=source_id,
+    )
+
+    engine = create_postgres_async_engine(make_url(serialized_url))
+    try:
+        session_factory = create_async_session_factory(engine)
+        async with session_factory() as session, session.begin():
+            repository = SqlAlchemyJobHistoryRepository(session)
+            queued_run = await repository.get_run(EntityId(UUID(queued_job_id)))
+            failed_run = await repository.get_run(EntityId(UUID(failed_job_id)))
+            assert queued_run is not None
+            assert queued_run.status is JobStatus.QUEUED
+            assert queued_run.last_event_sequence == 1
+            assert queued_run.finished_at is None
+            assert failed_run is not None
+            assert failed_run.status is JobStatus.FAILED
+            assert failed_run.last_error_code == "RABBITMQ_PUBLISH_FAILED"
+            failed_events = await repository.list_events(
+                failed_run.job_id,
+                limit=10,
+                offset=0,
+            )
+            assert [event.event_type for event in failed_events] == [
+                JobEventType.QUEUED,
+                JobEventType.FAILED,
+            ]
+
+        metrics = create_api_metrics()
+        await refresh_job_history_metrics(engine, metrics)
+        assert (
+            metrics.registry.get_sample_value(
+                "opportunity_agent_job_runs",
+                {"job_type": "source_discovery", "status": "queued"},
+            )
+            >= 1.0
+        )
+        assert (
+            metrics.registry.get_sample_value(
+                "opportunity_agent_job_backlog_oldest_age_seconds",
+                {"job_type": "source_discovery"},
+            )
+            >= 0.0
         )
     finally:
         await engine.dispose()
