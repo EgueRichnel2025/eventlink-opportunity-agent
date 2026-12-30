@@ -31,11 +31,13 @@ from opportunity_agent.maintenance.job_history_archive import (
     archive_job_history,
     verify_job_history_archive,
 )
+from opportunity_agent.maintenance.job_history_purge import purge_job_history_archive
 from opportunity_agent.maintenance.job_history_restore import restore_job_history_archive
 from opportunity_agent.persistence.database import (
     create_async_session_factory,
     create_postgres_async_engine,
 )
+from opportunity_agent.persistence.models.job_history import JobRunModel
 from opportunity_agent.persistence.repositories.job_history import (
     SqlAlchemyJobHistoryRepository,
 )
@@ -614,6 +616,142 @@ async def test_job_history_archive_restores_additively_to_dedicated_database(
                 JobEventType.STARTED,
                 JobEventType.SUCCEEDED,
             ]
+    finally:
+        await source_engine.dispose()
+        await restore_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_job_history_purge_requires_archive_restore_and_writes_immutable_audit(
+    tmp_path: Path,
+) -> None:
+    """Purge only exact source rows after an independent exact restore comparison."""
+    source_url = os.environ.get("EVENTLINK_TEST_DATABASE_URL")
+    restore_url = os.environ.get("EVENTLINK_RESTORE_TEST_DATABASE_URL")
+    if not source_url or not restore_url:
+        pytest.skip("Set dedicated source and restore PostgreSQL test database URLs.")
+    await _upgrade_test_schema(source_url)
+    await _upgrade_test_schema(restore_url)
+
+    source_parsed = make_url(source_url)
+    restore_parsed = make_url(restore_url)
+    if source_parsed.drivername == "postgresql":
+        source_parsed = source_parsed.set(drivername="postgresql+psycopg")
+    if restore_parsed.drivername == "postgresql":
+        restore_parsed = restore_parsed.set(drivername="postgresql+psycopg")
+    source_engine = create_postgres_async_engine(source_parsed)
+    restore_engine = create_postgres_async_engine(restore_parsed)
+    source_sessions = create_async_session_factory(source_engine)
+    restore_sessions = create_async_session_factory(restore_engine)
+    now = datetime.now(UTC)
+    finished = now - timedelta(days=2_000)
+    job_id = new_entity_id()
+    job_type = f"purge_test_{new_entity_id()}"
+
+    try:
+        events = (
+            replace(
+                _event(
+                    job_id=job_id,
+                    event_type=JobEventType.QUEUED,
+                    status=JobStatus.QUEUED,
+                    occurred_at=finished - timedelta(seconds=2),
+                ),
+                job_type=job_type,
+            ),
+            replace(
+                _event(
+                    job_id=job_id,
+                    event_type=JobEventType.STARTED,
+                    status=JobStatus.RUNNING,
+                    occurred_at=finished - timedelta(seconds=1),
+                ),
+                job_type=job_type,
+                trigger="rabbitmq",
+            ),
+            replace(
+                _event(
+                    job_id=job_id,
+                    event_type=JobEventType.SUCCEEDED,
+                    status=JobStatus.SUCCEEDED,
+                    occurred_at=finished,
+                ),
+                job_type=job_type,
+                trigger="rabbitmq",
+            ),
+        )
+        for event in events:
+            async with source_sessions() as session, session.begin():
+                await SqlAlchemyJobHistoryRepository(session).append(event)
+
+        archive = await archive_job_history(
+            session_factory=source_sessions,
+            cutoff=now - timedelta(days=90),
+            output_dir=tmp_path,
+            limit=10,
+            job_type=job_type,
+        )
+        assert archive["archive_dir"] is not None
+        archive_dir = Path(str(archive["archive_dir"]))
+        restored = await restore_job_history_archive(
+            session_factory=restore_sessions,
+            archive_dir=archive_dir,
+        )
+        assert restored["inserted_job_count"] == 1
+        assert restored["inserted_event_count"] == 3
+
+        # Direct DELETE attempts are rejected even when issued outside the purge function.
+        with pytest.raises(DBAPIError, match="audited purge function"):
+            async with source_sessions() as session, session.begin():
+                await session.execute(
+                    text("DELETE FROM public.job_runs WHERE job_id = :job_id"),
+                    {"job_id": job_id},
+                )
+        with pytest.raises(DBAPIError, match="append-only"):
+            async with source_sessions() as session, session.begin():
+                await session.execute(
+                    text("DELETE FROM public.job_execution_events WHERE job_id = :job_id"),
+                    {"job_id": job_id},
+                )
+
+        purged = await purge_job_history_archive(
+            source_session_factory=source_sessions,
+            restore_session_factory=restore_sessions,
+            archive_dir=archive_dir,
+            operator_label="integration-test",
+            restore_database_name=restore_parsed.database or "",
+        )
+        assert purged["purged_job_count"] == 1
+        assert purged["purged_event_count"] == 3
+
+        async with source_sessions() as session, session.begin():
+            run = await session.get(JobRunModel, job_id)
+            assert run is None
+            audit_count = await session.scalar(
+                text(
+                    "SELECT count(*) FROM public.job_history_purge_batches "
+                    "WHERE purge_batch_id = :batch_id"
+                ),
+                {"batch_id": UUID(str(purged["purge_batch_id"]))},
+            )
+            assert audit_count == 1
+            with pytest.raises(DBAPIError, match="append-only"):
+                await session.execute(
+                    text(
+                        "UPDATE public.job_history_purge_batches "
+                        "SET operator_label = 'tampered' WHERE purge_batch_id = :batch_id"
+                    ),
+                    {"batch_id": UUID(str(purged["purge_batch_id"]))},
+                )
+        with pytest.raises(DBAPIError, match="append-only"):
+            async with source_sessions() as session, session.begin():
+                await session.execute(
+                    text(
+                        "DELETE FROM public.job_history_purge_batches "
+                        "WHERE purge_batch_id = :batch_id"
+                    ),
+                    {"batch_id": UUID(str(purged["purge_batch_id"]))},
+                )
     finally:
         await source_engine.dispose()
         await restore_engine.dispose()
