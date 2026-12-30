@@ -308,3 +308,7 @@ async def test_rss_item_preserves_only_explicitly_labelled_application_anchor_ur
     assert result.items[0].normalized_text is not None
     assert "Application: https://apply.example.org/form" in result.items[0].normalized_text
     assert "Application: https://feed.example/details" not in result.items[0].normalized_text
+
+
+def test_rss_connector_declares_that_it_cannot_filter_by_keyword() -> None:
+    assert RssFeedConnector.supports_keyword_discovery is False

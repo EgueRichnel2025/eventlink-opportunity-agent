@@ -64,6 +64,8 @@ def test_source_automation_defaults_are_bounded_and_explicit() -> None:
     assert settings.discovery_limit == 25
     assert settings.match_resolution_interval_seconds is None
     assert settings.match_resolution_limit == 50
+    assert settings.match_resolution_acquisition_interval_seconds is None
+    assert settings.match_resolution_acquisition_limit == 10
 
 
 def test_source_automation_rejects_invalid_intervals_and_wildcard_purpose() -> None:
@@ -90,3 +92,20 @@ def test_match_resolution_schedule_settings_are_opt_in_and_bounded() -> None:
         SourceAutomationSettings(match_resolution_interval_seconds=86401)
     with pytest.raises(ValidationError):
         SourceAutomationSettings(match_resolution_limit=101)
+
+
+def test_match_resolution_acquisition_settings_are_opt_in_and_bounded() -> None:
+    settings = SourceAutomationSettings(
+        match_resolution_acquisition_interval_seconds=900,
+        match_resolution_acquisition_limit=8,
+    )
+
+    assert settings.match_resolution_acquisition_interval_seconds == 900
+    assert settings.match_resolution_acquisition_limit == 8
+
+    with pytest.raises(ValidationError):
+        SourceAutomationSettings(match_resolution_acquisition_interval_seconds=30)
+    with pytest.raises(ValidationError):
+        SourceAutomationSettings(match_resolution_acquisition_interval_seconds=86401)
+    with pytest.raises(ValidationError):
+        SourceAutomationSettings(match_resolution_acquisition_limit=101)

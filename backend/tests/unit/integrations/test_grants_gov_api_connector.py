@@ -40,6 +40,47 @@ def connector_for(handler) -> tuple[GrantsGovApiConnector, httpx.AsyncClient]:
 
 
 @pytest.mark.asyncio
+async def test_discovery_cursor_key_is_scoped_by_durable_query_id() -> None:
+    connector, client = connector_for(lambda _request: httpx.Response(500))
+    first_query_id = new_entity_id()
+    second_query_id = new_entity_id()
+    try:
+        first = connector.discovery_cursor_key(
+            ConnectorDiscoveryRequest(
+                query_id=None,
+                job_id=new_entity_id(),
+                keyword="same title",
+                cursor_scope_id=first_query_id,
+            )
+        )
+        first_repeat = connector.discovery_cursor_key(
+            ConnectorDiscoveryRequest(
+                query_id=None,
+                job_id=new_entity_id(),
+                keyword="same title",
+                cursor_scope_id=first_query_id,
+            )
+        )
+        second = connector.discovery_cursor_key(
+            ConnectorDiscoveryRequest(
+                query_id=None,
+                job_id=new_entity_id(),
+                keyword="same title",
+                cursor_scope_id=second_query_id,
+            )
+        )
+        unscoped = connector.discovery_cursor_key(
+            ConnectorDiscoveryRequest(query_id=None, job_id=new_entity_id(), keyword="same title")
+        )
+    finally:
+        await client.aclose()
+
+    assert first == first_repeat
+    assert first != second
+    assert first != unscoped
+
+
+@pytest.mark.asyncio
 async def test_discovery_searches_then_fetches_details_and_preserves_source_metadata() -> None:
     requests: list[httpx.Request] = []
 
@@ -117,6 +158,7 @@ async def test_discovery_searches_then_fetches_details_and_preserves_source_meta
                 job_id=None,
                 limit=2,
                 keyword=" artificial intelligence ",
+                cursor_scope_id=new_entity_id(),
             )
         )
     finally:
@@ -148,6 +190,7 @@ async def test_discovery_searches_then_fetches_details_and_preserves_source_meta
         "the U.S. Department of Health and Human Services."
     )
     assert item.provenance.connector_id == "grants-gov-api-v1"
+    assert item.provenance.query_id is None
 
 
 @pytest.mark.asyncio
@@ -363,7 +406,13 @@ async def test_discovery_restarts_at_zero_when_saved_offset_is_past_shrunk_resul
     connector, client = connector_for(handler)
     try:
         result = await connector.discover(
-            ConnectorDiscoveryRequest(query_id=None, job_id=None, limit=1, start_record_num=50)
+            ConnectorDiscoveryRequest(
+                query_id=None,
+                job_id=None,
+                limit=1,
+                start_record_num=50,
+                previous_page_fingerprint=hashlib.sha256(b"[510001]").hexdigest(),
+            )
         )
     finally:
         await client.aclose()
@@ -373,6 +422,96 @@ async def test_discovery_restarts_at_zero_when_saved_offset_is_past_shrunk_resul
     assert result.pagination.expected_start_record_num == 50
     assert result.pagination.page_start_record_num == 0
     assert result.pagination.next_start_record_num == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("start_offset", "limit", "hit_count", "hit_ids", "expected_code"),
+    [
+        (0, 1, 3, [510001, 510002], "GRANTS_GOV_PAGE_SIZE_EXCEEDED"),
+        (1, 1, 1, [510002], "GRANTS_GOV_PAGE_EXCEEDS_HIT_COUNT"),
+    ],
+)
+async def test_discovery_rejects_rows_outside_the_declared_page_window(
+    start_offset: int,
+    limit: int,
+    hit_count: int,
+    hit_ids: list[int],
+    expected_code: str,
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.url.path.endswith("/search2")
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            json=response_payload(
+                {
+                    "hitCount": hit_count,
+                    "startRecord": start_offset,
+                    "oppHits": [{"id": str(value)} for value in hit_ids],
+                }
+            ),
+        )
+
+    connector, client = connector_for(handler)
+    try:
+        with pytest.raises(SourceConnectorFailure) as captured:
+            await connector.discover(
+                ConnectorDiscoveryRequest(
+                    query_id=None,
+                    job_id=new_entity_id(),
+                    limit=limit,
+                    start_record_num=start_offset,
+                )
+            )
+    finally:
+        await client.aclose()
+
+    assert captured.value.code == expected_code
+    assert captured.value.operational_status is OperationalStatus.DEGRADED
+    assert len(requests) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("initial_offset", "expected_offsets"),
+    [(0, [0]), (50, [50, 0])],
+)
+async def test_discovery_retries_when_result_count_is_positive_but_page_is_empty(
+    initial_offset: int, expected_offsets: list[int]
+) -> None:
+    search_offsets: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/search2")
+        offset = json.loads(request.content)["startRecordNum"]
+        search_offsets.append(offset)
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            json=response_payload({"hitCount": 2, "startRecord": offset, "oppHits": []}),
+        )
+
+    connector, client = connector_for(handler)
+    try:
+        with pytest.raises(SourceConnectorFailure) as captured:
+            await connector.discover(
+                ConnectorDiscoveryRequest(
+                    query_id=None,
+                    job_id=new_entity_id(),
+                    limit=1,
+                    start_record_num=initial_offset,
+                )
+            )
+    finally:
+        await client.aclose()
+
+    assert captured.value.code == "GRANTS_GOV_EMPTY_PAGE_WITH_RESULTS"
+    assert captured.value.operational_status is OperationalStatus.UNAVAILABLE
+    assert search_offsets == expected_offsets
 
 
 @pytest.mark.asyncio
@@ -417,3 +556,51 @@ def test_discovery_rejects_invalid_or_negative_pagination_state() -> None:
         ConnectorDiscoveryRequest(
             query_id=None, job_id=None, previous_page_fingerprint="not-a-digest"
         )
+
+
+def test_grants_gov_connector_declares_keyword_search_support() -> None:
+    assert GrantsGovApiConnector.supports_keyword_discovery is True
+
+
+@pytest.mark.asyncio
+async def test_discovery_keeps_next_page_cursor_when_all_raw_hits_are_unusable() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.url.path.endswith("/search2")
+        assert json.loads(request.content)["startRecordNum"] == 0
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            json=response_payload(
+                {
+                    "hitCount": 2,
+                    "startRecord": 0,
+                    "oppHits": [{"id": "not-a-valid-grants-gov-id"}],
+                }
+            ),
+        )
+
+    connector, client = connector_for(handler)
+    try:
+        result = await connector.discover(
+            ConnectorDiscoveryRequest(
+                query_id=None,
+                job_id=new_entity_id(),
+                limit=1,
+                keyword="climate innovation",
+                cursor_scope_id=new_entity_id(),
+            )
+        )
+    finally:
+        await client.aclose()
+
+    assert len(requests) == 1
+    assert result.items == ()
+    assert result.pagination is not None
+    assert result.pagination.page_size == 1
+    assert result.pagination.total_results == 2
+    assert result.pagination.expected_start_record_num == 0
+    assert result.pagination.page_start_record_num == 0
+    assert result.pagination.next_start_record_num == 1
