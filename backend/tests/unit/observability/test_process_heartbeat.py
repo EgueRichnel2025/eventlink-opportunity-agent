@@ -99,3 +99,41 @@ def test_start_writes_immediate_heartbeat_and_stop_marks_process_stopped(monkeyp
 
     assert len(fake_engine.connection.statements) == 2  # Final stopped_at update.
     assert fake_engine.disposed is True
+
+
+def test_reporter_treats_database_outage_as_best_effort_and_stops_cleanly(
+    monkeypatch,
+    caplog,
+) -> None:
+    import logging
+
+    from sqlalchemy.exc import OperationalError
+
+    class UnavailableEngine:
+        disposed = False
+
+        @contextmanager
+        def begin(self):
+            raise OperationalError("heartbeat", {}, RuntimeError("postgres unavailable"))
+            yield  # pragma: no cover
+
+        def dispose(self) -> None:
+            self.disposed = True
+
+    fake_engine = UnavailableEngine()
+    monkeypatch.setattr(process_heartbeat, "create_engine", lambda url, **kwargs: fake_engine)
+    reporter = ProcessHeartbeatReporter(
+        database_url="postgresql+psycopg://test:test@localhost/eventlink_test",
+        service_name="opportunity-agent-worker",
+        role="worker",
+        interval_seconds=3_600,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        reporter.start()
+        reporter.stop()
+
+    assert fake_engine.disposed is True
+    assert "Could not refresh process heartbeat." in caplog.text
+    assert "Could not mark process heartbeat as stopped." in caplog.text
+    assert "postgres unavailable" not in caplog.text
