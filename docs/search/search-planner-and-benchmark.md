@@ -67,9 +67,9 @@ uv run --no-sync python scripts/validation/audit_search_planner_corpus.py
 
 ## Suite nécessaire avant d'achever le chantier 4
 
-1. Raccorder l'orchestration EventLink au nouvel endpoint afin que les critères structurés soient convertis en plan côté Agent, sans casser le comportement de repli actuel.
-2. Construire un corpus de référence de publications/opportunités connues avec URL d'origine, catégorie, zone, langue, dates observées et statut de disponibilité.
-3. Exécuter le benchmark de couverture uniquement contre un fournisseur dont l'accès, le budget et les droits applicables sont vérifiés ; mesurer pertinence, rappel connu, couverture locale/régionale, diversité, fraîcheur, doublons, latence, erreurs, quotas et coût par résultat exploitable.
+1. L'intégration Akin vers ce endpoint est développée localement dans le dépôt EventLink, branche `feat/akin-agent-search-planner-2026-12-30` : conversion des catégories/critères, appel service authentifié, repli historique uniquement sur HTTP 404, cinq familles de découverte conservées et limite de cinq appels Tavily inchangée. Tests simulés : 68 tests du service Akin et 79 tests backend ciblés passent ; la suite Flutter complète passe avec 39 tests. Cette branche n'est ni poussée ni déployée, et aucune requête Tavily live n'a été exécutée.
+2. Construire un corpus distinct de publications/opportunités connues avec URL d'origine, catégorie, zone, langue, dates observées et statut de disponibilité.
+3. Déployer et vérifier le contrat de service Agent↔EventLink dans un environnement autorisé, puis exécuter le benchmark de couverture uniquement contre un fournisseur dont l'accès, le budget et les droits applicables sont vérifiés ; mesurer pertinence, rappel connu, couverture locale/régionale, diversité, fraîcheur, doublons, latence, erreurs, quotas et coût par résultat exploitable.
 4. Fixer les seuils d'acceptation après analyse du corpus, pas avant.
 
-Le chantier 4 reste donc **partiellement terminé**. Cette tranche clôt la base du planificateur et son benchmark de contrat, pas la preuve de couverture fournisseur ni l'intégration complète avec l'orchestration EventLink.
+Le chantier 4 reste donc **partiellement terminé**. La base Agent, son corpus de contrat hors ligne et le premier raccordement Akin sont développés localement. Il reste la validation d'intégration déployée et la preuve de couverture fournisseur réelle.
