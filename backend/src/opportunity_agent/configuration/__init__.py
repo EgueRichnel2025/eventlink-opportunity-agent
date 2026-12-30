@@ -6,15 +6,21 @@ from .sections import (
     MessagingSettings,
     OfficialOpportunityProviderSettings,
     OfficialOpportunityReviewSettings,
+    OpportunityCatalogServiceAuthSettings,
     RssFeedSourceSettings,
     SourceAutomationSettings,
     SourceConnectorSettings,
     SourceGovernanceSettings,
+    TavilySearchProviderSettings,
+    ValidationEngineRolloutSettings,
+    WebSearchSettings,
     WorkerRuntimeSettings,
+    XRecentSearchProviderSettings,
 )
 
 __all__ = [
     "AccessTokenSettings",
+    "OpportunityCatalogServiceAuthSettings",
     "OfficialOpportunityProviderSettings",
     "OfficialOpportunityReviewSettings",
     "MessagingSettings",
@@ -23,5 +29,9 @@ __all__ = [
     "RssFeedSourceSettings",
     "SourceConnectorSettings",
     "SourceGovernanceSettings",
+    "TavilySearchProviderSettings",
+    "XRecentSearchProviderSettings",
+    "WebSearchSettings",
+    "ValidationEngineRolloutSettings",
     "WorkerRuntimeSettings",
 ]
