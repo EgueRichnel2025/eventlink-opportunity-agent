@@ -4,8 +4,8 @@ Run from ``backend/`` with::
 
     python -m opportunity_agent.scheduling.runner
 
-This process only enqueues jobs. It does not connect to PostgreSQL or contact source
-endpoints; those operations belong to the separate Dramatiq worker process.
+This process enqueues jobs and writes compact lifecycle events to PostgreSQL. Source
+endpoint I/O and governance checks remain in the separate Dramatiq worker process.
 """
 
 import asyncio
@@ -17,6 +17,9 @@ from opportunity_agent.configuration import (
     SourceConnectorSettings,
 )
 from opportunity_agent.messaging.rabbitmq import configure_rabbitmq_broker
+from opportunity_agent.scheduling.job_history_dispatch_observer import (
+    PostgresJobHistoryDispatchObserver,
+)
 from opportunity_agent.scheduling.source_connector_scheduler import (
     build_source_connector_scheduler,
 )
@@ -59,6 +62,7 @@ def main() -> None:
         settings=automation_settings,
         match_resolution_task=reevaluate_ready_match_resolution_cases,
         match_resolution_acquisition_task=acquire_waiting_match_resolution_evidence,
+        job_history_dispatch_observer=PostgresJobHistoryDispatchObserver(),
     )
     logger.info(
         "Starting opportunity automation scheduler.",

@@ -296,3 +296,97 @@ def test_every_scheduled_occurrence_gets_its_own_stable_job_id() -> None:
     ]
     assert len(set(dispatched_ids)) == 4
     assert all(str(UUID(job_id)) == job_id for job_id in dispatched_ids)
+
+
+class RecordingJobHistoryObserver:
+    """Test observer that records lifecycle calls in their execution order."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def record_queued(self, **kwargs: object) -> None:
+        self.calls.append(("queued", kwargs))
+
+    def record_publish_failed(self, **kwargs: object) -> None:
+        self.calls.append(("publish_failed", kwargs))
+
+
+def test_scheduler_records_job_queued_before_publishing_same_job_id() -> None:
+    from opportunity_agent.scheduling.source_connector_scheduler import _enqueue_discovery
+
+    order: list[tuple[str, str]] = []
+    observer = RecordingJobHistoryObserver()
+
+    class Dispatcher:
+        def send(self, source_id: str, purpose: str, limit: int, job_id: str) -> None:
+            order.append(("published", job_id))
+
+    original_record_queued = observer.record_queued
+
+    def record_queued(**kwargs: object) -> None:
+        original_record_queued(**kwargs)
+        order.append(("queued", str(kwargs["job_id"])))
+
+    observer.record_queued = record_queued  # type: ignore[method-assign]
+
+    _enqueue_discovery(
+        Dispatcher(),
+        "source-1",
+        "opportunity_discovery",
+        10,
+        observer,
+    )
+
+    assert [entry[0] for entry in order] == ["queued", "published"]
+    assert order[0][1] == order[1][1]
+    assert observer.calls[0][1]["job_type"] == "source_discovery"
+    assert observer.calls[0][1]["operation"] == "discover"
+
+
+def test_scheduler_records_publish_failure_then_reraises_original_error() -> None:
+    from opportunity_agent.scheduling.source_connector_scheduler import _enqueue_health
+
+    observer = RecordingJobHistoryObserver()
+    source_id = "source-1"
+
+    class FailingDispatcher:
+        def send(self, source_id: str, job_id: str) -> None:
+            raise RuntimeError("broker unavailable")
+
+    with pytest.raises(RuntimeError, match="broker unavailable"):
+        _enqueue_health(FailingDispatcher(), source_id, observer)
+
+    assert [name for name, _ in observer.calls] == ["queued", "publish_failed"]
+    queued = observer.calls[0][1]
+    failed = observer.calls[1][1]
+    assert queued["job_id"] == failed["job_id"]
+    assert queued["job_type"] == failed["job_type"] == "source_health_check"
+    assert failed["operation"] == "health"
+
+
+def test_job_history_observer_failure_never_prevents_broker_publication() -> None:
+    from opportunity_agent.scheduling.source_connector_scheduler import _enqueue_discovery
+
+    published: list[str] = []
+
+    class FailingObserver:
+        def record_queued(self, **kwargs: object) -> None:
+            raise RuntimeError("monitoring database unavailable")
+
+        def record_publish_failed(self, **kwargs: object) -> None:
+            raise RuntimeError("monitoring database unavailable")
+
+    class Dispatcher:
+        def send(self, source_id: str, purpose: str, limit: int, job_id: str) -> None:
+            published.append(job_id)
+
+    _enqueue_discovery(
+        Dispatcher(),
+        "source-1",
+        "opportunity_discovery",
+        10,
+        FailingObserver(),  # type: ignore[arg-type]
+    )
+
+    assert len(published) == 1
+    assert str(UUID(published[0])) == published[0]

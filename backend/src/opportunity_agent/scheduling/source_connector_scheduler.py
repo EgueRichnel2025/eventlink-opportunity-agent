@@ -1,5 +1,7 @@
 """APScheduler jobs that enqueue connector and identity-resolution work into RabbitMQ."""
 
+from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
@@ -41,22 +43,108 @@ class MatchResolutionAcquisitionTaskDispatcher(Protocol):
         ...
 
 
-def _enqueue_health(task: HealthTaskDispatcher, source_id: str) -> None:
-    """Publish a health occurrence with an ID that survives broker redelivery."""
-    task.send(source_id, str(new_entity_id()))
+class JobHistoryDispatchObserver(Protocol):
+    """Best-effort lifecycle observer for one scheduled task occurrence."""
+
+    def record_queued(
+        self,
+        *,
+        job_id: str,
+        job_type: str,
+        operation: str,
+        source_id: str | None,
+    ) -> None:
+        """Persist the QUEUED event before the broker publication is attempted."""
+        ...
+
+    def record_publish_failed(
+        self,
+        *,
+        job_id: str,
+        job_type: str,
+        operation: str,
+        source_id: str | None,
+    ) -> None:
+        """Persist a terminal failure when the broker rejects the publication."""
+        ...
 
 
-def _enqueue_match_resolution(task: MatchResolutionTaskDispatcher, limit: int) -> None:
+def _publish_scheduled_job(
+    *,
+    publish: Callable[[str], object],
+    observer: JobHistoryDispatchObserver | None,
+    job_type: str,
+    operation: str,
+    source_id: str | None,
+) -> None:
+    """Assign one occurrence ID, record QUEUED, then publish the same ID to RabbitMQ."""
+    job_id = str(new_entity_id())
+    if observer is not None:
+        # The operational history is best-effort; never prevent scheduled work.
+        with suppress(Exception):
+            observer.record_queued(
+                job_id=job_id,
+                job_type=job_type,
+                operation=operation,
+                source_id=source_id,
+            )
+    try:
+        publish(job_id)
+    except Exception:
+        if observer is not None:
+            with suppress(Exception):
+                observer.record_publish_failed(
+                    job_id=job_id,
+                    job_type=job_type,
+                    operation=operation,
+                    source_id=source_id,
+                )
+        raise
+
+
+def _enqueue_health(
+    task: HealthTaskDispatcher,
+    source_id: str,
+    observer: JobHistoryDispatchObserver | None = None,
+) -> None:
+    """Publish one health occurrence, recording its queued state before dispatch."""
+    _publish_scheduled_job(
+        publish=lambda job_id: task.send(source_id, job_id),
+        observer=observer,
+        job_type="source_health_check",
+        operation="health",
+        source_id=source_id,
+    )
+
+
+def _enqueue_match_resolution(
+    task: MatchResolutionTaskDispatcher,
+    limit: int,
+    observer: JobHistoryDispatchObserver | None = None,
+) -> None:
     """Publish one identity re-evaluation occurrence with a stable execution ID."""
-    task.send(limit, str(new_entity_id()))
+    _publish_scheduled_job(
+        publish=lambda job_id: task.send(limit, job_id),
+        observer=observer,
+        job_type="match_resolution_reevaluation",
+        operation="reevaluate_ready_cases",
+        source_id=None,
+    )
 
 
 def _enqueue_match_resolution_acquisition(
     task: MatchResolutionAcquisitionTaskDispatcher,
     limit: int,
+    observer: JobHistoryDispatchObserver | None = None,
 ) -> None:
     """Publish one evidence acquisition occurrence with a stable execution ID."""
-    task.send(limit, str(new_entity_id()))
+    _publish_scheduled_job(
+        publish=lambda job_id: task.send(limit, job_id),
+        observer=observer,
+        job_type="match_resolution_evidence_acquisition",
+        operation="acquire_waiting_evidence",
+        source_id=None,
+    )
 
 
 def _enqueue_discovery(
@@ -64,9 +152,16 @@ def _enqueue_discovery(
     source_id: str,
     purpose: str,
     limit: int,
+    observer: JobHistoryDispatchObserver | None = None,
 ) -> None:
-    """Create a fresh execution ID for each scheduled delivery."""
-    task.send(source_id, purpose, limit, str(new_entity_id()))
+    """Publish one bounded discovery after recording its stable queued job ID."""
+    _publish_scheduled_job(
+        publish=lambda job_id: task.send(source_id, purpose, limit, job_id),
+        observer=observer,
+        job_type="source_discovery",
+        operation="discover",
+        source_id=source_id,
+    )
 
 
 def build_source_connector_scheduler(
@@ -77,6 +172,7 @@ def build_source_connector_scheduler(
     settings: SourceAutomationSettings,
     match_resolution_task: MatchResolutionTaskDispatcher | None = None,
     match_resolution_acquisition_task: MatchResolutionAcquisitionTaskDispatcher | None = None,
+    job_history_dispatch_observer: JobHistoryDispatchObserver | None = None,
     now: datetime | None = None,
 ) -> BlockingScheduler:
     """Build (but do not start) the standalone scheduler for configured source IDs.
@@ -116,7 +212,7 @@ def build_source_connector_scheduler(
             _enqueue_health,
             trigger="interval",
             seconds=settings.health_interval_seconds,
-            args=(health_task, source_key),
+            args=(health_task, source_key, job_history_dispatch_observer),
             id=f"source-health-{source_key}",
             name=f"Health check for source {source_key}",
             next_run_time=scheduled_at,
@@ -134,6 +230,7 @@ def build_source_connector_scheduler(
                 source_key,
                 settings.discovery_purpose,
                 settings.discovery_limit,
+                job_history_dispatch_observer,
             ),
             id=f"source-discovery-{source_key}",
             name=f"Discover opportunities for source {source_key}",
@@ -150,7 +247,11 @@ def build_source_connector_scheduler(
             _enqueue_match_resolution,
             trigger="interval",
             seconds=settings.match_resolution_interval_seconds,
-            args=(match_resolution_task, settings.match_resolution_limit),
+            args=(
+                match_resolution_task,
+                settings.match_resolution_limit,
+                job_history_dispatch_observer,
+            ),
             id="match-resolution-reevaluation",
             name="Re-evaluate evidence-ready identity cases",
             next_run_time=scheduled_at,
@@ -168,6 +269,7 @@ def build_source_connector_scheduler(
             args=(
                 match_resolution_acquisition_task,
                 settings.match_resolution_acquisition_limit,
+                job_history_dispatch_observer,
             ),
             id="match-resolution-evidence-acquisition",
             name="Acquire complementary identity evidence",
@@ -185,5 +287,6 @@ __all__ = [
     "HealthTaskDispatcher",
     "MatchResolutionAcquisitionTaskDispatcher",
     "MatchResolutionTaskDispatcher",
+    "JobHistoryDispatchObserver",
     "build_source_connector_scheduler",
 ]
