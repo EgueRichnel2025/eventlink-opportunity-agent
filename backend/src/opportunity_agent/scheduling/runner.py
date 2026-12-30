@@ -13,10 +13,12 @@ import logging
 
 from opportunity_agent.configuration import (
     MessagingSettings,
+    ObservabilitySettings,
     SourceAutomationSettings,
     SourceConnectorSettings,
 )
 from opportunity_agent.messaging.rabbitmq import configure_rabbitmq_broker
+from opportunity_agent.observability.tracing import configure_tracing, shutdown_tracing
 from opportunity_agent.scheduling.job_history_dispatch_observer import (
     PostgresJobHistoryDispatchObserver,
 )
@@ -29,7 +31,11 @@ logger = logging.getLogger(__name__)
 
 def main() -> None:
     """Configure RabbitMQ and start operator-configured connector/resolution jobs."""
-    configure_rabbitmq_broker(MessagingSettings())
+    tracing_provider = configure_tracing(
+        service_name="opportunity-agent-scheduler",
+        settings=ObservabilitySettings(),
+    )
+    configure_rabbitmq_broker(MessagingSettings(), service_name="opportunity-agent-scheduler")
 
     # Import actors only after the process-wide RabbitMQ broker has been installed.
     from opportunity_agent.messaging.actors import (  # noqa: PLC0415
@@ -81,6 +87,8 @@ def main() -> None:
     except KeyboardInterrupt, SystemExit:
         logger.info("Stopping source connector scheduler.")
         scheduler.shutdown(wait=True)
+    finally:
+        shutdown_tracing(tracing_provider)
 
 
 if __name__ == "__main__":

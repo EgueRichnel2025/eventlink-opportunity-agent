@@ -8,6 +8,8 @@ from uuid import UUID
 
 from apscheduler.events import EVENT_JOB_MAX_INSTANCES, EVENT_JOB_MISSED
 from apscheduler.schedulers.blocking import BlockingScheduler
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind, Status, StatusCode
 
 from opportunity_agent.configuration import SourceAutomationSettings
 from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
@@ -93,27 +95,46 @@ def _publish_scheduled_job(
 ) -> None:
     """Assign one occurrence ID, record QUEUED, then publish the same ID to RabbitMQ."""
     job_id = str(new_entity_id())
-    if observer is not None:
-        # The operational history is best-effort; never prevent scheduled work.
-        with suppress(Exception):
-            observer.record_queued(
-                job_id=job_id,
-                job_type=job_type,
-                operation=operation,
-                source_id=source_id,
-            )
-    try:
-        publish(job_id)
-    except Exception:
+    tracer = trace.get_tracer("opportunity_agent.scheduler")
+    with tracer.start_as_current_span(
+        "scheduler.dispatch",
+        kind=SpanKind.PRODUCER,
+        attributes={
+            "app.component": "scheduler",
+            "app.operation": operation,
+            "app.job_type": job_type,
+            "app.job_id": job_id,
+            "messaging.system": "rabbitmq",
+            "messaging.destination.name": "source-connectors",
+        },
+    ) as span:
+        if source_id is not None:
+            span.set_attribute("app.source_id", source_id)
         if observer is not None:
+            # The operational history is best-effort; never prevent scheduled work.
             with suppress(Exception):
-                observer.record_publish_failed(
+                observer.record_queued(
                     job_id=job_id,
                     job_type=job_type,
                     operation=operation,
                     source_id=source_id,
                 )
-        raise
+        try:
+            publish(job_id)
+            span.set_attribute("app.outcome", "success")
+        except Exception as error:
+            span.set_attribute("app.outcome", "error")
+            span.set_attribute("error.type", type(error).__name__)
+            span.set_status(Status(StatusCode.ERROR))
+            if observer is not None:
+                with suppress(Exception):
+                    observer.record_publish_failed(
+                        job_id=job_id,
+                        job_type=job_type,
+                        operation=operation,
+                        source_id=source_id,
+                    )
+            raise
 
 
 def _enqueue_health(

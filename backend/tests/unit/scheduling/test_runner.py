@@ -51,7 +51,7 @@ def test_runner_starts_identity_schedules_without_source_connectors(
         captured.update(kwargs)
         return scheduler
 
-    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings: None)
+    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings, **kwargs: None)
     monkeypatch.setattr(runner_module, "SourceConnectorSettings", FakeConnectorSettings)
     monkeypatch.setattr(runner_module, "build_source_connector_scheduler", build_scheduler)
     monkeypatch.setenv("SOURCE_AUTOMATION_MATCH_RESOLUTION_INTERVAL_SECONDS", "600")
@@ -95,7 +95,7 @@ def test_runner_refuses_empty_allowlist_without_an_identity_schedule(
         nonlocal build_called
         build_called = True
 
-    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings: None)
+    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings, **kwargs: None)
     monkeypatch.setattr(runner_module, "SourceConnectorSettings", FakeConnectorSettings)
     monkeypatch.setattr(runner_module, "build_source_connector_scheduler", unexpected_build)
     monkeypatch.delenv("SOURCE_AUTOMATION_MATCH_RESOLUTION_INTERVAL_SECONDS", raising=False)
@@ -127,7 +127,7 @@ def test_runner_closes_registry_when_schedule_configuration_is_invalid(
         def create_registry(self) -> FakeRegistry:
             return FakeRegistry()
 
-    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings: None)
+    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings, **kwargs: None)
     monkeypatch.setattr(runner_module, "SourceConnectorSettings", FakeConnectorSettings)
     monkeypatch.setenv("SOURCE_AUTOMATION_MATCH_RESOLUTION_INTERVAL_SECONDS", "5")
     monkeypatch.delenv(
@@ -168,7 +168,7 @@ def test_runner_shuts_scheduler_down_after_process_stop(
         def shutdown(self, *, wait: bool) -> None:
             lifecycle["scheduler_shutdown"] = wait
 
-    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings: None)
+    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings, **kwargs: None)
     monkeypatch.setattr(runner_module, "SourceConnectorSettings", FakeConnectorSettings)
     monkeypatch.setattr(
         runner_module,
