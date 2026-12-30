@@ -2424,3 +2424,11 @@ Aucune purge Job History n'est créée : la rétention, l'archivage et les condi
 - Exercice PostgreSQL réel sur la base isolée `eventlink_job_history_restore_test` : un job et trois événements restaurés ; seconde exécution idempotente (zéro insertion supplémentaire). La base source demeure inchangée.
 - La purge des lignes sources reste désactivée ; aucune donnée n'est supprimée.
 
+
+
+### 2026-12-30 — Alertmanager et routage des alertes Prometheus
+
+- Ajout du service Alertmanager `quay.io/prometheus/alertmanager:v0.35.1` dans le profil optionnel `observability`, volume dédié, interface loopback et healthcheck `/-/ready`. La version 0.35.1 est la dernière release disponible à la date de cette validation.
+- Prometheus transmet les alertes à `alertmanager:9093`. La configuration par défaut accepte les alertes sans intégration de sortie ; aucune notification externe n'est annoncée ni envoyée sans destination privée approuvée. Un exemple webhook `.invalid` est fourni séparément.
+- Un service ponctuel initialise le volume avec UID/GID 65534 afin que le processus `nobody` d'Alertmanager puisse écrire sans exécuter le serveur en root. Validation amtool des deux configurations, Compose, promtool et smoke runtime isolé : conteneur `healthy`, routes `/-/healthy`, `/-/ready` et `/api/v2/status` en HTTP 200.
+- Aucun endpoint webhook réel, aucune adresse e-mail et aucun secret n'ont été inventés ou ajoutés. Le profil observability n'a pas été activé dans l'environnement Compose principal.

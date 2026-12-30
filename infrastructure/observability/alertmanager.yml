@@ -1,0 +1,15 @@
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: eventlink-notifications-not-configured
+  group_by: [alertname, severity]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+# Prometheus alerts are received and visible in the Alertmanager UI, but this
+# receiver intentionally has no integrations. Supply a private local config file
+# with a webhook or email receiver before expecting notification delivery.
+receivers:
+  - name: eventlink-notifications-not-configured

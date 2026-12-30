@@ -262,6 +262,48 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  alertmanager-data-init:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    profiles: [observability]
+    user: "0:0"
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["mkdir -p /var/lib/alertmanager && chown 65534:65534 /var/lib/alertmanager"]
+    volumes:
+      - alertmanager_data:/var/lib/alertmanager
+    networks: [backend]
+    security_opt:
+      - no-new-privileges:true
+
+  alertmanager:
+    image: quay.io/prometheus/alertmanager:v0.35.1
+    profiles: [observability]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.listen-address=:9093
+    volumes:
+      - ${ALERTMANAGER_CONFIG_PATH:-./infrastructure/observability/alertmanager.yml}:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    depends_on:
+      alertmanager-data-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "/bin/busybox", "wget", "-q", "-O", "-", "http://127.0.0.1:9093/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    mem_limit: 256m
+    cpus: 0.25
+    stop_grace_period: 20s
+    security_opt:
+      - no-new-privileges:true
+
   prometheus:
     image: prom/prometheus:v3.17.0
     profiles: [observability]
@@ -283,6 +325,8 @@ services:
         condition: service_healthy
       otel-collector:
         condition: service_started
+      alertmanager:
+        condition: service_healthy
     networks: [backend]
     mem_limit: 512m
     cpus: 0.50
@@ -328,6 +372,7 @@ volumes:
   prometheus_data:
   jaeger_data:
   grafana_data:
+  alertmanager_data:
 
 networks:
   backend:
