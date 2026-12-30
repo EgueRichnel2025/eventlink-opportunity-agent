@@ -2366,3 +2366,14 @@ Le plugin intégré `rabbitmq_prometheus` est maintenant explicitement versionn�
 Validation : **1 618 tests unitaires/architecture** et **22 tests d'intégration** réussis ; Ruff, formatage, Pyright (0 erreur) et `uv lock --check` réussis ; `docker compose --profile observability --profile automation config --quiet`, `promtool check config` (7 règles), `otelcol-contrib validate` et `jaeger validate` réussis. La migration 0030 et le test heartbeat ont utilisé uniquement `eventlink_stage_c_test`; le transport RabbitMQ utilise uniquement `stage_c_test`. Les trois avertissements Pika restent les dépréciations connues de `BlockingConnection`. Aucun service applicatif ou profil observability n'a été redémarré ou activé.
 
 Restent à terminer pour fermer 5.18 : archiver/purger l'historique de jobs en préservant l'immutabilité et une piste d'audit ; livrer les dashboards Grafana et notifications Alertmanager ; calibrer les seuils avec trafic réel ; exécuter des tests de charge et de panne prolongée (DB, RabbitMQ, Collector), vérifier reprise du backlog et restauration.
+
+
+## 30 décembre 2026 — Dashboard Grafana provisionné
+
+Grafana OSS `13.4.1` entre dans le profil Compose opt-in `observability`. Les fichiers de provisioning configurent automatiquement Prometheus et Jaeger et chargent `opportunity-agent-overview` dans le dossier `Opportunity Agent`. Le dashboard rassemble 13 panneaux sur l'API (req/s, p95, 5xx), les workers/Scheduler (processus actifs et heartbeats), Job History (backlog, runs par statut), RabbitMQ (ready/unacked/consommateurs), PostgreSQL (pool et disponibilité). Rafraîchissement toutes les 30 secondes, fenêtre par défaut six heures.
+
+La UI ne publie que sur `127.0.0.1:3000`, rôle anonyme `Viewer`, login form/Basic Auth/inscriptions/embedding désactivés. Les trois arborescences de provisioning sont read-only, les données Grafana sont dans un volume séparé. Le dashboard utilise uniquement la datasource Prometheus pour les séries ; Jaeger est provisionné pour l'exploration des traces.
+
+Validation : JSON du dashboard, YAML provisioning, Compose, trois tests structurels ; runtime d'image réelle dans un conteneur éphémère isolé sans réseau : `/api/health` indique `database=ok`, version `13.4.1`, et `/api/search` retourne `opportunity-agent-overview`. Le conteneur temporaire a été supprimé. Aucun service Grafana du profil Compose n'a été démarré et aucun service existant n'a été redémarré.
+
+Restent : rétention/archivage/purge Job History, notification Alertmanager, calibration des alertes, tests de charge et de panne/reprise/restauration.
