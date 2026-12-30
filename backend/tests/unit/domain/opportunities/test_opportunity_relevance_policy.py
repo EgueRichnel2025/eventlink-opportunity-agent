@@ -47,6 +47,7 @@ def test_university_scholarship_support_is_indirect_not_direct_student_access() 
     )
 
     assert classification.target_audience == "ORGANIZATIONS"
+    assert classification.opportunity_type == "INSTITUTIONAL_FUNDING"
     assert classification.audience_segments == ("HIGHER_EDUCATION_INSTITUTIONS",)
     assert classification.student_relevance == "INDIRECT_INSTITUTIONAL"
     assert classification.student_relevance_score == 30
@@ -162,3 +163,91 @@ def test_classifier_handles_missing_metadata_without_inventing_audiences_or_scor
     assert classification.funding_coverage == "NOT_SPECIFIED"
     assert classification.confidence == "LOW"
     assert classification.evidence == ()
+
+
+def test_mooc_and_course_titles_are_classified_as_learning_resources() -> None:
+    for title in (
+        "Introduction to Robotics — Online Course",
+        "MOOC de mathématiques pour débutants",
+        "Professional Data Science Certification",
+        "Parcours de formation en intelligence artificielle",
+    ):
+        classification = OpportunityRelevancePolicy.classify(title=title, metadata={})
+        assert classification.opportunity_type == "LEARNING_RESOURCE"
+
+
+def test_workshop_remains_a_training_opportunity_not_a_course_catalog_item() -> None:
+    classification = OpportunityRelevancePolicy.classify(
+        title="Robotics Workshop for Beginners", metadata={}
+    )
+    assert classification.opportunity_type == "TRAINING"
+
+
+def test_generic_applicant_type_uses_explicit_grants_gov_accepted_applicant_list() -> None:
+    classification = OpportunityRelevancePolicy.classify(
+        title="BJA FY 2026 Second Chance Act Training and Technical Assistance Program",
+        metadata={
+            "applicant_types": [
+                'Others (see text field entitled "Additional Information on Eligibility" for clarification)'
+            ],
+            "eligibility_text": (
+                "Only applicants that received an official invitation letter from BJA are able "
+                "and eligible to apply. Applications will only be accepted from the following: "
+                "The Council of State Governments"
+            ),
+            "funding_instruments": ["Cooperative Agreement"],
+            "award_floor": "0",
+            "award_ceiling": "605,000",
+            "cost_sharing": False,
+        },
+    )
+
+    assert classification.target_audience == "ORGANIZATIONS"
+    assert "GOVERNMENTS" in classification.audience_segments
+    assert classification.student_relevance == "INSTITUTIONAL"
+    assert classification.opportunity_type == "INSTITUTIONAL_FUNDING"
+    assert classification.confidence == "HIGH"
+    assert classification.evidence[0].field == "eligibility_text"
+
+
+def test_grant_describing_training_is_not_misclassified_as_a_training_course() -> None:
+    classification = OpportunityRelevancePolicy.classify(
+        title="Training-based Workforce Development for Advanced Cyberinfrastructure",
+        metadata={
+            "applicant_types": [
+                'Others (see text field entitled "Additional Information on Eligibility" for clarification)'
+            ],
+            "eligibility_text": (
+                "Who May Serve as PI: All proposals shall include at least one PI/co-PI "
+                "with expertise relevant to advanced cyberinfrastructure."
+            ),
+            "funding_instruments": ["Grant"],
+            "funding_categories": ["Science and Technology and other Research and Development"],
+            "award_ceiling": "1,000,000",
+            "cost_sharing": False,
+        },
+    )
+
+    assert classification.opportunity_type == "RESEARCH_FUNDING"
+    assert classification.target_audience == "NOT_SPECIFIED"
+    assert classification.student_relevance == "UNKNOWN"
+    assert classification.confidence == "MEDIUM"
+
+
+def test_invitation_for_organizational_applications_is_not_presented_as_student_training() -> None:
+    classification = OpportunityRelevancePolicy.classify(
+        title="Facilitating Behavior Change Training for Trainers",
+        metadata={
+            "applicant_types": ["Others"],
+            "eligibility_text": (
+                "NIC invites applications from nonprofit organizations, for-profit "
+                "organizations, and institutions of higher education."
+            ),
+            "funding_instruments": ["Cooperative Agreement"],
+            "award_ceiling": "150,000",
+        },
+    )
+
+    assert classification.target_audience == "ORGANIZATIONS"
+    assert classification.opportunity_type == "INSTITUTIONAL_FUNDING"
+    assert classification.student_relevance == "INSTITUTIONAL"
