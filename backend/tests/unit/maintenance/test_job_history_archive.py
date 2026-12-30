@@ -10,6 +10,8 @@ from opportunity_agent.maintenance.job_history_archive import (
     _archive_root,
     parse_cutoff,
 )
+from opportunity_agent.maintenance.job_history_purge import _validate_source_database_url
+from opportunity_agent.maintenance.job_history_purge import build_parser as build_purge_parser
 from opportunity_agent.maintenance.job_history_restore import validate_restore_database_url
 
 
@@ -50,3 +52,29 @@ def test_restore_database_url_requires_dedicated_restore_database() -> None:
         )
     with pytest.raises(ValueError, match="PostgreSQL"):
         validate_restore_database_url("sqlite:///eventlink_restore_test.db")
+
+
+def test_purge_source_url_rejects_restore_targets_and_non_postgres() -> None:
+    valid = _validate_source_database_url(
+        "postgresql://source:secret@localhost:5432/eventlink_stage_c_test"
+    )
+    assert valid.startswith("postgresql+psycopg://")
+    with pytest.raises(ValueError, match="cannot be a restore"):
+        _validate_source_database_url(
+            "postgresql://source:secret@localhost:5432/eventlink_restore_test"
+        )
+    with pytest.raises(ValueError, match="PostgreSQL"):
+        _validate_source_database_url("sqlite:///eventlink_test.db")
+
+
+def test_purge_cli_requires_explicit_apply_and_confirmation_flags() -> None:
+    parser = build_purge_parser()
+    preview = parser.parse_args(["/tmp/archive"])
+    assert preview.apply is False
+    assert preview.confirm_purge is False
+    apply = parser.parse_args(
+        ["/tmp/archive", "--apply", "--confirm-purge", "--operator", "test-operator"]
+    )
+    assert apply.apply is True
+    assert apply.confirm_purge is True
+    assert apply.operator == "test-operator"
