@@ -265,3 +265,182 @@ Pour chaque piste :
 - Banouto : https://www.banouto.bj/
 - UNICEF Agora : https://agora.unicef.org/
 - UNFCCC Careers : https://unfccc.int/secretariat/employment/recruitment/
+
+## 15. Deuxième vague de découverte — répertoires transversaux
+
+Recherche complémentaire effectuée le 30 décembre 2026. Les plateformes ci-dessous sont des pistes nouvelles à intégrer au graphe de sources. Leur présence dans un annuaire ne prouve ni leur exhaustivité, ni l'ouverture d'une annonce donnée : Akin doit toujours confirmer l'organisateur et la page primaire.
+
+| Plateforme | Domaine | Couverture et catégories | Classe |
+|---|---|---|---|
+| OpportunityLab | https://opportunitylab.net/ | Afrique, notamment jeunes Africains : bourses, grants, fellowships, stages, concours et hackathons. | B |
+| Intellect Africa Opportunities | https://hub.intellect.africa/ | Bourses, stages, fellowships et grants avec filtres pays/niveau/domaine et renvoi vers la candidature officielle. | B |
+| Hub Africa | https://hub.africa/ | Événements et opportunités : conférences, ateliers, bourses, grants, stages, concours, hackathons, startup funding, résidences et volontariat. | B |
+| NGO Portal Africa / NGO Jobs Africa | https://ngoportal.africa/ ; https://jobs.ngoportal.africa/ | Annuaire d'organisations et emplois ONG, consultances, stages, volontariat, grants et appels d'offres. La page publique annonce aussi des offres réservées à un pass payant ; n'utiliser que les fiches réellement accessibles publiquement, sans contourner le paywall ni copier du contenu réservé. | B — accès mixte |
+| Academic Radar | https://academicradar.org/ | Masters, doctorats, postdocs, postes académiques, emplois de recherche, grants et bourses ; chaque annonce renvoie à l'établissement ou bailleur. | B |
+| Qualify Africa | https://qualifyafrica.com/ | Répertoire/agrégateur de possibilités pour étudiants, jeunes professionnels et entrepreneurs ; catégories et statut à contrôler à chaque visite. | B |
+| AfricaX | https://africax.org/ | Piste d'agrégation d'opportunités pour l'Afrique ; vérifier l'activité du site et l'origine de chaque appel avant ciblage automatique. | B à revalider |
+| OpportunAfrique | https://opportunafrique.com/ | Relais francophone de bourses, formations et emplois ; annonce la vérification et la restructuration des sources primaires. | B |
+| WorkAfro | https://workafro.com/ | Emplois ouverts aux candidats africains, avec couverture géographique explicite et réseau de sites nationaux. | B |
+| Tekki Job | https://www.tekkijob.com/ | Emploi en Afrique de l'Ouest : Bénin, Togo, Niger, Burkina Faso, Mali, Côte d'Ivoire et Sénégal ; secteurs multiples. | B |
+| ProStage | https://prostage.cloud/ | Stages professionnels encadrés, stages à distance et possibilités de prise en charge dans plusieurs pays d'Afrique francophone. La plateforme annonce des frais mensuels à partir de 9 520 FCFA selon la formule ; présenter explicitement le coût, ne jamais la classer comme une opportunité gratuite. | B — frais à signaler |
+| Opportunities for Young Kenyans | Référencé dans le répertoire Opportunity Hub | Bourses, stages, emplois et appels pour les jeunes au Kenya. | B |
+| YouthHubAfrica Opportunities | Référencé dans le répertoire Opportunity Hub | Opportunités jeunesse panafricaines : emploi, grants, formation et volontariat. | B |
+| Youth Opportunities | https://www.youthop.com/ | Bourses, conférences, stages, programmes de leadership et concours internationaux. | B |
+| ScholarshipTab | https://www.scholarshiptab.com/ | Bourses et fellowships internationaux, avec catégories dédiées aux étudiants africains. | B |
+| Scholars4Dev | https://www.scholars4dev.com/ | Bourses internationales destinées aux étudiants des pays en développement. | B |
+| NGO Jobs Africa (marque de NGO Portal Africa) | https://jobs.ngoportal.africa/ | Emploi ONG, humanitaire et développement en Afrique ; une partie importante des annonces est réservée à un pass payant. N'utiliser que les éléments publics et l'URL officielle de l'employeur. | B — accès mixte |
+
+## 16. Deuxième vague — portails emploi nationaux et régionaux
+
+Ces portails élargissent les recherches au-delà des grands agrégateurs. Les domaines et leur couverture sont à revalider périodiquement.
+
+| Pays / zone | Plateforme | Domaine | Types |
+|---|---|---|---|
+| Afrique de l'Ouest | Tekki Job | https://www.tekkijob.com/ | Emploi régional et secteurs variés. |
+| Ghana | Jobberman Ghana | https://www.jobberman.com.gh/ | Emplois, stages, profils débutants et carrière. |
+| Ghana | Jobs in Ghana | https://www.jobsinghana.com/ | Emplois et recrutement. |
+| Ghana | JobWeb Ghana | https://www.jobwebghana.com/ | Emplois professionnels, ONG et diplômés. |
+| Nigeria | Jobberman Nigeria | https://www.jobberman.com/ | Emploi, recrutement et services carrière. |
+| Nigeria | MyJobMag Nigeria | https://www.myjobmag.com/ | Emplois, stages, offres diplômés et ressources carrière. |
+| Nigeria | HotNigerianJobs | https://hotnigerianjobs.com/ | Emploi, stages et opportunités diplômés. |
+| Nigeria | JobGurus | https://www.jobgurus.com.ng/ | Offres d'emploi et ressources de préparation. |
+| Nigeria | Jobzilla | https://jobzilla.ng/ | Emploi, ONG et postes diplômés. |
+| Nigeria | JustJobsNG | https://www.justjobsng.com/ | Emploi et stages. |
+| Kenya | BrighterMonday | https://www.brightermonday.co.ke/ | Emploi, recrutement et carrière. |
+| Kenya | Career Point Kenya | https://www.careerpointkenya.co.ke/ | Emploi, stages et conseils de carrière. |
+| Kenya | Corporate Staffing Services | https://www.corporatestaffing.co.ke/ | Recrutement et offres professionnelles. |
+| Kenya | work.ke | https://work.ke/ | Offres avec source nommée et lien de candidature employeur. |
+| Ouganda | BrighterMonday Uganda | https://www.brightermonday.co.ug/ | Emploi et services carrière. |
+| Ouganda | Great Uganda Jobs | https://www.greatugandajobs.com/ | Emploi et recrutement. |
+| Ouganda | work.co.ug | https://work.co.ug/ | Offres d'emploi avec renvoi vers employeur. |
+| Rwanda | Job in Rwanda | https://www.jobinrwanda.com/ | Emploi, appels d'offres et opportunités professionnelles. |
+| Rwanda | Akazi Rwanda | https://akazi.rw/ | Emplois et recrutement. |
+| Rwanda | Rwanda Labour Market Information System | https://lmis.ippis.rw/ | Système d'information sur le marché du travail rwandais et indicateurs emploi. |
+| Éthiopie | Ethiojobs | https://www.ethiojobs.net/ | Emploi privé, public et ONG. |
+| Éthiopie | HaHuJobs | https://hahu.jobs/ | Matching emploi et recrutement. |
+| Éthiopie | Dereja | https://www.dereja.com/ | Étudiants, diplômés, emplois et préparation carrière. |
+| Tanzanie | AjiraLeo | https://www.ajiraleo.com/ | Emploi et opportunités de carrière. |
+| Tanzanie | Mabumbe | https://www.mabumbe.com/ | Emploi, stages, bourses et annonces. |
+| Tanzanie | work.tz | https://work.tz/ | Emploi avec source et lien de candidature. |
+| Afrique du Sud | SAYouth | https://sayouth.mobi/ | Opportunités pour les jeunes, emploi et expérience professionnelle. |
+| Afrique du Sud | Puff and Pass | https://puffandpass.co.za/ | Bourses, stages, learnerships et programmes diplômés. |
+| Afrique du Sud | Graduates24 | https://www.graduates24.com/ | Stages, apprentissages et premiers emplois. |
+| Afrique du Sud | PNet | https://www.pnet.co.za/ | Emploi généraliste et spécialisé. |
+| Afrique du Sud | Careers24 | https://www.careers24.com/ | Emploi et recrutement. |
+| Afrique du Sud | CareerJunction | https://www.careerjunction.co.za/ | Emplois et informations sur le marché du travail. |
+| Afrique du Sud | OfferZen | https://www.offerzen.com/ | Recrutement technologique et métiers logiciels. |
+| Afrique du Sud | Bursaries South Africa | https://www.zabursaries.co.za/ | Bourses et financements d'études. |
+| Afrique du Sud | Career Wise | https://www.careerwise.co.za/ | Bourses, sponsoring et développement des diplômés. |
+| Maroc | ReKrute | https://www.rekrute.com/ | Emploi, recrutement de cadres et jeunes diplômés. |
+| Maroc | Emploi.ma | https://www.emploi.ma/ | Emploi et stages. |
+| Maroc | ANAPEC | https://www.anapec.org/ | Service public emploi et dispositifs d'insertion. |
+| Algérie | Emploitic | https://www.emploitic.com/ | Emploi et recrutement. |
+| Tunisie | ANETI | https://www.emploi.nat.tn/ | Service public de l'emploi et dispositifs de formation. |
+| Tunisie | Keejob | https://www.keejob.com/ | Emploi et stages. |
+| Sierra Leone | Careers.sl | https://careers.sl/ | Offres d'emploi nationales. |
+| Burundi | Job in Burundi | https://www.jobinburundi.com/ | Emploi privé, ONG et développement. |
+| Mozambique | Emprego.co.mz | https://www.emprego.co.mz/ | Emploi et recrutement. |
+| Angola | Jobartis | https://www.jobartis.com/ | Emploi et recrutement. |
+| Multi-pays | WorkAfro | https://workafro.com/ | Emplois ouverts aux candidats africains ; réseau work.ke, work.tz, work.co.ug, work.net.za, workghana.net, workzambia.net, worknigeria.ng, workegypt.africa, workethiopia.net et workrwanda.net. |
+
+## 17. Deuxième vague — plateformes institutionnelles, bourses, leadership et réseaux
+
+| Organisation / plateforme | Domaine | Catégories |
+|---|---|---|
+| Afreximbank Careers | https://apply.workable.com/afreximbank/ | Portail de candidatures et postes ouverts du groupe Afreximbank. |
+| COMESA Opportunities | https://www.comesa.int/ | Recrutements et appels régionaux pour l'Afrique orientale et australe. |
+| East African Community Careers | https://www.eac.int/ | Emplois, consultances et avis institutionnels régionaux. |
+| SADC Opportunities | https://www.sadc.int/ | Recrutement, appels et marchés régionaux en Afrique australe. |
+| African Leadership Academy | https://www.africanleadershipacademy.org/ | Admissions, leadership, entrepreneuriat et programmes jeunes. |
+| African Management Institute | https://www.africanmanagers.com/ | Formation, programmes de croissance des entreprises et développement managérial. |
+| Ashoka Fellowship | https://www.ashoka.org/en/ashoka-fellowship | Fellowship pour entrepreneurs sociaux et acteurs du changement. |
+| Mo Ibrahim Foundation Fellowships | https://mo.ibrahim.foundation/ | Fellowships et leadership dans la gouvernance africaine. |
+| Mandela Rhodes Foundation | https://www.mandelarhodes.org/ | Bourses de troisième cycle et développement du leadership africain. |
+| One Young World Scholarships | https://www.oneyoungworld.com/scholarships | Bourses de délégués et programmes de jeunes leaders. |
+| Global Shapers Community | https://www.globalshapers.org/ | Réseaux locaux, projets communautaires et programmes de leadership. |
+| YALI Network | https://yali.state.gov/ | Réseau, ressources, événements et programmes de leadership africain. |
+| African Universities Volunteer Linkage Platform (AU-VLP) | https://volunteer.africa/public/opportunities | Plateforme de mise en relation pour volontariat, stages, bourses et compétitions en Afrique ; affiliation institutionnelle exacte à vérifier, ne pas la confondre avec le portail officiel Careers de l'Union africaine. |
+
+## 18. Règles d'intégration et de priorisation pour Akin
+
+1. Les portails primaires (employeurs, universités, bailleurs, organismes publics et organisations) gardent la priorité pour la vérification finale.
+2. Les agrégateurs augmentent le rappel et la diversité ; ils ne constituent jamais, à eux seuls, une preuve d'éligibilité, de financement ou de date limite.
+3. Les job boards par pays doivent être interrogés seulement quand la zone ou le pays recherché est compatible ; ne pas envoyer une requête Bénin à un portail exclusivement sud-africain sans raison.
+4. Le réseau WorkAfro et les portails nationaux sont utiles pour les offres ouvertes à distance ou aux candidats de plusieurs pays ; lire le lieu et le droit au travail avant de signaler une correspondance.
+5. Les sites de bourses doivent être séparés des plateformes d'emploi ; les offres de bénévolat, les formations payantes, les concours et les subventions à des ONG doivent conserver leurs catégories propres.
+6. Les portails d'annonces, les médias et les réseaux sociaux sont des sources de découverte ; retrouver l'organisateur, le formulaire officiel et le calendrier.
+7. Les résultats provenant de sources non validées restent NON_VERIFIES. Un domaine ajouté à ce registre ne doit pas déclencher de crawl, de scraping, d'accès RSS/API ou de stockage sans examen distinct des conditions d'utilisation et des droits.
+8. Akin ne doit pas prétendre que la liste est exhaustive. Le registre est maintenu en expansion, les doublons et domaines morts sont traités périodiquement, et les sources utiles sont qualifiées par qualité/récence/zone/catégorie.
+
+## Références complémentaires de cette vague
+
+- Opportunity Hub directory (199 plateformes, filtres pays et catégories) : https://opportunity.africanofilter.org/directory
+- Opportunity Hub — filtre Bénin (49 plateformes desservant le Bénin) : https://opportunity.africanofilter.org/directory?country=Benin
+- Opportunity Hub — filtre Nigeria : https://opportunity.africanofilter.org/directory?country=Nigeria
+- OpportunityLab : https://opportunitylab.net/about/
+- Hub Africa : https://hub.africa/
+- Intellect Africa : https://hub.intellect.africa/
+- NGO Portal Africa : https://ngoportal.africa/
+- NGO Jobs Africa : https://jobs.ngoportal.africa/
+- Academic Radar : https://academicradar.org/about.html
+- WorkAfro : https://workafro.com/about/
+- Tekki Job : https://www.tekkijob.com/
+- Opportunities Africa : https://www.opportunitiesafrica.com/
+- OpportunAfrique : https://opportunafrique.com/a-propos
+- Qualify Africa : https://qualifyafrica.com/hubs
+- ProStage : https://prostage.cloud/pro-stage
+
+## 19. Troisième vague — sources sectorielles (climat, IA, journalisme, culture, entrepreneuriat)
+
+Ces sources permettent de sortir des catégories « emploi/bourse » généralistes. Elles doivent être interrogées lorsque le profil ou la recherche cible ces secteurs.
+
+| Plateforme / organisme | Domaine | Secteur et opportunités | Précaution |
+|---|---|---|---|
+| Zindi | https://zindi.world/ | Défis IA et data science, compétitions à prix, hackathons universitaires, contenus d'apprentissage, recrutement de talents et programmes ambassadeurs. | A/B selon le défi ; lire les règles, licence des données, pays et récompenses. |
+| Climate Shield Hub | https://climateshieldhub.com/ | Grants, fellowships, bourses, emplois, stages, projets, cours et volontariat pour climat, énergie, agriculture, environnement et conservation en Afrique et dans le Sud global. | B ; les candidatures sont faites auprès de l'organisateur indiqué, pas auprès de Climate Shield. |
+| Pulitzer Center — Grants & Fellowships | https://pulitzercenter.org/opportunities/grants-fellowships | Grants de reportage, fellowships, soutien à la recherche et à la production journalistique ; plusieurs appels ouverts aux journalistes de diverses nationalités. | A/B selon l'appel ; les candidatures peuvent viser journalistes, freelances ou rédactions. |
+| African Investigative Journalism Network (Wits / Fojo) | https://wits.journalism.co.za/aijn/ | Grants de reportages d'investigation collaboratifs, mentorat et formation de journalistes africains. | A ; certains appels exigent une équipe de plusieurs pays et une organisation éditrice. |
+| Informed Stories | https://informedstories.org/en/opportunities/ | Grants, fellowships, appels à propositions et formations pour médias, journalistes indépendants, créateurs, organisations de la société civile et groupes communautaires. | A/B ; vérifier l'audience éligible et les limites géographiques de chaque appel. |
+| Trybe Africa | https://trybeafrica.com/ | Bourses, résidences, prix, fellowships et appels ouverts pour artistes, écrivains, cinéastes et créatifs africains. | B ; certaines fiches et fonctionnalités sont réservées aux membres payants. |
+| Codefest Africa | https://codefest.africa/hackathon | Hackathons et défis d'innovation technologique réunissant développeurs, designers, entrepreneurs et équipes africaines. | A/B selon l'organisateur et le concours ; vérifier dates et conditions. |
+| OnTheTable Africa | https://www.onthetable.africa/opportunities | Agrégation d'opportunités technologiques, hackathons, prix, concours et appels ouverts aux acteurs africains. | B ; remonter au portail organisateur et vérifier l'éligibilité par pays. |
+| Afreximbank Flagship Accelerator | https://accelerator-programme.afreximbank.com/ | Programme d'accélération pour startups africaines à MVP, notamment commerce intra-africain, paiements, trade finance et commerce numérique ; mentorat et investissement potentiel. | A ; réservé aux entreprises/startups, pas aux candidatures individuelles pour une bourse. |
+| Womenpreneur Pitch-a-ton / The W Community | https://www.womenpreneur.thewcommunity.com/ | Programme de soutien, mini-MBA, exposition et grants pour entreprises détenues par des femmes. | A ; conditions spécifiques, dont entreprise enregistrée, seuil de propriété et compte Access Bank, à vérifier sur l'appel en cours. |
+| Ventures Platform | https://vc4a.com/ventures-platform/ | Investissement et accompagnement de startups africaines en phase d'amorçage. | B ; financement d'entreprise, non bourse individuelle ; critères d'investissement à vérifier. |
+| DFS Lab Accelerator | https://vc4a.com/dfs-lab-accelerator/ | Accélération et investissement pour startups africaines de commerce numérique, avec MVP et retours utilisateurs. | B ; programme entrepreneurial sélectif, conditions et géographies propres à la cohorte. |
+| Wema Bank Hackaholics | https://hackaholics.wemabank.com/ | Hackathon d'innovation, startup pitch et projets à impact, avec mentorat et possibilités de financement. | A ; calendrier, pays admis et ouverture de la cohorte à revalider. |
+
+## 20. Appels d'offres, marchés et contrats — catégorie distincte
+
+Akin peut aussi découvrir des opportunités professionnelles pour consultants, ONG, universités et entreprises. Ces pistes ne sont pas des bourses ou emplois individuels.
+
+| Portail | Domaine | Type | Public concerné |
+|---|---|---|---|
+| United Nations Global Marketplace (UNGM) | https://www.ungm.org/Public/Notice | Appels d'offres, achats, contrats et consultation du marché des Nations Unies. | Entreprises, fournisseurs, consultants individuels et ONG partenaires selon le marché ; inscription gratuite, fonctionnalités payantes facultatives. |
+| DevelopmentAid tenders | https://www.developmentaid.org/ | Appels d'offres, marchés, consultances et projets de développement. | Organisations, fournisseurs, consultants ; vérifier les accès payants et les conditions par annonce. |
+| World Bank Procurement | https://www.worldbank.org/en/projects-operations/products-and-services/procurement-projects-programs | Avis de marchés financés par les projets de la Banque mondiale. | Entreprises et consultants ; distinguer les contrats des aides individuelles. |
+| African Development Bank Procurement | https://www.afdb.org/en/projects-and-operations/procurement | Avis généraux et spécifiques de passation de marchés pour projets financés par la BAD. | Entreprises, fournisseurs, consultants et parfois ONG ; critères par avis. |
+| COMESA / EAC / SADC procurement | Sites officiels régionaux (voir section 17) | Marchés, avis, appels institutionnels et recrutements. | Organisations et professionnels selon l'appel ; ne pas classifier tous les marchés comme offres d'emploi. |
+
+## 21. Compléments de gouvernance à respecter
+
+- Les plateformes avec abonnement (ex. NGO Jobs Africa pour certaines annonces, Trybe Africa pour le contenu réservé) ne doivent jamais être contournées. Akin peut utiliser uniquement les pages publiques accessibles et la source primaire indiquée.
+- Les plateformes qui annoncent des frais aux candidats (ex. ProStage) doivent présenter ces frais clairement et distinguer le coût du service d'une bourse ou d'un stage rémunéré. L'absence de frais dans une fiche ne doit jamais être supposée.
+- Les prix, investissements, subventions et contrats destinés aux startups, ONG, médias ou fournisseurs ne doivent pas être proposés comme bourses individuelles.
+- Les défis et hackathons (ex. Zindi) ont des règles propres : licence de données, collaboration autorisée, pays, âge, participation individuelle/équipe, propriété intellectuelle et modalités de prix.
+- Les sources d'une seule discipline (journalisme, climat, arts, IA, santé, agriculture) sont pertinentes lorsque le profil ou l'intention le justifie ; elles ne doivent pas polluer une recherche générique si elles ne publient pas la catégorie demandée.
+- Les pages d'annonces qui contiennent des comptes à rebours ou des statuts non datés doivent être revérifiées sur la page officielle de l'organisateur avant affichage comme encore ouvertes.
+
+## Références de la troisième vague
+
+- Zindi about / AI challenges : https://zindi.world/about
+- Climate Shield FAQ : https://climateshieldhub.com/faq/
+- Pulitzer Center grants & fellowships : https://pulitzercenter.org/opportunities/grants-fellowships
+- African Investigative Journalism Network : https://wits.journalism.co.za/aijn/
+- Informed Stories opportunities : https://informedstories.org/en/opportunities/
+- Trybe Africa : https://trybeafrica.com/
+- Codefest Africa : https://codefest.africa/hackathon
+- OnTheTable Africa : https://www.onthetable.africa/opportunities
+- Afreximbank Flagship Accelerator : https://accelerator-programme.afreximbank.com/
+- Wema Bank Hackaholics : https://hackaholics.wemabank.com/
+- UNGM procurement notices : https://www.ungm.org/Public/Notice
