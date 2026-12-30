@@ -4,7 +4,12 @@ from typing import Any, cast
 
 import dramatiq
 
-from opportunity_agent.configuration import MessagingSettings, ObservabilitySettings
+from opportunity_agent.configuration import (
+    MessagingSettings,
+    ObservabilitySettings,
+    WorkerRuntimeSettings,
+)
+from opportunity_agent.messaging.process_heartbeat import ProcessHeartbeatMiddleware
 from opportunity_agent.messaging.tracing_rabbitmq import (
     TraceContextMiddleware,
     TracingRabbitmqBroker,
@@ -24,6 +29,7 @@ def configure_rabbitmq_broker(
     )
     broker = TracingRabbitmqBroker(url=settings.require_url(), confirm_delivery=True)
     cast(Any, broker).add_middleware(TraceContextMiddleware(provider))
+    cast(Any, broker).add_middleware(ProcessHeartbeatMiddleware(WorkerRuntimeSettings()))
     dramatiq.set_broker(broker)
     return broker
 

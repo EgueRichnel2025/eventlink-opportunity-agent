@@ -18,7 +18,27 @@ def runner_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     actors.discover_source_items = object()
     actors.reevaluate_ready_match_resolution_cases = object()
     monkeypatch.setitem(sys.modules, actors.__name__, actors)
-    return import_module("opportunity_agent.scheduling.runner")
+    module = import_module("opportunity_agent.scheduling.runner")
+
+    class FakeHeartbeatReporter:
+        def __init__(self, **kwargs: object) -> None:
+            self.kwargs = kwargs
+            self.started = False
+            self.stopped = False
+
+        def start(self) -> None:
+            self.started = True
+
+        def stop(self) -> None:
+            self.stopped = True
+
+    class FakeWorkerRuntimeSettings:
+        def require_database_url(self) -> str:
+            return "postgresql+psycopg://test:test@localhost/eventlink_test"
+
+    monkeypatch.setattr(module, "ProcessHeartbeatReporter", FakeHeartbeatReporter)
+    monkeypatch.setattr(module, "WorkerRuntimeSettings", FakeWorkerRuntimeSettings)
+    return module
 
 
 def test_runner_starts_identity_schedules_without_source_connectors(

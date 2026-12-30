@@ -16,8 +16,10 @@ from opportunity_agent.configuration import (
     ObservabilitySettings,
     SourceAutomationSettings,
     SourceConnectorSettings,
+    WorkerRuntimeSettings,
 )
 from opportunity_agent.messaging.rabbitmq import configure_rabbitmq_broker
+from opportunity_agent.observability.process_heartbeat import ProcessHeartbeatReporter
 from opportunity_agent.observability.tracing import configure_tracing, shutdown_tracing
 from opportunity_agent.scheduling.job_history_dispatch_observer import (
     PostgresJobHistoryDispatchObserver,
@@ -82,12 +84,19 @@ def main() -> None:
             ),
         },
     )
+    heartbeat = ProcessHeartbeatReporter(
+        database_url=WorkerRuntimeSettings().require_database_url(),
+        service_name="opportunity-agent-scheduler",
+        role="scheduler",
+    )
+    heartbeat.start()
     try:
         scheduler.start()  # pyright: ignore[reportUnknownMemberType]
     except KeyboardInterrupt, SystemExit:
         logger.info("Stopping source connector scheduler.")
         scheduler.shutdown(wait=True)
     finally:
+        heartbeat.stop()
         shutdown_tracing(tracing_provider)
 
 
