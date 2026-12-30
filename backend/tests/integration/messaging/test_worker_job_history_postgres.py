@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import importlib
 import os
-from datetime import UTC
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
 import pytest
 from alembic import command as alembic_command
 from alembic.config import Config
+from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
 from opportunity_agent.application.contracts.job_history import JobEventType, JobStatus
@@ -26,6 +27,7 @@ from opportunity_agent.persistence.database import (
     create_async_session_factory,
     create_postgres_async_engine,
 )
+from opportunity_agent.persistence.models.job_history import JobRunModel
 from opportunity_agent.persistence.repositories.job_history import (
     SqlAlchemyJobHistoryRepository,
 )
@@ -214,6 +216,15 @@ async def test_scheduler_dispatch_observer_persists_queue_and_publish_failure(
         operation="discover",
         source_id=source_id,
     )
+    scheduled_at = datetime.now(UTC)
+    await asyncio.to_thread(
+        observer.record_skipped,
+        job_type="source_discovery",
+        operation="discover",
+        source_id=source_id,
+        scheduled_at=scheduled_at,
+        reason_code="SCHEDULER_MISFIRE",
+    )
 
     engine = create_postgres_async_engine(make_url(serialized_url))
     try:
@@ -238,6 +249,30 @@ async def test_scheduler_dispatch_observer_persists_queue_and_publish_failure(
                 JobEventType.QUEUED,
                 JobEventType.FAILED,
             ]
+            expired_model = await session.scalar(
+                select(JobRunModel)
+                .where(
+                    JobRunModel.job_type == "source_discovery",
+                    JobRunModel.status == JobStatus.EXPIRED.value,
+                    JobRunModel.last_error_code == "SCHEDULER_MISFIRE",
+                    JobRunModel.source_id == UUID(source_id),
+                )
+                .order_by(JobRunModel.created_at.desc())
+                .limit(1)
+            )
+            assert expired_model is not None
+            expired_run = await repository.get_run(EntityId(expired_model.job_id))
+            assert expired_run is not None
+            assert expired_run.status is JobStatus.EXPIRED
+            assert expired_run.last_error_category == "scheduler"
+            expired_events = await repository.list_events(
+                expired_run.job_id,
+                limit=10,
+                offset=0,
+            )
+            assert len(expired_events) == 1
+            assert expired_events[0].event_type is JobEventType.EXPIRED
+            assert expired_events[0].details == {"scheduled_at": scheduled_at.isoformat()}
 
         metrics = create_api_metrics()
         await refresh_job_history_metrics(engine, metrics)
