@@ -41,6 +41,46 @@ class JobEventType(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class JobRunRecord:
+    """Current operational summary derived from the latest persisted job event."""
+
+    job_id: EntityId
+    job_type: str
+    trigger_type: str
+    status: JobStatus
+    component: str
+    operation: str
+    source_id: EntityId | None
+    parent_job_id: EntityId | None
+    correlation_id: str | None
+    trace_id: str | None
+    attempt_count: int
+    last_event_sequence: int
+    last_error_code: str | None
+    last_error_category: str | None
+    result_summary: dict[str, JSONScalar] | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    updated_at: datetime
+
+    def __post_init__(self) -> None:
+        if self.attempt_count < 0 or self.last_event_sequence < 1:
+            raise ValueError("Job run counters must be non-negative and include an event.")
+        for name, value in (("created_at", self.created_at), ("updated_at", self.updated_at)):
+            if value.tzinfo is None or value.utcoffset() is None:
+                raise ValueError(f"Job run {name} must be timezone-aware.")
+        if self.started_at is not None and (
+            self.started_at.tzinfo is None or self.started_at.utcoffset() is None
+        ):
+            raise ValueError("Job run started_at must be timezone-aware.")
+        if self.finished_at is not None and (
+            self.finished_at.tzinfo is None or self.finished_at.utcoffset() is None
+        ):
+            raise ValueError("Job run finished_at must be timezone-aware.")
+
+
+@dataclass(frozen=True, slots=True)
 class JobExecutionEvent:
     """One sanitized, immutable observation of a job lifecycle transition."""
 
@@ -60,7 +100,7 @@ class JobExecutionEvent:
     duration_ms: int | None = None
     error_code: str | None = None
     error_category: str | None = None
-    details: dict[str, JSONValue] = field(default_factory=dict)
+    details: dict[str, JSONValue] = field(default_factory=lambda: dict[str, JSONValue]())
     schema_version: int = 1
 
     def __post_init__(self) -> None:
@@ -88,7 +128,7 @@ class JobExecutionEvent:
             raise ValueError("Job event duration_ms must be a non-negative integer.")
         if type(self.schema_version) is not int or self.schema_version != 1:
             raise ValueError("Unsupported job event schema version.")
-        if not isinstance(self.details, dict):
+        if type(self.details) is not dict:
             raise ValueError("Job event details must be a JSON object.")
         if len(self.details) > 32:
             raise ValueError("Job event details cannot contain more than 32 top-level fields.")
@@ -108,7 +148,7 @@ class JobExecutionEvent:
         )
         for key, value in self.details.items():
             if (
-                not isinstance(key, str)
+                type(key) is not str
                 or not key
                 or len(key) > 64
                 or any(fragment in key.casefold() for fragment in sensitive_fragments)
@@ -116,10 +156,17 @@ class JobExecutionEvent:
                 raise ValueError("Job event details contain a sensitive or invalid field name.")
             if type(value) not in (str, int, float, bool, type(None)):
                 raise ValueError("Job event details values must be scalar JSON values.")
-            if isinstance(value, str) and len(value) > 160:
+            if type(value) is str and len(value) > 160:
                 raise ValueError("Job event detail strings must not exceed 160 characters.")
         # Copy the caller's mapping so an emitted event cannot be changed afterwards.
         object.__setattr__(self, "details", dict(self.details))
 
 
-__all__ = ["JobEventType", "JobExecutionEvent", "JobStatus", "JSONScalar", "JSONValue"]
+__all__ = [
+    "JobEventType",
+    "JobExecutionEvent",
+    "JobRunRecord",
+    "JobStatus",
+    "JSONScalar",
+    "JSONValue",
+]
