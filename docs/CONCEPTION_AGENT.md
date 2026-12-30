@@ -4,7 +4,7 @@
 
 - **Projet :** EventLink Opportunity Agent
 - **Dépôt :** `EgueRichnel2025/eventlink-opportunity-agent`
-- **Version du document :** 0.9 — conception des étapes 1 à 4 validée ; état d’implémentation actualisé au 2026-12-28
+- **Version du document :** 0.9 — conception des étapes 1 à 4 validée ; état d’implémentation actualisé au 2026-12-30
 - **État :** étapes de conception 1 à 4 terminées et validées ; étape 5 en cours ; voir la matrice de suivi dans `docs/development/implementation-status-matrix-2026-12-28.md` et le journal d’implémentation.
 - **Langue de référence :** français
 
@@ -1708,6 +1708,8 @@ Les données de suivi sont conservées selon leur finalité : métriques agrég�
 La collecte d'observabilité ne doit pas ralentir ni faire échouer les traitements métier. Les événements sont émis de manière non bloquante ou via un mécanisme fiable adapté ; en cas d'indisponibilité temporaire du stockage de monitoring, le système applique une politique contrôlée de tampon, de limitation ou de perte des signaux non critiques. Les transitions importantes et actions d'audit doivent bénéficier d'une garantie de conservation supérieure aux traces de débogage éphémères.
 
 Les enregistrements historiques peuvent être agrégés ou archivés ; les références utilisées dans les audits et diagnostics doivent rester compréhensibles pendant la durée de conservation prévue. Une purge doit être traçable et ne pas supprimer les données métier du catalogue par effet de bord.
+
+**Décision technique initiale — 30 décembre 2026 :** le Job History suit une base de 90 jours en ligne puis un archivage externe jusqu’à 365 jours au total à partir de `finished_at` pour les jobs terminaux. Cette base et ses contrôles sont détaillés dans `docs/development/job-history-retention-policy-2026-12-30.md`. Elle n’autorise pas encore de purge : l’archivage versionné, la vérification SHA-256, un exercice de restauration isolé et une opération administrative contrôlée doivent être livrés avant toute suppression. Jusqu’à cette validation et à la revue des exigences applicables, toutes les lignes restent conservées dans PostgreSQL.
 
 #### 5.18.10 Architecture d'exécution et intégrations
 
@@ -10659,3 +10661,77 @@ Les annotations conservent les spécificités des parcours : pré-admission univ
 Le total des trois corpus est désormais **56 scénarios synthétiques + 3 observations Grants.gov + 68 observations officielles = 127 cas**. Les deux modules ciblés comptent **178 tests Source Item + 19 tests d'audit offline = 197 tests**. Les versions de politique restent `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope` ; cette tranche ne modifie pas les règles de portée.
 
 Le profil `scholarship-general-v1` demeure DRAFT, aucun grant d'autorité n'est créé et le gate Stage C reste désactivé. Aucune écriture PostgreSQL, aucun contact externe, aucune candidature soumise, aucun redémarrage de service et aucun push Git.
+
+
+## 27. Première tranche Monitoring & Job History — 30 décembre 2026
+
+L'API expose `/metrics` pour Prometheus. Les métriques HTTP initiales couvrent le volume de requêtes, leur durée et les requêtes en cours. Les labels restent à faible cardinalité (méthode normalisée, modèle de route, classe de statut) et n'incluent ni URL brute, ni identifiant individuel, ni paramètre de requête. Le registre est isolé par instance d'application. Le profil Compose `observability` ajoute Prometheus `v3.17.0`, avec collecte API toutes les 15 secondes et interface liée à `127.0.0.1`. Ce profil n'a pas été activé. Dix tests ciblés, Ruff, Pyright ciblé et la validation Compose passent.
+
+Cette première tranche ne constitue pas l'achèvement du composant 5.18 : les workers et le Scheduler ne sont pas encore instrumentés ; le Job History durable PostgreSQL, les événements normalisés, les endpoints de consultation protégés, les métriques de file et de connecteurs, l'alerting, les dashboards, la rétention et l'instrumentation OpenTelemetry restent à réaliser et à valider.
+
+
+## 28. Job History durable, Scheduler et alertes Prometheus — 30 décembre 2026
+
+Le Job History dispose désormais de deux projections PostgreSQL : `job_runs` (résumé courant) et `job_execution_events` (journal append-only, séquencé par job). L'append est idempotent et sérialise les écritures concurrentes par verrouillage de la projection ; un déclencheur SQL interdit la modification et la suppression des événements. Les événements portent le composant, l'opération, le statut, la source opaque, le déclencheur, la corrélation et la trace lorsqu'ils sont disponibles. Les métadonnées restent scalaires, bornées et filtrées contre les champs contenant secrets, contenus, URLs, requêtes, profils ou emails.
+
+Les acteurs Dramatiq enregistrent les débuts et fins de tentatives, leur durée, un code d'erreur normalisé et un résumé de compteurs autorisés ; une défaillance du stockage de monitoring ne doit pas faire échouer le traitement métier. Les relivraisons conservent le même job ID et incrémentent `attempt_count`. Le déclencheur d'origine (`apscheduler`, etc.) reste stable ; `rabbitmq` décrit le transport pour les événements worker. Le Scheduler journalise `QUEUED` avant publication, les refus de publication et les occurrences `EXPIRED` pour misfire ou limite d'instances atteinte. Le lien PostgreSQL du service Scheduler est explicite dans Compose.
+
+L'API administrative expose la liste paginée et le détail des jobs avec événements, sous l'autorisation propriétaire `VIEW_JOB_HISTORY` et `Cache-Control: no-store`. Les métriques `/metrics` comprennent les volumes par type/statut, tentatives, durée moyenne, âge du plus ancien job en attente, nombre d'événements par type et disponibilité de la base Job History. Les labels job_type sont réduits à un ensemble fini.
+
+Prometheus est fourni dans le profil Compose optionnel `observability`, collecte l'API toutes les 15 secondes et charge quatre règles provisoires : API indisponible, accès Job History indisponible, backlog de plus de 15 minutes et taux HTTP 5xx supérieur à 5 % avec trafic suffisant. Les règles ont des périodes `for` pour éviter les alertes instantanées. Ces seuils doivent être calibrés avec la charge réelle avant production. L'image Prometheus n'a pas été démarrée et aucun service applicatif n'a été redémarré.
+
+Validation de cette tranche : tests de persistance PostgreSQL, worker et Scheduler passés sur la base dédiée `eventlink_stage_c_test` ; tests unitaires du Scheduler/observateur passés ; Ruff, Pyright ciblé, YAML parsing et configuration Compose réussis. Le test runner est attaché au réseau Compose et ne touche pas la base principale ni le vhost RabbitMQ de production. Les tests d'intégration PostgreSQL ne doivent jamais viser une base qui ne porte pas le suffixe `_test`.
+
+Restent ouverts dans 5.18 : health/heartbeat direct des processus worker et Scheduler, métriques de profondeur/consommateurs RabbitMQ et pool PostgreSQL, instrumentation/corrélation OpenTelemetry et propagation W3C sur les messages, collecte OTLP/Collector/Jaeger, règles d'alerte et seuils finaux, vues de diagnostic, gestion des droits/audit détaillés, rétention et purge chiffrées, ainsi que les tests de charge, indisponibilité et restauration.
+
+
+## 29. Traçage distribué OTLP et pipeline de consultation — 30 décembre 2026
+
+L'instrumentation OpenTelemetry est intégrée aux processus API, Dramatiq worker et Scheduler. Le provider porte `service.name`, `service.version` et `deployment.environment.name`; les spans sont produits avec un sampler `AlwaysOn`, le tail-sampling étant délégué au Collector. L'export OTLP/HTTP est désactivé en l'absence de `OBSERVABILITY_OTLP_ENDPOINT`, et utilise une file/batch bornée ainsi qu'un délai d'export explicite. Les providers sont vidés et arrêtés avec un délai borné à l'arrêt ordonné. L'API exclut les sondes health et `/metrics` du traçage automatique ; FastAPI, HTTPX et SQLAlchemy sont instrumentés.
+
+La confidentialité est appliquée à la frontière d'instrumentation : les URL de spans sont expurgées de leurs identifiants intégrés, query strings et fragments ; les anciens attributs `http.url`/`http.target` sont aussi écrasés ; l'adresse IP distante est masquée. Les erreurs exposent le type d'exception, pas son message ni les contenus de réponse. Les paramètres SQL ne sont pas activés pour l'export.
+
+La propagation entre Scheduler et worker utilise exclusivement `traceparent` et `tracestate` dans les propriétés AMQP. Aucun Baggage, Authorization, cookie, secret ni contexte trace arbitraire fourni dans le payload n'est accepté. Le custom broker Dramatiq enlève son option interne avant sérialisation et le consommateur reconstruit cette option uniquement à partir des deux en-têtes validés. Chaque tentative worker démarre une trace racine `CONSUMER` indépendante reliée à la trace `PRODUCER` initiale par un span link causal ; une reprise conserve le contexte d'origine et ne transforme pas une tentative worker antérieure en producteur. Les états success/error/cancelled sont consignés sur le span worker.
+
+Le profil Compose optionnel `observability` comprend Prometheus `v3.17.0`, OpenTelemetry Collector Contrib `0.167.0` et Jaeger `2.23.0`. Le Collector écoute OTLP/HTTP sur 4318 dans le réseau Compose et applique une décision tail-sampling après 10 s : erreurs conservées, traces ≥ 3 s conservées et échantillon probabiliste de base de 10 %. Une seule instance de Collector est prévue ; toute mise à l'échelle horizontale devra router une trace complète vers un même tail-sampler. Jaeger utilise Badger persistant, TTL initial de 168 h, interface liée à `127.0.0.1:16686`, UID non-root 10001 et volume initialisé par un service court root uniquement pour attribuer le répertoire de données. Prometheus est limité à 15 jours/2 Go, expose son UI uniquement sur loopback et scrape l'API, le Collector et Jaeger toutes les 15 s. Les seuils d'alertes sont provisoires et aucune livraison de notifications Alertmanager n'est configurée.
+
+L'activation reste volontaire : renseigner `OBSERVABILITY_OTLP_ENDPOINT=http://otel-collector:4318`, puis activer le profil `observability`; le profil `automation` reste indépendant et n'est activé que lorsque le Scheduler doit réellement tourner. Sans endpoint, l'export OTLP est désactivé. Aucun service n'a été démarré ou redémarré dans cette tranche. Le volume Badger a été testé dans un volume jetable en écriture avec UID 10001, puis ce volume a été supprimé.
+
+Validation du lot : **1 607 tests unitaires et d'architecture** réussis ; **21 tests d'intégration** réussis dans le réseau Compose sur `eventlink_stage_c_test` et le vhost `stage_c_test` ; Ruff et formatage conformes ; Pyright **0 erreur, 0 avertissement, 0 information** ; `uv lock --check` conforme ; `docker compose --profile observability config --quiet`, `promtool check config`, `otelcol-contrib validate` et `jaeger validate` réussis. Le test AMQP round-trip confirme le transport des en-têtes hors payload et le nettoyage de sa file temporaire (base/vhost dédiés seulement). Les avertissements d'intégration sont les dépréciations `BlockingConnection` de Pika 1.x, dépendance utilisée par Dramatiq 1.18.
+
+Le chantier 5.18 reste à compléter sur les sondes/heartbeats réels des processus worker et Scheduler, les métriques de profondeur RabbitMQ/consommateurs et du pool PostgreSQL, le calibrage des alertes à partir du trafic réel, les règles de conservation/purge du Job History, et les essais de charge, panne, backlog et restauration.
+
+
+## 30. Heartbeats, healthchecks, pool PostgreSQL et métriques RabbitMQ — 30 décembre 2026
+
+Chaque processus Dramatiq worker et le processus Scheduler publient un heartbeat PostgreSQL toutes les 15 secondes. La table `process_heartbeats` conserve un UUID de processus opaque, le service, le rôle borné, le PID et les horodatages de début, dernier heartbeat et arrêt. Aucun argument de tâche, identifiant métier, secret ou donnée utilisateur n'est conservé. Les erreurs d'écriture du heartbeat sont best-effort : elles sont journalisées par type d'exception et réessayées à l'intervalle suivant, sans interrompre le traitement métier. Lors d'un arrêt ordonné, le processus marque `stopped_at`; les lignes dont le dernier heartbeat dépasse 30 jours sont purgées une fois par jour.
+
+L'API agrège ces lignes vers deux métriques à labels bornés (`worker`, `scheduler`) : nombre de processus vivants (heartbeat récent de moins de 60 secondes) et âge du heartbeat vivant le plus ancien. Elle expose aussi l'état de disponibilité de cette lecture. Le pool SQLAlchemy de l'API exporte taille configurée, capacité maximale (taille + overflow), connexions checked-in, checked-out et overflow. Aucun PID, UUID de processus, hostname ou URL de base n'apparaît en label Prometheus.
+
+La commande `opportunity_agent.observability.healthcheck` interroge la base via une connexion courte : worker exige deux processus `opportunity-agent-worker` vivants ; Scheduler exige un processus `opportunity-agent-scheduler`. Les healthchecks Docker des services worker et Scheduler utilisent cette commande avec une période de grâce de 45 secondes. Le Scheduler ne démarre qu'après l'état `healthy` du worker. Le Scheduler demeure opt-in par le profil Compose `automation`.
+
+RabbitMQ utilise le plugin intégré `rabbitmq_prometheus`, déclaré dans `infrastructure/rabbitmq/enabled_plugins` et servi sur `15692` dans le réseau privé Compose. Le mode agrégé par défaut expose notamment les volumes prêts/non acquittés, les consommateurs et les compteurs de connexion. Le port n'est pas publié sur l'hôte. Le plugin est déjà activé sur l'instance RabbitMQ courante avec exactement cette liste de plugins ; aucune commande d'activation ni aucun redémarrage n'a été exécuté.
+
+Le groupe d'alertes Prometheus comporte maintenant sept règles : API indisponible, Job History PostgreSQL indisponible, backlog Job History de plus de 15 minutes, taux HTTP 5xx, absence de heartbeat worker, backlog RabbitMQ de plus de 1 000 messages et saturation du pool PostgreSQL API au-delà de 90 %. Les seuils restent provisoires et doivent être calibrés. Le profil Prometheus collecte désormais quatre cibles : API, RabbitMQ, Collector et Jaeger.
+
+Validation de cette tranche : **1 618 tests unitaires et d'architecture** ; **22 tests d'intégration** sur `eventlink_stage_c_test` et le vhost `stage_c_test` ; Ruff et formatage conformes ; Pyright **0 erreur, 0 avertissement, 0 information** ; Compose, `promtool` (7 alertes), `otelcol-contrib validate` et `jaeger validate` réussis. Le test PostgreSQL crée et arrête simultanément un heartbeat worker et un heartbeat Scheduler, vérifie l'incrément des métriques et leur décrément au retour à l'état arrêté. La migration `0030_process_heartbeats` a été appliquée uniquement à `eventlink_stage_c_test`.
+
+La phase 5.18 n'est pas déclarée achevée : les événements Job History append-only n'ont pas encore de politique d'archivage/purge (contrairement aux lignes de heartbeat) ; les dashboards Grafana et notifications Alertmanager sont absents ; les seuils restent provisoires ; des tests de charge, panne prolongée de PostgreSQL/RabbitMQ/Collector, backlog massif et restauration sont encore nécessaires.
+
+
+## 31. Tableau de bord Grafana provisionné — 30 décembre 2026
+
+Grafana OSS `13.4.1` est ajouté au profil Compose optionnel `observability`. Les sources Prometheus (`opportunity-agent-prometheus`) et Jaeger (`opportunity-agent-jaeger`) sont provisionnées en lecture seule ; un provider importe automatiquement le dashboard `opportunity-agent-overview` dans le dossier `Opportunity Agent`. Le dashboard contient 13 panneaux : débit API, p95, ratio 5xx, workers vivants, Scheduler vivant, âge des heartbeats, âge du backlog Job History, jobs par type/statut, ready/unacked RabbitMQ, consommateurs RabbitMQ, utilisation du pool PostgreSQL, disponibilité des bases de monitoring et âge des heartbeats par rôle. Rafraîchissement de 30 secondes, période initiale de six heures.
+
+La UI Grafana est publiée exclusivement sur `127.0.0.1:3000`. La vue anonyme est limitée au rôle `Viewer` ; le formulaire de connexion et Basic Auth sont désactivés, les inscriptions et l'intégration iframe aussi. Les fichiers de datasources, providers et dashboard sont montés en lecture seule ; les métadonnées Grafana ont un volume nommé indépendant. L'image est épinglée à `grafana/grafana:13.4.1`. Aucune UI n'est accessible sur le réseau public.
+
+Validation : parsing JSON du dashboard, YAML des deux fichiers de provisioning, Compose, trois tests structurels (13 panneaux, UIDs datasource, read-only, refresh et requêtes Prometheus) et test runtime dans un conteneur éphémère `--network none`. L'API `/api/health` a renvoyé `database=ok`, version `13.4.1`, et `/api/search` a retourné le dashboard `opportunity-agent-overview`. Ce conteneur de validation a été supprimé ; le service Grafana Compose n'a pas été démarré.
+
+La phase reste ouverte pour l'archivage/purge des événements Job History, la livraison éventuelle des notifications Alertmanager, la calibration des alertes et les tests de charge, panne prolongée et restauration.
+
+
+## 32. Résilience des heartbeats face aux pannes PostgreSQL — 30 décembre 2026
+
+Le reporter heartbeat est explicitement best-effort. Une indisponibilité PostgreSQL au démarrage, pendant les rafraîchissements ou à l'arrêt est journalisée par type d'exception, sans message d'erreur ni paramètres de connexion, mais ne bloque ni le démarrage ni l'arrêt du processus métier. Le processus reste vivant ; la sonde Docker ne passe pas healthy tant qu'une lecture PostgreSQL ne confirme pas un nombre suffisant de heartbeats récents. La réapparition de PostgreSQL est prise en charge par les tentatives périodiques suivantes.
+
+Un test d'intégration PostgreSQL démarre six reporters worker en concurrence, vérifie six insertions indépendantes, compare les compteurs Prometheus à la valeur initiale et arrête les six reporters. La validation actuelle compte **1 622 tests unitaires/architecture** et **23 tests d'intégration** (tous réussis). La politique de rétention des événements `job_execution_events` reste volontairement non définie : aucun TTL ou effacement automatique n'est introduit tant que la durée de conservation, l'archivage et les besoins de restauration de l'audit n'ont pas été décidés.

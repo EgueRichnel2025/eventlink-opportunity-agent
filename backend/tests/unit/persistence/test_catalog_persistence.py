@@ -204,6 +204,9 @@ def test_catalog_tables_compile_with_versioned_parent_pointers_and_source_links(
         "opportunity_validation_profile_revisions",
         "source_item_validation_assessments",
         "source_item_deduplication_decisions",
+        "job_runs",
+        "job_execution_events",
+        "process_heartbeats",
     }
     assert set(Base.metadata.tables) == expected
 

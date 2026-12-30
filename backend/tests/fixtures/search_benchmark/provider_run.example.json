@@ -1,0 +1,53 @@
+{
+  "schema_version": "search-provider-run-v1",
+  "run_id": "synthetic-provider-run-example",
+  "provider_id": "synthetic-provider",
+  "executed_at": "2026-12-30T12:00:00Z",
+  "total_cost": 0.5,
+  "currency": "USD",
+  "queries": [
+    {
+      "query_id": "q001",
+      "latency_ms": 100,
+      "results": [
+        {
+          "url": "https://example.org/bourse?utm_medium=email",
+          "title": "Synthetic Benin scholarship",
+          "published_at": "2026-10-02",
+          "relevance_judgement": "relevant"
+        },
+        {
+          "url": "https://www.example.org/bourse?utm_source=duplicate",
+          "title": "Duplicate scholarship result",
+          "relevance_judgement": "not_relevant"
+        },
+        {
+          "url": "https://news.example.edu/aid",
+          "title": "Synthetic result not manually reviewed",
+          "published_at": "2025-01-01",
+          "relevance_judgement": "unreviewed"
+        }
+      ]
+    },
+    {
+      "query_id": "q002",
+      "latency_ms": 300,
+      "results": [
+        {
+          "url": "https://www.intern.example.net/training/#overview",
+          "title": "Synthetic Francophone Africa internship",
+          "relevance_judgement": "not_relevant"
+        },
+        {
+          "url": "https://upcoming.example.info/opportunity",
+          "title": "Synthetic future publication",
+          "published_at": "2027-01-05"
+        },
+        {
+          "url": "javascript:alert(1)",
+          "title": "Invalid synthetic URL"
+        }
+      ]
+    }
+  ]
+}

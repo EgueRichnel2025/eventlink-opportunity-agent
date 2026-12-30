@@ -1,0 +1,240 @@
+{
+  "schema_version": "search-planner-corpus-v1",
+  "benchmark_type": "offline_query_planner_contract",
+  "created_on": "2026-12-30",
+  "provider_calls_performed": false,
+  "provider_quality_claims": false,
+  "limitations": [
+    "This corpus measures deterministic query planning only; it does not measure provider recall, returned-result relevance, freshness, source diversity, latency, quotas, or cost.",
+    "Known opportunity identifiers and live provider responses must be curated separately before a provider coverage decision."
+  ],
+  "cases": [
+    {
+      "id": "fr-benin-scholarship",
+      "request": {
+        "intent": "Trouver des bourses accessibles aux étudiants au Bénin",
+        "categories": ["scholarship"],
+        "topics": ["intelligence artificielle"],
+        "geographic_scope": ["Bénin"],
+        "geographic_terms_by_language": {"fr": ["Bénin"]},
+        "hard_constraints": ["candidature individuelle"],
+        "soft_preferences": ["financement complet préféré"],
+        "primary_language": "fr",
+        "languages": ["fr"]
+      },
+      "expected_terms": ["bourse", "Bénin", "candidature individuelle"],
+      "expected_scope": ["Bénin"]
+    },
+    {
+      "id": "en-benin-scholarship",
+      "request": {
+        "intent": "Find scholarships open to students from Benin",
+        "categories": ["scholarship"],
+        "topics": ["artificial intelligence"],
+        "geographic_scope": ["Benin"],
+        "geographic_terms_by_language": {"en": ["Benin"]},
+        "hard_constraints": ["individual applicants"],
+        "primary_language": "en",
+        "languages": ["en"]
+      },
+      "expected_terms": ["scholarship", "Benin", "individual applicants"],
+      "expected_scope": ["Benin"]
+    },
+    {
+      "id": "fr-francophone-internship",
+      "request": {
+        "intent": "Rechercher des stages en Afrique francophone",
+        "categories": ["internship"],
+        "topics": ["agriculture durable"],
+        "geographic_scope": ["Afrique francophone"],
+        "geographic_terms_by_language": {"fr": ["Afrique francophone"]},
+        "primary_language": "fr",
+        "languages": ["fr"]
+      },
+      "expected_terms": ["stage", "Afrique francophone"],
+      "expected_scope": ["Afrique francophone"]
+    },
+    {
+      "id": "en-francophone-internship",
+      "request": {
+        "intent": "Find internships across Francophone Africa",
+        "categories": ["internship"],
+        "topics": ["sustainable agriculture"],
+        "geographic_scope": ["Francophone Africa"],
+        "geographic_terms_by_language": {"en": ["Francophone Africa"]},
+        "primary_language": "en",
+        "languages": ["en"]
+      },
+      "expected_terms": ["internship", "Francophone Africa"],
+      "expected_scope": ["Francophone Africa"]
+    },
+    {
+      "id": "fr-benin-training",
+      "request": {
+        "intent": "Trouver des formations pratiques au Bénin",
+        "categories": ["training"],
+        "topics": ["robotique"],
+        "geographic_scope": ["Bénin"],
+        "geographic_terms_by_language": {"fr": ["Bénin"]},
+        "primary_language": "fr",
+        "languages": ["fr"]
+      },
+      "expected_terms": ["formation", "Bénin"],
+      "expected_scope": ["Bénin"]
+    },
+    {
+      "id": "en-benin-training",
+      "request": {
+        "intent": "Find hands-on training programmes in Benin",
+        "categories": ["training"],
+        "topics": ["robotics"],
+        "geographic_scope": ["Benin"],
+        "geographic_terms_by_language": {"en": ["Benin"]},
+        "primary_language": "en",
+        "languages": ["en"]
+      },
+      "expected_terms": ["training", "Benin"],
+      "expected_scope": ["Benin"]
+    },
+    {
+      "id": "fr-west-africa-hackathon",
+      "request": {
+        "intent": "Découvrir des hackathons en Afrique de l'Ouest",
+        "categories": ["hackathon"],
+        "topics": ["climat"],
+        "geographic_scope": ["Afrique de l'Ouest"],
+        "geographic_terms_by_language": {"fr": ["Afrique de l'Ouest"]},
+        "primary_language": "fr",
+        "languages": ["fr"]
+      },
+      "expected_terms": ["hackathon", "Afrique de l'Ouest"],
+      "expected_scope": ["Afrique de l'Ouest"]
+    },
+    {
+      "id": "en-west-africa-hackathon",
+      "request": {
+        "intent": "Discover climate hackathons in West Africa",
+        "categories": ["hackathon"],
+        "topics": ["climate"],
+        "geographic_scope": ["West Africa"],
+        "geographic_terms_by_language": {"en": ["West Africa"]},
+        "primary_language": "en",
+        "languages": ["en"]
+      },
+      "expected_terms": ["hackathon", "West Africa"],
+      "expected_scope": ["West Africa"]
+    },
+    {
+      "id": "fr-international-funding",
+      "request": {
+        "intent": "Identifier des financements internationaux accessibles aux candidats africains",
+        "categories": ["funding"],
+        "topics": ["innovation"],
+        "geographic_scope": ["international", "candidats africains admissibles"],
+        "geographic_terms_by_language": {"fr": ["opportunités internationales", "candidats africains"]},
+        "primary_language": "fr",
+        "languages": ["fr"]
+      },
+      "expected_terms": ["financement", "opportunités internationales", "candidats africains"],
+      "expected_scope": ["international", "candidats africains admissibles"]
+    },
+    {
+      "id": "en-international-funding",
+      "request": {
+        "intent": "Find international funding opportunities open to African applicants",
+        "categories": ["funding"],
+        "topics": ["innovation"],
+        "geographic_scope": ["international", "African applicants eligible"],
+        "geographic_terms_by_language": {"en": ["international opportunities", "African applicants"]},
+        "primary_language": "en",
+        "languages": ["en"]
+      },
+      "expected_terms": ["funding", "international opportunities", "African applicants"],
+      "expected_scope": ["international", "African applicants eligible"]
+    },
+    {
+      "id": "fr-francophone-event",
+      "request": {
+        "intent": "Trouver des événements scientifiques en Afrique francophone",
+        "categories": ["event"],
+        "topics": ["sciences des données"],
+        "geographic_scope": ["Afrique francophone"],
+        "geographic_terms_by_language": {"fr": ["Afrique francophone"]},
+        "primary_language": "fr",
+        "languages": ["fr"]
+      },
+      "expected_terms": ["événement", "Afrique francophone"],
+      "expected_scope": ["Afrique francophone"]
+    },
+    {
+      "id": "en-francophone-event",
+      "request": {
+        "intent": "Find data science events in Francophone Africa",
+        "categories": ["event"],
+        "topics": ["data science"],
+        "geographic_scope": ["Francophone Africa"],
+        "geographic_terms_by_language": {"en": ["Francophone Africa"]},
+        "primary_language": "en",
+        "languages": ["en"]
+      },
+      "expected_terms": ["event", "Francophone Africa"],
+      "expected_scope": ["Francophone Africa"]
+    },
+    {
+      "id": "fr-benin-professional",
+      "request": {
+        "intent": "Trouver des opportunités professionnelles au Bénin",
+        "categories": ["professional_opportunity"],
+        "topics": ["développement logiciel"],
+        "geographic_scope": ["Bénin"],
+        "geographic_terms_by_language": {"fr": ["Bénin"]},
+        "primary_language": "fr",
+        "languages": ["fr"]
+      },
+      "expected_terms": ["opportunité professionnelle", "Bénin"],
+      "expected_scope": ["Bénin"]
+    },
+    {
+      "id": "en-benin-professional",
+      "request": {
+        "intent": "Find professional opportunities in Benin",
+        "categories": ["professional_opportunity"],
+        "topics": ["software development"],
+        "geographic_scope": ["Benin"],
+        "geographic_terms_by_language": {"en": ["Benin"]},
+        "primary_language": "en",
+        "languages": ["en"]
+      },
+      "expected_terms": ["professional opportunity", "Benin"],
+      "expected_scope": ["Benin"]
+    },
+    {
+      "id": "fr-international-learning-resource",
+      "request": {
+        "intent": "Découvrir des ressources d'apprentissage en ligne accessibles en Afrique",
+        "categories": ["learning_resource"],
+        "topics": ["intelligence artificielle"],
+        "geographic_scope": ["international", "accessible aux apprenants africains"],
+        "geographic_terms_by_language": {"fr": ["cours en ligne accessibles en Afrique"]},
+        "primary_language": "fr",
+        "languages": ["fr"]
+      },
+      "expected_terms": ["cours en ligne", "cours en ligne accessibles en Afrique"],
+      "expected_scope": ["international", "accessible aux apprenants africains"]
+    },
+    {
+      "id": "en-international-learning-resource",
+      "request": {
+        "intent": "Find online learning resources available to African learners",
+        "categories": ["learning_resource"],
+        "topics": ["artificial intelligence"],
+        "geographic_scope": ["international", "available to African learners"],
+        "geographic_terms_by_language": {"en": ["online courses available in Africa"]},
+        "primary_language": "en",
+        "languages": ["en"]
+      },
+      "expected_terms": ["online course", "online courses available in Africa"],
+      "expected_scope": ["international", "available to African learners"]
+    }
+  ]
+}

@@ -18,7 +18,27 @@ def runner_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     actors.discover_source_items = object()
     actors.reevaluate_ready_match_resolution_cases = object()
     monkeypatch.setitem(sys.modules, actors.__name__, actors)
-    return import_module("opportunity_agent.scheduling.runner")
+    module = import_module("opportunity_agent.scheduling.runner")
+
+    class FakeHeartbeatReporter:
+        def __init__(self, **kwargs: object) -> None:
+            self.kwargs = kwargs
+            self.started = False
+            self.stopped = False
+
+        def start(self) -> None:
+            self.started = True
+
+        def stop(self) -> None:
+            self.stopped = True
+
+    class FakeWorkerRuntimeSettings:
+        def require_database_url(self) -> str:
+            return "postgresql+psycopg://test:test@localhost/eventlink_test"
+
+    monkeypatch.setattr(module, "ProcessHeartbeatReporter", FakeHeartbeatReporter)
+    monkeypatch.setattr(module, "WorkerRuntimeSettings", FakeWorkerRuntimeSettings)
+    return module
 
 
 def test_runner_starts_identity_schedules_without_source_connectors(
@@ -51,7 +71,7 @@ def test_runner_starts_identity_schedules_without_source_connectors(
         captured.update(kwargs)
         return scheduler
 
-    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings: None)
+    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings, **kwargs: None)
     monkeypatch.setattr(runner_module, "SourceConnectorSettings", FakeConnectorSettings)
     monkeypatch.setattr(runner_module, "build_source_connector_scheduler", build_scheduler)
     monkeypatch.setenv("SOURCE_AUTOMATION_MATCH_RESOLUTION_INTERVAL_SECONDS", "600")
@@ -95,7 +115,7 @@ def test_runner_refuses_empty_allowlist_without_an_identity_schedule(
         nonlocal build_called
         build_called = True
 
-    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings: None)
+    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings, **kwargs: None)
     monkeypatch.setattr(runner_module, "SourceConnectorSettings", FakeConnectorSettings)
     monkeypatch.setattr(runner_module, "build_source_connector_scheduler", unexpected_build)
     monkeypatch.delenv("SOURCE_AUTOMATION_MATCH_RESOLUTION_INTERVAL_SECONDS", raising=False)
@@ -127,7 +147,7 @@ def test_runner_closes_registry_when_schedule_configuration_is_invalid(
         def create_registry(self) -> FakeRegistry:
             return FakeRegistry()
 
-    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings: None)
+    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings, **kwargs: None)
     monkeypatch.setattr(runner_module, "SourceConnectorSettings", FakeConnectorSettings)
     monkeypatch.setenv("SOURCE_AUTOMATION_MATCH_RESOLUTION_INTERVAL_SECONDS", "5")
     monkeypatch.delenv(
@@ -168,7 +188,7 @@ def test_runner_shuts_scheduler_down_after_process_stop(
         def shutdown(self, *, wait: bool) -> None:
             lifecycle["scheduler_shutdown"] = wait
 
-    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings: None)
+    monkeypatch.setattr(runner_module, "configure_rabbitmq_broker", lambda settings, **kwargs: None)
     monkeypatch.setattr(runner_module, "SourceConnectorSettings", FakeConnectorSettings)
     monkeypatch.setattr(
         runner_module,

@@ -5,6 +5,7 @@ from .catalog_repositories import (
     SourceItemObservationRepository,
     SourceItemRepository,
 )
+from .job_history_repository import JobHistoryRepository
 from .matching_repositories import (
     CannotLinkConstraintRepository,
     MatchCandidateRepository,
@@ -30,6 +31,7 @@ from .source_operational_state_repository import SourceOperationalStateRepositor
 __all__ = [
     "CannotLinkConstraintRepository",
     "CanonicalOpportunityRepository",
+    "JobHistoryRepository",
     "MatchCandidateRepository",
     "OpportunityMatchDecisionRepository",
     "OfficialPageReviewRepository",

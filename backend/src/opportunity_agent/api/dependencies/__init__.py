@@ -1,6 +1,7 @@
 """Reusable FastAPI dependencies."""
 
 from .authentication import get_access_token_verifier, get_authenticated_actor
+from .job_history import get_job_history_detail_service, get_job_history_list_service
 from .official_opportunity_page_review import (
     get_official_opportunity_page_review_service,
     get_official_opportunity_review_settings,
@@ -23,6 +24,8 @@ from .web_search import get_search_web_service
 __all__ = [
     "get_access_token_verifier",
     "get_authenticated_actor",
+    "get_job_history_detail_service",
+    "get_job_history_list_service",
     "get_official_opportunity_page_review_service",
     "get_manage_opportunity_validation_profiles",
     "get_list_opportunity_validation_profiles",

@@ -15,6 +15,7 @@ from .catalog import (
     SourceItemObservationModel,
     SourceItemVersionModel,
 )
+from .job_history import JobExecutionEventModel, JobRunModel
 from .matching import (
     CannotLinkConstraintModel,
     CannotLinkConstraintRevisionModel,
@@ -36,6 +37,7 @@ from .page_verification import (
     OpportunityPageReviewDecisionModel,
     OpportunityPageVerificationModel,
 )
+from .process_heartbeat import ProcessHeartbeatModel
 from .source_discovery import SourceDiscoveryCursorModel
 from .source_governance import (
     SourceAuthorizationModel,
@@ -54,6 +56,9 @@ __all__ = [
     "CannotLinkConstraintRevisionModel",
     "ExtractedAssertionEvidenceModel",
     "ExtractedAssertionModel",
+    "JobExecutionEventModel",
+    "JobRunModel",
+    "ProcessHeartbeatModel",
     "MatchCandidateModel",
     "MatchResolutionAcquisitionAttemptModel",
     "MatchResolutionEvidenceChangeModel",

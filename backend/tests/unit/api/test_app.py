@@ -215,3 +215,36 @@ async def test_owner_console_auth_config_exposes_only_public_oidc_client_setting
         assert response.headers["cache-control"] == "no-store"
     finally:
         await app.state.database_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_prometheus_endpoint_exposes_low_cardinality_http_metrics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scrape endpoint exports route templates, not request-specific values."""
+    monkeypatch.setenv(
+        "EVENTLINK_DATABASE_URL",
+        "postgresql+psycopg://eventlink:test-only@127.0.0.1:1/eventlink",
+    )
+    app = create_app()
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            live = await client.get("/health/live")
+            private_path = await client.get("/api/v1/auth/owner-console-config?token=do-not-export")
+            metrics = await client.get("/metrics")
+
+        assert live.status_code == 200
+        assert private_path.status_code == 200
+        assert metrics.status_code == 200
+        assert metrics.headers["cache-control"] == "no-store"
+        assert "opportunity_agent_api_http_requests_total" in metrics.text
+        assert "opportunity_agent_job_history_database_available 0.0" in metrics.text
+        assert 'method="GET",route="/health/live",status_class="2xx"' in metrics.text
+        assert 'route="/api/v1/auth/owner-console-config"' in metrics.text
+        assert "do-not-export" not in metrics.text
+        assert "token=" not in metrics.text
+    finally:
+        await app.state.database_engine.dispose()

@@ -19,6 +19,7 @@ from .repositories import (
 )
 from .transactions import (
     SqlAlchemyCatalogUnitOfWork,
+    SqlAlchemyJobHistoryUnitOfWork,
     SqlAlchemyMatchingUnitOfWork,
     SqlAlchemySourceAssertionUnitOfWork,
 )
@@ -29,6 +30,7 @@ __all__ = [
     "SqlAlchemyCannotLinkConstraintRepository",
     "SqlAlchemyCanonicalOpportunityRepository",
     "SqlAlchemyCatalogUnitOfWork",
+    "SqlAlchemyJobHistoryUnitOfWork",
     "SqlAlchemyMatchCandidateRepository",
     "SqlAlchemyMatchingUnitOfWork",
     "SqlAlchemyOpportunityMatchDecisionRepository",

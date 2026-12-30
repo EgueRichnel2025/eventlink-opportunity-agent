@@ -28,6 +28,7 @@ services:
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env}
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+      - ./infrastructure/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -73,6 +74,12 @@ services:
       EVENTLINK_DATABASE_URL: ${EVENTLINK_DATABASE_URL:?Set EVENTLINK_DATABASE_URL in .env}
       EVENTLINK_DATABASE_POOL_SIZE: ${EVENTLINK_DATABASE_POOL_SIZE:-2}
       EVENTLINK_DATABASE_MAX_OVERFLOW: ${EVENTLINK_DATABASE_MAX_OVERFLOW:-2}
+      OBSERVABILITY_OTLP_ENDPOINT: ${OBSERVABILITY_OTLP_ENDPOINT:-}
+      OBSERVABILITY_DEPLOYMENT_ENVIRONMENT: ${OBSERVABILITY_DEPLOYMENT_ENVIRONMENT:-production}
+      OBSERVABILITY_EXPORT_TIMEOUT_MILLIS: ${OBSERVABILITY_EXPORT_TIMEOUT_MILLIS:-5000}
+      OBSERVABILITY_BATCH_SCHEDULE_DELAY_MILLIS: ${OBSERVABILITY_BATCH_SCHEDULE_DELAY_MILLIS:-5000}
+      OBSERVABILITY_BATCH_MAX_QUEUE_SIZE: ${OBSERVABILITY_BATCH_MAX_QUEUE_SIZE:-2048}
+      OBSERVABILITY_BATCH_MAX_EXPORT_BATCH_SIZE: ${OBSERVABILITY_BATCH_MAX_EXPORT_BATCH_SIZE:-512}
       ACCESS_TOKEN_ISSUER: ${ACCESS_TOKEN_ISSUER:-}
       ACCESS_TOKEN_AUDIENCE: ${ACCESS_TOKEN_AUDIENCE:-}
       ACCESS_TOKEN_JWKS_URL: ${ACCESS_TOKEN_JWKS_URL:-}
@@ -121,6 +128,12 @@ services:
       EVENTLINK_DATABASE_URL: ${EVENTLINK_DATABASE_URL:?Set EVENTLINK_DATABASE_URL in .env}
       EVENTLINK_DATABASE_POOL_SIZE: ${EVENTLINK_DATABASE_POOL_SIZE:-3}
       EVENTLINK_DATABASE_MAX_OVERFLOW: ${EVENTLINK_DATABASE_MAX_OVERFLOW:-2}
+      OBSERVABILITY_OTLP_ENDPOINT: ${OBSERVABILITY_OTLP_ENDPOINT:-}
+      OBSERVABILITY_DEPLOYMENT_ENVIRONMENT: ${OBSERVABILITY_DEPLOYMENT_ENVIRONMENT:-production}
+      OBSERVABILITY_EXPORT_TIMEOUT_MILLIS: ${OBSERVABILITY_EXPORT_TIMEOUT_MILLIS:-5000}
+      OBSERVABILITY_BATCH_SCHEDULE_DELAY_MILLIS: ${OBSERVABILITY_BATCH_SCHEDULE_DELAY_MILLIS:-5000}
+      OBSERVABILITY_BATCH_MAX_QUEUE_SIZE: ${OBSERVABILITY_BATCH_MAX_QUEUE_SIZE:-2048}
+      OBSERVABILITY_BATCH_MAX_EXPORT_BATCH_SIZE: ${OBSERVABILITY_BATCH_MAX_EXPORT_BATCH_SIZE:-512}
       RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL in .env}
       SOURCE_CONNECTOR_RSS_FEEDS: ${SOURCE_CONNECTOR_RSS_FEEDS:-[]}
       SOURCE_CONNECTOR_GRANTS_GOV: ${SOURCE_CONNECTOR_GRANTS_GOV:-null}
@@ -132,6 +145,12 @@ services:
         condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "opportunity_agent.observability.healthcheck", "worker", "2"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 45s
     networks: [backend]
     stop_grace_period: 45s
     security_opt:
@@ -144,7 +163,16 @@ services:
     restart: "on-failure:5"
     init: true
     environment:
+      EVENTLINK_DATABASE_URL: ${EVENTLINK_DATABASE_URL:?Set EVENTLINK_DATABASE_URL in .env}
+      EVENTLINK_DATABASE_POOL_SIZE: ${EVENTLINK_DATABASE_POOL_SIZE:-1}
+      EVENTLINK_DATABASE_MAX_OVERFLOW: ${EVENTLINK_DATABASE_MAX_OVERFLOW:-0}
       RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL in .env}
+      OBSERVABILITY_OTLP_ENDPOINT: ${OBSERVABILITY_OTLP_ENDPOINT:-}
+      OBSERVABILITY_DEPLOYMENT_ENVIRONMENT: ${OBSERVABILITY_DEPLOYMENT_ENVIRONMENT:-production}
+      OBSERVABILITY_EXPORT_TIMEOUT_MILLIS: ${OBSERVABILITY_EXPORT_TIMEOUT_MILLIS:-5000}
+      OBSERVABILITY_BATCH_SCHEDULE_DELAY_MILLIS: ${OBSERVABILITY_BATCH_SCHEDULE_DELAY_MILLIS:-5000}
+      OBSERVABILITY_BATCH_MAX_QUEUE_SIZE: ${OBSERVABILITY_BATCH_MAX_QUEUE_SIZE:-2048}
+      OBSERVABILITY_BATCH_MAX_EXPORT_BATCH_SIZE: ${OBSERVABILITY_BATCH_MAX_EXPORT_BATCH_SIZE:-512}
       SOURCE_CONNECTOR_RSS_FEEDS: ${SOURCE_CONNECTOR_RSS_FEEDS:-[]}
       SOURCE_CONNECTOR_GRANTS_GOV: ${SOURCE_CONNECTOR_GRANTS_GOV:-null}
       SOURCE_CONNECTOR_EU_FUNDING_TENDERS: ${SOURCE_CONNECTOR_EU_FUNDING_TENDERS:-null}
@@ -159,18 +187,192 @@ services:
       SOURCE_AUTOMATION_MATCH_RESOLUTION_ACQUISITION_INTERVAL_SECONDS: ${SOURCE_AUTOMATION_MATCH_RESOLUTION_ACQUISITION_INTERVAL_SECONDS:-}
       SOURCE_AUTOMATION_MATCH_RESOLUTION_ACQUISITION_LIMIT: ${SOURCE_AUTOMATION_MATCH_RESOLUTION_ACQUISITION_LIMIT:-10}
     depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
       worker:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "opportunity_agent.observability.healthcheck", "scheduler", "1"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 45s
     networks: [backend]
     stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  jaeger-data-init:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    profiles: [observability]
+    user: "0:0"
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["mkdir -p /var/lib/jaeger && chown 10001:10001 /var/lib/jaeger"]
+    volumes:
+      - jaeger_data:/var/lib/jaeger
+    networks: [backend]
+    security_opt:
+      - no-new-privileges:true
+
+  jaeger:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    profiles: [observability]
+    restart: unless-stopped
+    command: ["--config=/etc/jaeger/jaeger.yml"]
+    volumes:
+      - ./infrastructure/observability/jaeger.yml:/etc/jaeger/jaeger.yml:ro
+      - jaeger_data:/var/lib/jaeger
+    depends_on:
+      jaeger-data-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${JAEGER_UI_PORT:-16686}:16686"
+    networks: [backend]
+    environment:
+      GOMEMLIMIT: 768MiB
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:13133/status"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 1g
+    cpus: 0.50
+    security_opt:
+      - no-new-privileges:true
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    profiles: [observability]
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol-contrib/otel-collector.yml"]
+    volumes:
+      - ./infrastructure/observability/otel-collector.yml:/etc/otelcol-contrib/otel-collector.yml:ro
+    depends_on:
+      jaeger:
+        condition: service_healthy
+    networks: [backend]
+    mem_limit: 512m
+    cpus: 0.50
+    security_opt:
+      - no-new-privileges:true
+
+  alertmanager-data-init:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    profiles: [observability]
+    user: "0:0"
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["mkdir -p /var/lib/alertmanager && chown 65534:65534 /var/lib/alertmanager"]
+    volumes:
+      - alertmanager_data:/var/lib/alertmanager
+    networks: [backend]
+    security_opt:
+      - no-new-privileges:true
+
+  alertmanager:
+    image: quay.io/prometheus/alertmanager:v0.35.1
+    profiles: [observability]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.listen-address=:9093
+    volumes:
+      - ${ALERTMANAGER_CONFIG_PATH:-./infrastructure/observability/alertmanager.yml}:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    depends_on:
+      alertmanager-data-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "/bin/busybox", "wget", "-q", "-O", "-", "http://127.0.0.1:9093/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    mem_limit: 256m
+    cpus: 0.25
+    stop_grace_period: 20s
+    security_opt:
+      - no-new-privileges:true
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [observability]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=2GB
+      - --web.listen-address=:9090
+    volumes:
+      - ./infrastructure/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    depends_on:
+      api:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+      alertmanager:
+        condition: service_healthy
+    networks: [backend]
+    mem_limit: 512m
+    cpus: 0.50
+    security_opt:
+      - no-new-privileges:true
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    profiles: [observability]
+    restart: unless-stopped
+    environment:
+      GF_SERVER_HTTP_ADDR: 0.0.0.0
+      GF_SERVER_HTTP_PORT: 3000
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SECURITY_ALLOW_EMBEDDING: "false"
+      GF_LOG_MODE: console
+    volumes:
+      - ./infrastructure/observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./infrastructure/observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./infrastructure/observability/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      prometheus:
+        condition: service_started
+      jaeger:
+        condition: service_healthy
+    networks: [backend]
+    mem_limit: 512m
+    cpus: 0.50
+    stop_grace_period: 20s
     security_opt:
       - no-new-privileges:true
 
 volumes:
   postgres_data:
   rabbitmq_data:
+  prometheus_data:
+  jaeger_data:
+  grafana_data:
+  alertmanager_data:
 
 networks:
   backend:

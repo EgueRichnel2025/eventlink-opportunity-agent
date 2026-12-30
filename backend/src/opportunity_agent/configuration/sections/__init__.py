@@ -3,6 +3,7 @@
 from .access_tokens import AccessTokenSettings
 from .catalog_service_auth import OpportunityCatalogServiceAuthSettings
 from .messaging import MessagingSettings
+from .observability import ObservabilitySettings
 from .official_opportunity_review import (
     OfficialOpportunityProviderSettings,
     OfficialOpportunityReviewSettings,
@@ -29,6 +30,7 @@ __all__ = [
     "OfficialOpportunityProviderSettings",
     "OfficialOpportunityReviewSettings",
     "MessagingSettings",
+    "ObservabilitySettings",
     "SourceAutomationSettings",
     "EUFundingTendersApiSourceSettings",
     "GrantsGovApiSourceSettings",
