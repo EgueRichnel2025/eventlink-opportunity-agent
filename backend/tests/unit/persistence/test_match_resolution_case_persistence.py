@@ -30,6 +30,7 @@ from opportunity_agent.persistence.repositories.matching import (
     SqlAlchemyOpportunityMatchResolutionCaseRepository,
     _evaluation_to_model,
     _resolution_case_from_models,
+    _resolution_case_revision_from_model,
     _resolution_case_revision_to_model,
     _resolution_case_to_model,
 )
@@ -379,6 +380,8 @@ async def test_repository_lists_only_waiting_cases_with_bounded_limit() -> None:
         )
     )
     assert "opportunity_match_resolution_cases.status = 'waiting_for_evidence'" in compiled
+    assert "opportunity_match_resolution_cases.acquisition_checked_at ASC NULLS FIRST" in compiled
+    assert "FOR UPDATE OF opportunity_match_resolution_cases SKIP LOCKED" in compiled
     assert "LIMIT" in compiled
     assert "OFFSET 5" in compiled
 
@@ -386,6 +389,33 @@ async def test_repository_lists_only_waiting_cases_with_bounded_limit() -> None:
         await repository.list_waiting_for_evidence(limit=0)
     with pytest.raises(ValueError, match="offset"):
         await repository.list_waiting_for_evidence(limit=10, offset=10_001)
+
+
+@pytest.mark.asyncio
+async def test_repository_marks_only_waiting_cases_as_acquisition_checked() -> None:
+    first_case_id = new_entity_id()
+    second_case_id = new_entity_id()
+    session = SimpleNamespace(execute=AsyncMock())
+    repository = SqlAlchemyOpportunityMatchResolutionCaseRepository(session)
+
+    await repository.mark_acquisition_checked((first_case_id, second_case_id), at=NOW)
+
+    statement = session.execute.call_args.args[0]
+    compiled = str(
+        statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert "UPDATE opportunity_match_resolution_cases" in compiled
+    assert "acquisition_checked_at='2026-12-25 22:30:00+00:00'" in compiled
+    assert "status = 'waiting_for_evidence'" in compiled
+    assert str(first_case_id) in compiled
+    assert str(second_case_id) in compiled
+
+    session.execute.reset_mock()
+    await repository.mark_acquisition_checked((), at=NOW)
+    session.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -407,3 +437,192 @@ async def test_repository_counts_only_waiting_cases() -> None:
     )
     assert "count(*)" in compiled.lower()
     assert "opportunity_match_resolution_cases.status = 'waiting_for_evidence'" in compiled
+
+
+def test_revision_model_constraint_matches_deferred_event_migration() -> None:
+    constraint = next(
+        constraint
+        for constraint in OpportunityMatchResolutionCaseRevisionModel.__table__.constraints
+        if constraint.name == "ck_match_resolution_case_revisions_event_type"
+    )
+
+    assert constraint.sqltext is not None
+    assert "reevaluation_deferred" in str(constraint.sqltext)
+
+
+@pytest.mark.asyncio
+async def test_repository_lists_waiting_and_ready_cases_without_claiming_work() -> None:
+    waiting_case = make_case()
+    ready_case = waiting_case.wake_for_relevant_evidence(
+        evidence_changed_at=NOW + timedelta(seconds=2),
+        at=NOW + timedelta(seconds=3),
+    )
+    rows = [
+        (
+            _resolution_case_to_model(case),
+            _evaluation_to_model(case.current_evaluation),
+        )
+        for case in (waiting_case, ready_case)
+    ]
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(all=Mock(return_value=rows)))
+    )
+    repository = SqlAlchemyOpportunityMatchResolutionCaseRepository(session)
+
+    listed = await repository.list_open_for_review(limit=10, offset=5)
+
+    assert listed == (waiting_case, ready_case)
+    statement = session.execute.call_args.args[0]
+    compiled = str(
+        statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert "status IN ('waiting_for_evidence', 'ready_for_reevaluation')" in compiled
+    assert "ORDER BY opportunity_match_resolution_cases.updated_at" in compiled
+    assert "opportunity_match_resolution_cases.case_id" in compiled
+    assert "LIMIT 10" in compiled
+    assert "OFFSET 5" in compiled
+    assert "FOR UPDATE" not in compiled
+
+    with pytest.raises(ValueError, match="between 1 and 100"):
+        await repository.list_open_for_review(limit=0)
+    with pytest.raises(ValueError, match="offset"):
+        await repository.list_open_for_review(limit=10, offset=10_001)
+
+
+@pytest.mark.asyncio
+async def test_repository_counts_waiting_and_ready_cases_together() -> None:
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(scalar_one=Mock(return_value=7)))
+    )
+    repository = SqlAlchemyOpportunityMatchResolutionCaseRepository(session)
+
+    count = await repository.count_open_for_review()
+
+    assert count == 7
+    statement = session.execute.call_args.args[0]
+    compiled = str(
+        statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert "count(*)" in compiled.lower()
+    assert "status IN ('waiting_for_evidence', 'ready_for_reevaluation')" in compiled
+
+
+@pytest.mark.asyncio
+async def test_repository_loads_case_detail_by_identifier_with_current_evaluation() -> None:
+    case = make_case()
+    case_model = _resolution_case_to_model(case)
+    evaluation_model = _evaluation_to_model(case.current_evaluation)
+    session = SimpleNamespace(
+        execute=AsyncMock(side_effect=[scalar_result(case_model), scalar_result(evaluation_model)])
+    )
+    repository = SqlAlchemyOpportunityMatchResolutionCaseRepository(session)
+
+    restored = await repository.get_by_id(case.case_id)
+
+    assert restored == case
+    assert session.execute.await_count == 2
+    lookup = session.execute.await_args_list[0].args[0]
+    assert "opportunity_match_resolution_cases.case_id" in str(
+        lookup.compile(dialect=postgresql.dialect())
+    )
+
+
+@pytest.mark.asyncio
+async def test_repository_returns_none_for_unknown_case_identifier() -> None:
+    session = SimpleNamespace(execute=AsyncMock(return_value=scalar_result(None)))
+    repository = SqlAlchemyOpportunityMatchResolutionCaseRepository(session)
+
+    assert await repository.get_by_id(new_entity_id()) is None
+    assert session.execute.await_count == 1
+
+
+def test_case_revision_persistence_mapping_round_trips_typed_audit_values() -> None:
+    case = make_case()
+    model = _resolution_case_revision_to_model(
+        case,
+        event_type="opened",
+        occurred_at=case.opened_at,
+    )
+
+    restored = _resolution_case_revision_from_model(model)
+
+    assert restored.case_id == case.case_id
+    assert restored.revision == 1
+    assert restored.event_type.value == "opened"
+    assert restored.status is MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE
+    assert restored.evaluation_id == case.current_evaluation.evaluation_id
+
+
+@pytest.mark.asyncio
+async def test_repository_lists_case_revisions_oldest_first_with_bounded_pagination() -> None:
+    waiting = make_case()
+    ready = waiting.wake_for_relevant_evidence(
+        evidence_changed_at=NOW + timedelta(seconds=2),
+        at=NOW + timedelta(seconds=3),
+    )
+    models = [
+        _resolution_case_revision_to_model(
+            waiting,
+            event_type="opened",
+            occurred_at=waiting.opened_at,
+        ),
+        _resolution_case_revision_to_model(
+            ready,
+            event_type="evidence_changed",
+            occurred_at=ready.updated_at,
+        ),
+    ]
+    session = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                scalars=Mock(return_value=SimpleNamespace(all=Mock(return_value=models)))
+            )
+        )
+    )
+    repository = SqlAlchemyOpportunityMatchResolutionCaseRepository(session)
+
+    revisions = await repository.list_revisions(waiting.case_id, limit=10, offset=3)
+
+    assert tuple(item.revision for item in revisions) == (1, 2)
+    assert tuple(item.event_type.value for item in revisions) == ("opened", "evidence_changed")
+    statement = session.execute.call_args.args[0]
+    compiled = str(
+        statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert "ORDER BY opportunity_match_resolution_case_revisions.revision" in compiled
+    assert "LIMIT 10" in compiled
+    assert "OFFSET 3" in compiled
+
+    with pytest.raises(ValueError, match="between 1 and 100"):
+        await repository.list_revisions(waiting.case_id, limit=0)
+    with pytest.raises(ValueError, match="offset"):
+        await repository.list_revisions(waiting.case_id, limit=10, offset=10_001)
+
+
+@pytest.mark.asyncio
+async def test_repository_counts_case_revisions() -> None:
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(scalar_one=Mock(return_value=6)))
+    )
+    repository = SqlAlchemyOpportunityMatchResolutionCaseRepository(session)
+
+    count = await repository.count_revisions(new_entity_id())
+
+    assert count == 6
+    compiled = str(
+        session.execute.call_args.args[0].compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert "count(*)" in compiled.lower()
+    assert "opportunity_match_resolution_case_revisions.case_id" in compiled
