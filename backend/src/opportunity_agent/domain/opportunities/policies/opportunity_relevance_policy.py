@@ -283,7 +283,9 @@ class OpportunityRelevancePolicy:
             # an award range/cost-share field is stronger evidence of a funding call.
             if organization_applicant and not individual_applicant:
                 opportunity_type = "INSTITUTIONAL_FUNDING"
-            elif re.search(r"\b(?:research|clinical trial|laborator|science and technology)\b", category_text):
+            elif re.search(
+                r"\b(?:research|clinical trial|laborator|science and technology)\b", category_text
+            ):
                 opportunity_type = "RESEARCH_FUNDING"
             else:
                 opportunity_type = "OTHER_FUNDING"
@@ -373,10 +375,14 @@ class OpportunityRelevancePolicy:
         else:
             funding_coverage = "NOT_SPECIFIED"
 
-        if applicant_types and eligibility and (
-            not applicant_types_are_generic
-            or has_explicit_applicant_list
-            or explicit_individual_submission
+        if (
+            applicant_types
+            and eligibility
+            and (
+                not applicant_types_are_generic
+                or has_explicit_applicant_list
+                or explicit_individual_submission
+            )
         ):
             confidence = "HIGH"
         elif applicant_types or eligibility:

@@ -188,7 +188,10 @@ def test_generic_applicant_type_uses_explicit_grants_gov_accepted_applicant_list
         title="BJA FY 2026 Second Chance Act Training and Technical Assistance Program",
         metadata={
             "applicant_types": [
-                'Others (see text field entitled "Additional Information on Eligibility" for clarification)'
+                (
+                    'Others (see text field entitled "Additional Information on Eligibility" '
+                    "for clarification)"
+                )
             ],
             "eligibility_text": (
                 "Only applicants that received an official invitation letter from BJA are able "
@@ -215,7 +218,10 @@ def test_grant_describing_training_is_not_misclassified_as_a_training_course() -
         title="Training-based Workforce Development for Advanced Cyberinfrastructure",
         metadata={
             "applicant_types": [
-                'Others (see text field entitled "Additional Information on Eligibility" for clarification)'
+                (
+                    'Others (see text field entitled "Additional Information on Eligibility" '
+                    "for clarification)"
+                )
             ],
             "eligibility_text": (
                 "Who May Serve as PI: All proposals shall include at least one PI/co-PI "
