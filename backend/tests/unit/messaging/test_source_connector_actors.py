@@ -55,7 +55,13 @@ def test_discovery_actor_validates_limit_and_purpose_before_dispatch(
     actors_module, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls = []
-    monkeypatch.setattr(actors_module, "_run_task", lambda **kwargs: calls.append(kwargs))
+
+    def run_task(**kwargs):
+        calls.append(kwargs)
+        return {"status": "completed", "source_id": kwargs["source_id"]}
+
+    monkeypatch.setattr(actors_module, "_record_job_event", lambda **kwargs: None)
+    monkeypatch.setattr(actors_module, "_run_task", run_task)
     source_id = str(uuid4())
     job_id = str(uuid4())
 
@@ -203,8 +209,9 @@ def test_match_resolution_actor_validates_batch_limit_before_runtime_setup(
     monkeypatch.setattr(
         actors_module,
         "_run_match_resolution_reevaluation",
-        lambda limit: calls.append(limit),
+        lambda limit: calls.append(limit) or {"status": "completed"},
     )
+    monkeypatch.setattr(actors_module, "_record_job_event", lambda **kwargs: None)
     actor = actors_module.reevaluate_ready_match_resolution_cases
 
     for invalid_limit in (0, 101, True):
@@ -336,8 +343,9 @@ def test_match_resolution_acquisition_actor_validates_batch_limit_before_runtime
     monkeypatch.setattr(
         actors_module,
         "_run_match_resolution_evidence_acquisition",
-        lambda limit: calls.append(limit),
+        lambda limit: calls.append(limit) or {"status": "completed"},
     )
+    monkeypatch.setattr(actors_module, "_record_job_event", lambda **kwargs: None)
     actor = actors_module.acquire_waiting_match_resolution_evidence
 
     for invalid_limit in (0, 101, True):
