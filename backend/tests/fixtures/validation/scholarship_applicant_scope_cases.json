@@ -1,0 +1,511 @@
+{
+  "schema_version": "scholarship-applicant-scope-corpus-v1",
+  "corpus_kind": "synthetic_annotated_test_cases",
+  "notice": "These cases are deliberately authored test scenarios, not claims extracted from a real funding notice. They test applicant scope only and do not establish personal eligibility.",
+  "cases": [
+    {
+      "case_id": "en-generic-beneficiary-only",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "The scholarship provides tuition support to students enrolled in an accredited university. Selected students receive a living allowance.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_unresolved",
+      "annotation": "Students are described as beneficiaries, not as people entitled to submit an application."
+    },
+    {
+      "case_id": "en-generic-students-may-apply",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "Graduate students enrolled in an accredited university may apply directly. Applicants must provide proof of enrollment.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "The text explicitly assigns the application action to graduate students."
+    },
+    {
+      "case_id": "en-institutional-applicants",
+      "language": "en",
+      "applicant_types": "Public and private institutions of higher education",
+      "eligibility_description": "The award supports institutions that provide scholarships to their students.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "The listed applicants are institutions, even though students benefit."
+    },
+    {
+      "case_id": "en-explicit-undergraduate-applicants",
+      "language": "en",
+      "applicant_types": "Undergraduate students",
+      "eligibility_description": "The scholarship supports tuition and accommodation for selected students.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "The applicant type explicitly identifies students; beneficiary wording does not contradict it."
+    },
+    {
+      "case_id": "en-generic-without-description",
+      "language": "en",
+      "applicant_types": "Unrestricted",
+      "eligibility_description": null,
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_unresolved",
+      "annotation": "No description resolves the generic applicant label."
+    },
+    {
+      "case_id": "fr-autres-students-may-apply",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "Les étudiants inscrits dans un établissement reconnu peuvent postuler directement.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "La description attribue explicitement le dépôt de candidature aux étudiants."
+    },
+    {
+      "case_id": "en-universities-nominate-students",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "Universities may apply to nominate students who will receive scholarship support.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "Universities submit the applications; students are nominees/beneficiaries."
+    },
+    {
+      "case_id": "en-beneficiaries-and-university-applications",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "Students receive tuition support, and universities may apply to nominate them.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "The beneficiary clause and institutional application clause must not be conflated."
+    },
+    {
+      "case_id": "en-students-excluded-universities-apply",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "Students are not eligible to apply. Universities may submit applications instead.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "Explicit student exclusion plus institutional application route."
+    },
+    {
+      "case_id": "fr-students-excluded-universities-apply",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "Les étudiants ne peuvent pas postuler ; les universités peuvent déposer les dossiers.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "Les étudiants sont explicitement exclus ; les universités déposent les dossiers."
+    },
+    {
+      "case_id": "en-individual-institutions",
+      "language": "en",
+      "applicant_types": "Individual institutions of higher education",
+      "eligibility_description": "The award supports institutions that provide scholarships to their students.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "Here “individual” modifies institutions and does not mean natural persons."
+    },
+    {
+      "case_id": "en-individual-type-excluded-in-description",
+      "language": "en",
+      "applicant_types": "Undergraduate students",
+      "eligibility_description": "Students are not eligible to apply for this program.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_conflicting_evidence",
+      "annotation": "Applicant type and eligibility description directly contradict each other."
+    },
+    {
+      "case_id": "en-institution-type-individual-description",
+      "language": "en",
+      "applicant_types": "Public and private institutions of higher education",
+      "eligibility_description": "Graduate students may apply directly for the award.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_conflicting_evidence",
+      "annotation": "Applicant type and description indicate different applicant classes."
+    },
+    {
+      "case_id": "en-mixed-applicant-classes",
+      "language": "en",
+      "applicant_types": "Individuals; institutions",
+      "eligibility_description": "Individuals and universities may apply under separate tracks.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_conflicting_evidence",
+      "annotation": "The field combines individual and institutional applicant classes."
+    },
+    {
+      "case_id": "en-individual-type-institution-only-description",
+      "language": "en",
+      "applicant_types": "Undergraduate students",
+      "eligibility_description": "Universities may apply to nominate students for the award.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_conflicting_evidence",
+      "annotation": "A direct student applicant type conflicts with a university-only submission route."
+    },
+    {
+      "case_id": "en-generic-eligible-applicants-include-students",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "Eligible applicants include graduate students enrolled at accredited institutions.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "The eligibility clause explicitly defines students as applicants."
+    },
+    {
+      "case_id": "en-generic-individual-applicants",
+      "language": "en",
+      "applicant_types": "Other applicants",
+      "eligibility_description": "Individual applicants may apply directly through the official portal.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "The description explicitly identifies individuals as the applicants."
+    },
+    {
+      "case_id": "en-direct-people-applicants",
+      "language": "en",
+      "applicant_types": "People",
+      "eligibility_description": "Applicants receive the award directly.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "The applicant type itself names natural persons."
+    },
+    {
+      "case_id": "en-direct-institution-applicants",
+      "language": "en",
+      "applicant_types": "Public universities",
+      "eligibility_description": "Public universities may submit applications on behalf of their eligible students.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "The universities are the legal applicants; student beneficiaries are not individual applicants."
+    },
+    {
+      "case_id": "en-generic-nonprofit-applicants",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "Non-profit organizations may apply on behalf of students.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "Non-profit organizations are the applicants, not students."
+    },
+    {
+      "case_id": "fr-direct-student-applicants",
+      "language": "fr",
+      "applicant_types": "Étudiants",
+      "eligibility_description": "Les étudiants peuvent recevoir une bourse pour financer leurs études.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "Le champ de type de demandeur identifie explicitement les étudiants."
+    },
+    {
+      "case_id": "fr-direct-institution-applicants",
+      "language": "fr",
+      "applicant_types": "Universités publiques",
+      "eligibility_description": "Les universités publiques peuvent déposer les dossiers pour les étudiants.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "Les universités déposent les dossiers ; les étudiants sont bénéficiaires."
+    },
+    {
+      "case_id": "fr-generic-students-can-submit",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "Les étudiants peuvent soumettre leur candidature directement.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "La candidature directe des étudiants est explicite."
+    },
+    {
+      "case_id": "fr-generic-universities-submit",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "Les universités peuvent déposer une demande au nom des étudiants.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "Le droit de déposer est attribué aux universités."
+    },
+    {
+      "case_id": "en-generic-two-explicit-applicant-classes",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "Students may apply directly, but universities may also apply under a separate institutional track.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_conflicting_evidence",
+      "annotation": "Both applicant classes are expressly allowed; a single scope decision is unsafe."
+    },
+    {
+      "case_id": "fr-generic-two-explicit-applicant-classes",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "Les étudiants peuvent postuler, mais les universités peuvent également déposer des dossiers dans un volet distinct.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_conflicting_evidence",
+      "annotation": "Les deux catégories disposent de voies de candidature distinctes ; revue requise."
+    },
+    {
+      "case_id": "en-missing-description-for-individual-type",
+      "language": "en",
+      "applicant_types": "Undergraduate students",
+      "eligibility_description": null,
+      "expected_status": "INSUFFICIENT_EVIDENCE",
+      "expected_reason": "required_field_missing:eligibility.description",
+      "annotation": "The applicant type is explicit, but the profile requires a missing non-critical eligibility description."
+    },
+    {
+      "case_id": "en-university-students-are-individual-applicants",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "University students may apply directly for the scholarship.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "University modifies students; the university itself is not the applicant."
+    },
+    {
+      "case_id": "en-natural-persons-may-submit",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "Natural persons may submit applications directly.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "The description expressly identifies natural persons as applicants."
+    },
+    {
+      "case_id": "fr-personnes-physiques-may-submit",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "Les personnes physiques peuvent déposer leur candidature directement.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "La candidature est explicitement ouverte aux personnes physiques."
+    },
+    {
+      "case_id": "fr-personnes-may-candidater",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "Les personnes peuvent candidater directement au programme.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "Le terme personnes désigne ici les candidats individuels."
+    },
+    {
+      "case_id": "fr-ong-applicants",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "Les ONG peuvent déposer un dossier au nom des étudiants bénéficiaires.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "Les ONG sont les demandeurs ; les étudiants sont bénéficiaires."
+    },
+    {
+      "case_id": "fr-organismes-publics-applicants",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "Les organismes publics peuvent déposer une demande de financement.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "Les organismes publics sont des demandeurs institutionnels."
+    },
+    {
+      "case_id": "en-students-may-not-apply",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "Students may not apply for this award.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_unresolved",
+      "annotation": "The description explicitly excludes students and does not identify another applicant class."
+    },
+    {
+      "case_id": "en-students-excluded-schools-also-apply",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "Students may not apply, but schools may also submit applications.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "Students are excluded; schools are the application route."
+    },
+    {
+      "case_id": "fr-students-and-universities-also-apply",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "Les étudiants peuvent postuler, mais les universités peuvent aussi déposer des dossiers dans un volet distinct.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_conflicting_evidence",
+      "annotation": "The word aussi marks a second, institutional applicant track."
+    },
+    {
+      "case_id": "en-students-enrolled-at-college-may-apply",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "Students enrolled at public colleges may apply directly.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "Colleges are the enrollment location, not the applicant."
+    },
+    {
+      "case_id": "fr-individual-candidates-direct-type",
+      "language": "fr",
+      "applicant_types": "Candidats individuels",
+      "eligibility_description": "La bourse finance les travaux des candidats sélectionnés.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "The applicant type explicitly identifies individual candidates."
+    },
+    {
+      "case_id": "fr-individual-researchers-direct-type",
+      "language": "fr",
+      "applicant_types": "Chercheurs individuels",
+      "eligibility_description": "Les lauréats reçoivent un soutien financier individuel.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "The applicant type explicitly identifies individual researchers."
+    },
+    {
+      "case_id": "en-eligible-applicants-heading-students",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "*Eligible Applicants:\nUndergraduate students enrolled at accredited universities.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "The explicitly titled Eligible Applicants section lists students as applicants."
+    },
+    {
+      "case_id": "en-who-can-apply-mixed-classes",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "*Who Can Apply?\nIndividuals and accredited institutions may submit under separate tracks.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_conflicting_evidence",
+      "annotation": "The applicant section contains both individual and institutional classes."
+    },
+    {
+      "case_id": "en-eligible-applicants-institutions",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "*Eligible Applicants:\nPublic colleges and universities accredited in the country.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "The titled applicant section lists only higher-education institutions."
+    },
+    {
+      "case_id": "en-who-may-apply-individuals",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "*Who May Apply?\nIndividual applicants and graduate students in eligible disciplines.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "The titled applicant section expressly identifies individuals and graduate students."
+    },
+    {
+      "case_id": "fr-candidats-admissibles-etudiants",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "*Candidats admissibles :\nLes étudiants inscrits dans un établissement reconnu.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "La section dédiée aux candidats admissibles identifie les étudiants."
+    },
+    {
+      "case_id": "fr-demandeurs-admissibles-universites",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "*Demandeurs admissibles :\nLes universités publiques et les organismes de recherche reconnus.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "La section des demandeurs admissibles cite des entités institutionnelles."
+    },
+    {
+      "case_id": "fr-qui-peut-deposer-etudiants",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "*Qui peut déposer une demande ?\nLes étudiants peuvent candidater directement au programme.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "Le titre de section et le texte désignent explicitement les étudiants comme demandeurs."
+    },
+    {
+      "case_id": "fr-qui-peut-deposer-associations",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "*Qui peut déposer une demande ?\nLes associations et ONG peuvent présenter un dossier.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "La demande est présentée par les associations et ONG, pas directement par les bénéficiaires."
+    },
+    {
+      "case_id": "fr-candidats-admissibles-mixed",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "*Candidats admissibles :\nLes étudiants et les universités peuvent déposer des dossiers selon le volet.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_conflicting_evidence",
+      "annotation": "La section mélange demandeurs individuels et institutionnels."
+    },
+    {
+      "case_id": "en-eligible-applicants-mixed",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "*Eligible Applicants:\nIndividuals, non-profit organizations, and public universities.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_conflicting_evidence",
+      "annotation": "The explicit applicant list contains both individuals and organizations."
+    },
+    {
+      "case_id": "fr-personnes-font-acte-de-candidature",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "Les personnes intéressées peuvent faire acte de candidature directement auprès de la DBAU.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "La formulation officielle nomme les personnes physiques comme candidates et précise le dépôt direct."
+    },
+    {
+      "case_id": "fr-candidats-deposent-dossier",
+      "language": "fr",
+      "applicant_types": "Autres",
+      "eligibility_description": "Les candidats peuvent soumettre leur dossier de candidature en ligne.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "Le sujet de la candidature est explicitement le candidat individuel."
+    },
+    {
+      "case_id": "fr-ressortissants-candidature-directe",
+      "language": "fr",
+      "applicant_types": "Ressortissants des pays membres",
+      "eligibility_description": "Les ressortissants remplissant les conditions peuvent soumettre leur candidature sur le portail officiel.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "Le type de demandeur désigne des personnes physiques par leur nationalité."
+    },
+    {
+      "case_id": "en-applicants-invited-to-submit",
+      "language": "en",
+      "applicant_types": "Other applicants",
+      "eligibility_description": "Eligible individual applicants are invited to submit their application through the official portal.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "Applicants are explicitly individual candidates and invited to submit."
+    },
+    {
+      "case_id": "fr-personnes-physiques-explicit-type",
+      "language": "fr",
+      "applicant_types": "Personnes physiques",
+      "eligibility_description": "Le programme attribue les bourses aux candidats retenus.",
+      "expected_status": "ACCEPTED_FOR_DEDUPLICATION",
+      "expected_reason": null,
+      "annotation": "The type field itself unambiguously identifies natural persons."
+    },
+    {
+      "case_id": "fr-ressortissants-with-institutional-only-section",
+      "language": "fr",
+      "applicant_types": "Ressortissants des pays membres",
+      "eligibility_description": "Les ressortissants peuvent postuler. Les universités déposent les dossiers au nom des étudiants.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_conflicting_evidence",
+      "annotation": "The individual applicant type conflicts with a separate institutional application route."
+    },
+    {
+      "case_id": "en-multiple-who-may-submit-sections-mixed-applicants",
+      "language": "en",
+      "applicant_types": "Others",
+      "eligibility_description": "Who May Submit Proposals: Proposals may only be submitted by the following:\nGraduate students enrolled in an accredited program.\n*Who May Serve as PI:\nFaculty members at eligible institutions.\nWho May Submit Proposals: Proposals may only be submitted by the following:\nAccredited universities may submit institutional proposals.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_conflicting_evidence",
+      "annotation": "Separate Who May Submit blocks define individual and institutional tracks; all blocks must be aggregated before deciding applicant scope."
+    }
+  ]
+}
