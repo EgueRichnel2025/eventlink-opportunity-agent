@@ -151,3 +151,60 @@ async def test_worker_heartbeat_lifecycle_is_visible_and_stopped_in_metrics() ->
         )
     finally:
         await stopped_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_worker_heartbeats_are_all_persisted_and_counted() -> None:
+    """Concurrent process reporters write independent rows without losing liveness."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    database_url = os.environ.get("EVENTLINK_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("Set EVENTLINK_TEST_DATABASE_URL to an isolated PostgreSQL test database.")
+    if make_url(database_url).database != "eventlink_stage_c_test":
+        pytest.fail("This concurrency test may use only eventlink_stage_c_test.")
+
+    engine = create_postgres_async_engine(database_url)
+    baseline_metrics = create_api_metrics()
+    await refresh_process_metrics(engine, baseline_metrics)
+    baseline = _gauge_value(
+        generate_latest(baseline_metrics.registry).decode(),
+        "opportunity_agent_process_heartbeats",
+        '{role="worker"}',
+    )
+    reporters = [
+        ProcessHeartbeatReporter(
+            database_url=database_url,
+            service_name="opportunity-agent-worker",
+            role="worker",
+            interval_seconds=3_600,
+            cleanup_interval_seconds=3_600,
+        )
+        for _ in range(6)
+    ]
+    try:
+        with ThreadPoolExecutor(max_workers=len(reporters)) as executor:
+            list(executor.map(lambda reporter: reporter.start(), reporters))
+
+        async with engine.connect() as connection:
+            persisted = await connection.scalar(
+                text(
+                    "SELECT count(*) FROM process_heartbeats "
+                    "WHERE process_id = ANY(:process_ids) AND stopped_at IS NULL"
+                ),
+                {"process_ids": [str(reporter.process_id) for reporter in reporters]},
+            )
+        assert int(persisted or 0) == len(reporters)
+
+        metrics = create_api_metrics()
+        await refresh_process_metrics(engine, metrics)
+        current = _gauge_value(
+            generate_latest(metrics.registry).decode(),
+            "opportunity_agent_process_heartbeats",
+            '{role="worker"}',
+        )
+        assert current >= baseline + len(reporters)
+    finally:
+        with ThreadPoolExecutor(max_workers=len(reporters)) as executor:
+            list(executor.map(lambda reporter: reporter.stop(), reporters))
+        await engine.dispose()
