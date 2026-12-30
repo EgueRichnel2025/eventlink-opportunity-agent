@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.middleware.base import RequestResponseEndpoint
 
 from opportunity_agent.bootstrap.access_tokens import install_access_token_verifier
+from opportunity_agent.bootstrap.job_history import install_job_history_api
 from opportunity_agent.bootstrap.official_opportunity_page_reviews import (
     install_official_opportunity_page_review_api,
 )
@@ -88,6 +89,11 @@ def create_app() -> FastAPI:
     provider_settings = OfficialOpportunityReviewSettings()
     web_search_settings = WebSearchSettings()
     install_source_governance_api(
+        app,
+        session_factory=session_factory,
+        settings=governance_settings,
+    )
+    install_job_history_api(
         app,
         session_factory=session_factory,
         settings=governance_settings,
