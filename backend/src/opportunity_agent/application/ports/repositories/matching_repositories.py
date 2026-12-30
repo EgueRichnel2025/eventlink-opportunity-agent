@@ -6,6 +6,9 @@ from typing import Protocol
 
 from opportunity_agent.domain.matching.entities.cannot_link_constraint import CannotLinkConstraint
 from opportunity_agent.domain.matching.entities.match_basis import MatchBasis
+from opportunity_agent.domain.matching.entities.match_resolution_acquisition_attempt import (
+    MatchResolutionAcquisitionAttempt,
+)
 from opportunity_agent.domain.matching.entities.match_resolution_evidence_change import (
     MatchResolutionEvidenceChange,
 )
@@ -17,6 +20,12 @@ from opportunity_agent.domain.matching.entities.opportunity_match_evaluation imp
 )
 from opportunity_agent.domain.matching.entities.opportunity_match_resolution_case import (
     OpportunityMatchResolutionCase,
+)
+from opportunity_agent.domain.matching.entities.opportunity_match_resolution_case_revision import (
+    OpportunityMatchResolutionCaseRevision,
+)
+from opportunity_agent.domain.matching.policies.match_resolution_acquisition_budget import (
+    MatchResolutionAcquisitionBudget,
 )
 from opportunity_agent.domain.matching.value_objects.match_candidate import MatchCandidate
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
@@ -78,6 +87,13 @@ class OpportunityMatchEvaluationRepository(Protocol):
         """Insert only when the fingerprint is new; return whether this call inserted it."""
         ...
 
+    async def get_many_by_ids(
+        self,
+        evaluation_ids: tuple[EntityId, ...],
+    ) -> tuple[OpportunityMatchEvaluation, ...]:
+        """Load immutable evaluations in requested ID order, preserving repeated IDs."""
+        ...
+
 
 class OpportunityMatchResolutionCaseRepository(Protocol):
     """Transactional lifecycle storage for unresolved identity questions."""
@@ -99,6 +115,46 @@ class OpportunityMatchResolutionCaseRepository(Protocol):
         offset: int = 0,
     ) -> tuple[OpportunityMatchResolutionCase, ...]:
         """Return dormant cases waiting for relevant evidence to change."""
+        ...
+
+    async def list_open_for_review(
+        self,
+        *,
+        limit: int,
+        offset: int = 0,
+    ) -> tuple[OpportunityMatchResolutionCase, ...]:
+        """Return read-only WAITING and READY cases for the owner review queue."""
+        ...
+
+    async def count_open_for_review(self) -> int:
+        """Return the total number of waiting and ready cases."""
+        ...
+
+    async def get_by_id(self, case_id: EntityId) -> OpportunityMatchResolutionCase | None:
+        """Return one case by ID with its current evaluation, including closed cases."""
+        ...
+
+    async def list_revisions(
+        self,
+        case_id: EntityId,
+        *,
+        limit: int,
+        offset: int = 0,
+    ) -> tuple[OpportunityMatchResolutionCaseRevision, ...]:
+        """Return immutable audit revisions oldest-first for one case."""
+        ...
+
+    async def count_revisions(self, case_id: EntityId) -> int:
+        """Count immutable lifecycle revisions belonging to one case."""
+        ...
+
+    async def mark_acquisition_checked(
+        self,
+        case_ids: tuple[EntityId, ...],
+        *,
+        at: datetime,
+    ) -> None:
+        """Update scheduler-only rotation timestamps for the selected waiting cases."""
         ...
 
     async def defer_reevaluation(
@@ -132,6 +188,42 @@ class OpportunityMatchResolutionCaseRepository(Protocol):
         ...
 
 
+class MatchResolutionAcquisitionAttemptRepository(Protocol):
+    """Durable audit and budget reservation for complementary evidence fetches."""
+
+    async def reserve_attempt(
+        self,
+        *,
+        case_id: EntityId,
+        case_revision: int,
+        source_id: EntityId,
+        connector_id: str,
+        keyword_fingerprint: str,
+        at: datetime,
+        budget: MatchResolutionAcquisitionBudget,
+    ) -> MatchResolutionAcquisitionAttempt | None:
+        """Atomically reserve one attempt only while the case and every budget allow it."""
+        ...
+
+    async def finish_attempt(self, attempt: MatchResolutionAcquisitionAttempt) -> None:
+        """Persist the one terminal outcome for a reserved attempt."""
+        ...
+
+    async def list_for_case(
+        self,
+        case_id: EntityId,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[MatchResolutionAcquisitionAttempt, ...]:
+        """Return one bounded page of attempts for one case, oldest first."""
+        ...
+
+    async def count_for_case(self, case_id: EntityId) -> int:
+        """Count every acquisition attempt for one case."""
+        ...
+
+
 class MatchResolutionEvidenceChangeRepository(Protocol):
     """Transactional outbox for newly persisted source assertion batches."""
 
@@ -156,6 +248,23 @@ class MatchResolutionEvidenceChangeRepository(Protocol):
 
 class MatchCandidateRepository(Protocol):
     """Append-only storage and retrieval for source/version-scoped observations."""
+
+    async def retrieve_for_source_item(
+        self,
+        *,
+        source_item_id: EntityId,
+        source_item_version: int,
+        title: str,
+        category: str,
+        organizer: str | None,
+        trusted_identity_claims: tuple[tuple[str, str], ...],
+        retrieved_at: datetime,
+        retrieval_version: str,
+        similarity_threshold: Decimal,
+        limit: int,
+    ) -> tuple[MatchCandidate, ...]:
+        """Find current canonical counterparts without requiring a projected source opportunity."""
+        ...
 
     async def retrieve_for_opportunity(
         self,
@@ -184,4 +293,14 @@ class MatchCandidateRepository(Protocol):
         source_item_version: int,
     ) -> tuple[MatchCandidate, ...]:
         """Return candidate observations tied to one exact source item version."""
+        ...
+
+    async def list_page_after(
+        self,
+        cursor: EntityId | None,
+        *,
+        limit: int,
+        newest_first: bool = False,
+    ) -> tuple[tuple[EntityId, MatchCandidate], ...]:
+        """Return a stable candidate-ID page for bounded maintenance jobs."""
         ...

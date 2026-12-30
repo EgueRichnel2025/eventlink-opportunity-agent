@@ -3,13 +3,20 @@
 from types import TracebackType
 from typing import Protocol, Self
 
+from opportunity_agent.application.ports.repositories.catalog_repositories import (
+    SourceItemRepository,
+)
 from opportunity_agent.application.ports.repositories.matching_repositories import (
     CannotLinkConstraintRepository,
     MatchCandidateRepository,
+    MatchResolutionAcquisitionAttemptRepository,
     MatchResolutionEvidenceChangeRepository,
     OpportunityMatchDecisionRepository,
     OpportunityMatchEvaluationRepository,
     OpportunityMatchResolutionCaseRepository,
+)
+from opportunity_agent.application.ports.repositories.source_assertion_repository import (
+    SourceAssertionRepository,
 )
 
 
@@ -38,6 +45,11 @@ class MatchingUnitOfWork(Protocol):
         ...
 
     @property
+    def match_resolution_acquisition_attempts(self) -> MatchResolutionAcquisitionAttemptRepository:
+        """Repository for governed external acquisition attempts and retry budgets."""
+        ...
+
+    @property
     def match_resolution_evidence_changes(self) -> MatchResolutionEvidenceChangeRepository:
         """Repository for transactionally recorded source-evidence change events."""
         ...
@@ -45,6 +57,16 @@ class MatchingUnitOfWork(Protocol):
     @property
     def match_candidates(self) -> MatchCandidateRepository:
         """Repository for append-only, source/version-scoped retrieval observations."""
+        ...
+
+    @property
+    def source_assertions(self) -> SourceAssertionRepository:
+        """Read immutable extracted assertions and exact source evidence."""
+        ...
+
+    @property
+    def source_items(self) -> SourceItemRepository:
+        """Read exact immutable publication versions referenced by assertions."""
         ...
 
     @property

@@ -1460,3 +1460,264 @@ async def test_postgres_rss_connector_checks_health_discovers_and_persists_publi
         await http_client.aclose()
         await _clean_dedicated_test_database(engine)
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_postgres_source_acquisition_budget_serializes_different_cases() -> None:
+    """Concurrent cases cannot reserve the same final rolling source-budget slot."""
+    from opportunity_agent.domain.matching.policies.match_resolution_acquisition_budget import (
+        MatchResolutionAcquisitionBudget,
+    )
+
+    database_url = os.environ.get("EVENTLINK_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip(
+            "Set EVENTLINK_TEST_DATABASE_URL to a dedicated PostgreSQL database ending in _test."
+        )
+    url = make_url(database_url)
+    if not url.database or not url.database.lower().endswith("_test"):
+        pytest.fail(
+            "EVENTLINK_TEST_DATABASE_URL must target a dedicated database whose name ends in _test."
+        )
+    if url.drivername == "postgresql":
+        url = url.set(drivername="postgresql+psycopg")
+    if url.drivername != "postgresql+psycopg":
+        pytest.fail("PostgreSQL integration tests require the Psycopg 3 driver.")
+
+    alembic_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    alembic_config.set_main_option("script_location", str(BACKEND_ROOT / "migrations"))
+    serialized_url = url.render_as_string(hide_password=False)
+    alembic_config.set_main_option("sqlalchemy.url", serialized_url.replace("%", "%%"))
+    previous_migration_url = os.environ.get("EVENTLINK_DATABASE_URL")
+    os.environ["EVENTLINK_DATABASE_URL"] = serialized_url
+    try:
+        await asyncio.to_thread(alembic_command.upgrade, alembic_config, "head")
+    finally:
+        if previous_migration_url is None:
+            os.environ.pop("EVENTLINK_DATABASE_URL", None)
+        else:
+            os.environ["EVENTLINK_DATABASE_URL"] = previous_migration_url
+
+    engine = create_postgres_async_engine(url)
+    session_factory = create_async_session_factory(engine)
+    source_id = new_entity_id()
+    opportunity_ids = (new_entity_id(), new_entity_id())
+    source_item_ids = (new_entity_id(), new_entity_id())
+    case_evaluations = []
+    try:
+        for opportunity_id, source_item_id in zip(opportunity_ids, source_item_ids, strict=True):
+            await _seed_catalogue_rows(
+                engine,
+                opportunity_ids=(opportunity_id,),
+                source_item_id=source_item_id,
+            )
+
+            candidate = MatchCandidate(
+                source_item_id=source_item_id,
+                source_item_version=1,
+                opportunity_id=opportunity_id,
+                opportunity_version=OpportunityVersion(1),
+                retrieval_methods=frozenset({CandidateRetrievalMethod.TRIGRAM_SIMILARITY}),
+                retrieval_version="acquisition-budget-integration-v1",
+                retrieved_at=NOW,
+            )
+            case_evaluations.append(
+                OpportunityMatchEvaluation.create(
+                    candidate=candidate,
+                    status=OpportunityMatchEvaluationStatus.INTERNAL_CONFLICT,
+                    suggested_outcome=MatchOutcome.UNCERTAIN_MATCH,
+                    basis=make_basis(MatchCriterion.UNRESOLVED_IDENTITY),
+                    rationale="Independent source evidence is required to resolve this identity.",
+                    compared_source_item_count=2,
+                    evaluated_at=NOW,
+                )
+            )
+
+        cases = []
+        async with SqlAlchemyMatchingUnitOfWork(session_factory) as transaction:
+            for index, evaluation in enumerate(case_evaluations):
+                await transaction.match_candidates.add(evaluation.candidate)
+                assert await transaction.match_evaluations.add_if_absent(evaluation) is True
+                case = await transaction.match_resolution_cases.synchronize(
+                    evaluation,
+                    occurred_at=NOW + timedelta(seconds=index + 1),
+                    closure_rationale=evaluation.rationale,
+                )
+                assert case is not None
+                assert case.status.value == "waiting_for_evidence"
+                cases.append(case)
+            await transaction.commit()
+
+        budget = MatchResolutionAcquisitionBudget(max_attempts_per_source_per_window=1)
+        first_case, second_case = cases
+        first_transaction = SqlAlchemyMatchingUnitOfWork(session_factory)
+        second_started = asyncio.Event()
+
+        async def reserve_second_case():
+            async with SqlAlchemyMatchingUnitOfWork(session_factory) as transaction:
+                second_started.set()
+                result = await transaction.match_resolution_acquisition_attempts.reserve_attempt(
+                    case_id=second_case.case_id,
+                    case_revision=second_case.revision,
+                    source_id=source_id,
+                    connector_id="grants-gov-api-v1",
+                    keyword_fingerprint="b" * 64,
+                    at=NOW + timedelta(minutes=1),
+                    budget=budget,
+                )
+                await transaction.commit()
+                return result
+
+        async with first_transaction as transaction:
+            first_attempt = await transaction.match_resolution_acquisition_attempts.reserve_attempt(
+                case_id=first_case.case_id,
+                case_revision=first_case.revision,
+                source_id=source_id,
+                connector_id="grants-gov-api-v1",
+                keyword_fingerprint="a" * 64,
+                at=NOW + timedelta(minutes=1),
+                budget=budget,
+            )
+            assert first_attempt is not None
+            assert first_attempt.attempt_number == 1
+
+            competing_reservation = asyncio.create_task(reserve_second_case())
+            await asyncio.wait_for(second_started.wait(), timeout=5)
+            # The second transaction reaches the shared source advisory lock while
+            # the first transaction still owns the final rolling-budget slot.
+            await asyncio.sleep(0.1)
+            assert not competing_reservation.done()
+            await transaction.commit()
+
+        second_attempt = await asyncio.wait_for(competing_reservation, timeout=5)
+        assert second_attempt is None
+
+        async with SqlAlchemyMatchingUnitOfWork(session_factory) as transaction:
+            first_history = await transaction.match_resolution_acquisition_attempts.list_for_case(
+                first_case.case_id
+            )
+            second_history = await transaction.match_resolution_acquisition_attempts.list_for_case(
+                second_case.case_id
+            )
+        assert len(first_history) == 1
+        assert first_history[0].source_id == source_id
+        assert second_history == ()
+    finally:
+        await _clean_dedicated_test_database(engine)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_postgres_acquisition_queue_skips_cases_locked_by_another_worker() -> None:
+    """Two workers claim different waiting cases while the first keeps its row lock."""
+    database_url = os.environ.get("EVENTLINK_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip(
+            "Set EVENTLINK_TEST_DATABASE_URL to a dedicated PostgreSQL database ending in _test."
+        )
+    url = make_url(database_url)
+    if not url.database or not url.database.lower().endswith("_test"):
+        pytest.fail(
+            "EVENTLINK_TEST_DATABASE_URL must target a dedicated database whose name ends in _test."
+        )
+    if url.drivername == "postgresql":
+        url = url.set(drivername="postgresql+psycopg")
+    if url.drivername != "postgresql+psycopg":
+        pytest.fail("PostgreSQL integration tests require the Psycopg 3 driver.")
+
+    alembic_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    alembic_config.set_main_option("script_location", str(BACKEND_ROOT / "migrations"))
+    serialized_url = url.render_as_string(hide_password=False)
+    alembic_config.set_main_option("sqlalchemy.url", serialized_url.replace("%", "%%"))
+    previous_migration_url = os.environ.get("EVENTLINK_DATABASE_URL")
+    os.environ["EVENTLINK_DATABASE_URL"] = serialized_url
+    try:
+        await asyncio.to_thread(alembic_command.upgrade, alembic_config, "head")
+    finally:
+        if previous_migration_url is None:
+            os.environ.pop("EVENTLINK_DATABASE_URL", None)
+        else:
+            os.environ["EVENTLINK_DATABASE_URL"] = previous_migration_url
+
+    engine = create_postgres_async_engine(url)
+    session_factory = create_async_session_factory(engine)
+    opportunities = (new_entity_id(), new_entity_id())
+    source_items = (new_entity_id(), new_entity_id())
+    evaluations = []
+    try:
+        for opportunity_id, source_item_id in zip(opportunities, source_items, strict=True):
+            await _seed_catalogue_rows(
+                engine,
+                opportunity_ids=(opportunity_id,),
+                source_item_id=source_item_id,
+            )
+            candidate = MatchCandidate(
+                source_item_id=source_item_id,
+                source_item_version=1,
+                opportunity_id=opportunity_id,
+                opportunity_version=OpportunityVersion(1),
+                retrieval_methods=frozenset({CandidateRetrievalMethod.TRIGRAM_SIMILARITY}),
+                retrieval_version="acquisition-queue-integration-v1",
+                retrieved_at=NOW,
+            )
+            evaluations.append(
+                OpportunityMatchEvaluation.create(
+                    candidate=candidate,
+                    status=OpportunityMatchEvaluationStatus.INTERNAL_CONFLICT,
+                    suggested_outcome=MatchOutcome.UNCERTAIN_MATCH,
+                    basis=make_basis(MatchCriterion.UNRESOLVED_IDENTITY),
+                    rationale="The source evidence does not yet resolve this identity.",
+                    compared_source_item_count=2,
+                    evaluated_at=NOW,
+                )
+            )
+
+        expected_case_ids = []
+        async with SqlAlchemyMatchingUnitOfWork(session_factory) as transaction:
+            for index, evaluation in enumerate(evaluations):
+                await transaction.match_candidates.add(evaluation.candidate)
+                assert await transaction.match_evaluations.add_if_absent(evaluation) is True
+                case = await transaction.match_resolution_cases.synchronize(
+                    evaluation,
+                    occurred_at=NOW + timedelta(seconds=index + 1),
+                    closure_rationale=evaluation.rationale,
+                )
+                assert case is not None
+                assert case.status.value == "waiting_for_evidence"
+                expected_case_ids.append(case.case_id)
+            await transaction.commit()
+
+        first_worker = SqlAlchemyMatchingUnitOfWork(session_factory)
+        second_started = asyncio.Event()
+        async with first_worker as first_transaction:
+            first_claim = await first_transaction.match_resolution_cases.list_waiting_for_evidence(
+                limit=1
+            )
+            assert len(first_claim) == 1
+            assert first_claim[0].case_id == expected_case_ids[0]
+
+            async def claim_for_second_worker():
+                async with SqlAlchemyMatchingUnitOfWork(session_factory) as second_transaction:
+                    second_started.set()
+                    claims = (
+                        await second_transaction.match_resolution_cases.list_waiting_for_evidence(
+                            limit=1
+                        )
+                    )
+                    await second_transaction.commit()
+                    return claims
+
+            competing_claim = asyncio.create_task(claim_for_second_worker())
+            await asyncio.wait_for(second_started.wait(), timeout=5)
+            second_claim = await asyncio.wait_for(competing_claim, timeout=5)
+            assert len(second_claim) == 1
+            assert second_claim[0].case_id == expected_case_ids[1]
+            assert second_claim[0].case_id != first_claim[0].case_id
+            await first_transaction.commit()
+
+        async with SqlAlchemyMatchingUnitOfWork(session_factory) as transaction:
+            remaining = await transaction.match_resolution_cases.list_waiting_for_evidence(limit=10)
+        assert {case.case_id for case in remaining} == set(expected_case_ids)
+    finally:
+        await _clean_dedicated_test_database(engine)
+        await engine.dispose()

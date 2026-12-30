@@ -473,8 +473,8 @@ class OpportunityMatchResolutionCaseModel(Base):
             ondelete="RESTRICT",
         ),
         Index(
-            "ix_match_resolution_cases_waiting_updated",
-            "status",
+            "ix_match_resolution_cases_waiting_acquisition_checked",
+            "acquisition_checked_at",
             "updated_at",
             postgresql_where=text("status = 'waiting_for_evidence'"),
         ),
@@ -499,6 +499,9 @@ class OpportunityMatchResolutionCaseModel(Base):
     resume_condition: Mapped[str | None] = mapped_column(String(64), nullable=True)
     opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    acquisition_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     closure_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -519,7 +522,7 @@ class OpportunityMatchResolutionCaseRevisionModel(Base):
         ),
         CheckConstraint(
             "event_type IN ('opened', 'evidence_refreshed', 'reopened', 'evidence_changed', "
-            "'resolved', 'superseded')",
+            "'reevaluation_deferred', 'resolved', 'superseded')",
             name="ck_match_resolution_case_revisions_event_type",
         ),
         CheckConstraint(
@@ -570,6 +573,79 @@ class OpportunityMatchResolutionCaseRevisionModel(Base):
     resume_condition: Mapped[str | None] = mapped_column(String(64), nullable=True)
     closure_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class MatchResolutionAcquisitionAttemptModel(Base):
+    """Durable audit record for one governed attempt to acquire matching evidence."""
+
+    __tablename__ = "match_resolution_acquisition_attempts"
+    __table_args__ = (
+        UniqueConstraint(
+            "case_id",
+            "source_id",
+            "attempt_number",
+            name="uq_match_resolution_acquisition_case_source_attempt",
+        ),
+        CheckConstraint(
+            "case_revision >= 1 AND attempt_number >= 1 AND result_count >= 0",
+            name="ck_match_resolution_acquisition_positive_counters",
+        ),
+        CheckConstraint(
+            "length(keyword_fingerprint) = 64 AND length(btrim(connector_id)) > 0",
+            name="ck_match_resolution_acquisition_identity",
+        ),
+        CheckConstraint(
+            "completed_at IS NULL OR completed_at >= started_at",
+            name="ck_match_resolution_acquisition_timestamps",
+        ),
+        CheckConstraint(
+            "retry_at IS NULL OR (outcome = 'transient_failure' AND completed_at IS NOT NULL "
+            "AND retry_at > completed_at)",
+            name="ck_match_resolution_acquisition_retry_time",
+        ),
+        CheckConstraint(
+            "(outcome IS NULL AND completed_at IS NULL AND error_code IS NULL) OR "
+            "(outcome = 'completed' AND completed_at IS NOT NULL AND result_count > 0 "
+            "AND error_code IS NULL AND retry_at IS NULL) OR "
+            "(outcome = 'no_results' AND completed_at IS NOT NULL AND result_count = 0 "
+            "AND error_code IS NULL AND retry_at IS NULL) OR "
+            "(outcome IN ('denied', 'transient_failure', 'permanent_failure') "
+            "AND completed_at IS NOT NULL AND result_count = 0 "
+            "AND error_code IS NOT NULL AND length(btrim(error_code)) > 0)",
+            name="ck_match_resolution_acquisition_outcome",
+        ),
+        ForeignKeyConstraint(
+            ["case_id"],
+            ["opportunity_match_resolution_cases.case_id"],
+            name="fk_match_resolution_acquisition_case",
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "ix_match_resolution_acquisition_case_source_started",
+            "case_id",
+            "source_id",
+            "started_at",
+        ),
+        Index(
+            "ix_match_resolution_acquisition_source_started",
+            "source_id",
+            "started_at",
+        ),
+    )
+
+    attempt_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    case_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    case_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    connector_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    keyword_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    outcome: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    result_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_code: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
 
 class MatchResolutionEvidenceChangeModel(Base):
