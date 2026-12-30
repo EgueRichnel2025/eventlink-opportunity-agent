@@ -2392,3 +2392,12 @@ Aucune purge Job History n'est créée : la rétention, l'archivage et les condi
 - Le test PostgreSQL réel `test_job_history_is_durable_idempotent_ordered_and_concurrency_safe` exerce maintenant 48 écritures concurrentes supplémentaires sur une même tâche, en plus du scénario initial à deux écrivains.
 - Le test vérifie la conservation des 49 événements (événement initial inclus), l'absence de trous/duplicats dans les séquences 1–49 et la cohérence du compteur `last_event_sequence`.
 - Exécution validée sur la base dédiée `eventlink_stage_c_test` : 1 test réussi. Aucun service applicatif n'a été redémarré.
+
+
+### 2026-12-30 — Validation intégrale Monitoring & Job History
+
+- Le runner d'intégration utilisait par défaut `eventlink_agent_test` et ne disposait pas du répertoire `infrastructure` du dépôt. Les tests Stage C étaient donc exécutés avec une configuration qui ne correspondait pas à leurs garde-fous. La validation a été relancée explicitement sur `eventlink_stage_c_test` et le vhost RabbitMQ `stage_c_test`, avec le dashboard Grafana présent dans l'espace de travail isolé du runner.
+- Les tests ont été rendus importables de façon déterministe via le package `backend/tests`. Le test de panne du reporter heartbeat capture désormais directement les avertissements du logger concerné et restaure l'état global de logging, afin de ne pas dépendre d'une configuration résiduelle provenant d'autres tests.
+- Validation complète : **1 645 tests réussis, 0 échec**, en 50,69 s. Trois avertissements Pika/Dramatiq signalent l'API dépréciée `BlockingConnection` ; ils n'affectent pas le résultat.
+- Le test Job History inclut désormais 48 écritures concurrentes supplémentaires sur une seule projection, et confirme 49 événements ordonnés sans perte ni doublon.
+- Contrôles complémentaires : Ruff `check` et `format --check` sur les 601 fichiers ; Pyright sur les six domaines configurés (0 erreur, 0 avertissement, 0 information) ; `uv lock --check` ; configuration Docker Compose validée ; Prometheus `promtool` valide la configuration et les sept règles ; validation OpenTelemetry Collector réussie.
