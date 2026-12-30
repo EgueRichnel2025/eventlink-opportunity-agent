@@ -4,7 +4,7 @@
 
 - **Projet :** EventLink Opportunity Agent
 - **Dépôt :** `EgueRichnel2025/eventlink-opportunity-agent`
-- **Version du document :** 0.9 — conception des étapes 1 à 4 validée ; état d’implémentation actualisé au 2026-12-28
+- **Version du document :** 0.9 — conception des étapes 1 à 4 validée ; état d’implémentation actualisé au 2026-12-30
 - **État :** étapes de conception 1 à 4 terminées et validées ; étape 5 en cours ; voir la matrice de suivi dans `docs/development/implementation-status-matrix-2026-12-28.md` et le journal d’implémentation.
 - **Langue de référence :** français
 
@@ -10659,3 +10659,10 @@ Les annotations conservent les spécificités des parcours : pré-admission univ
 Le total des trois corpus est désormais **56 scénarios synthétiques + 3 observations Grants.gov + 68 observations officielles = 127 cas**. Les deux modules ciblés comptent **178 tests Source Item + 19 tests d'audit offline = 197 tests**. Les versions de politique restent `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope` ; cette tranche ne modifie pas les règles de portée.
 
 Le profil `scholarship-general-v1` demeure DRAFT, aucun grant d'autorité n'est créé et le gate Stage C reste désactivé. Aucune écriture PostgreSQL, aucun contact externe, aucune candidature soumise, aucun redémarrage de service et aucun push Git.
+
+
+## 27. Première tranche Monitoring & Job History — 30 décembre 2026
+
+L'API expose `/metrics` pour Prometheus. Les métriques HTTP initiales couvrent le volume de requêtes, leur durée et les requêtes en cours. Les labels restent à faible cardinalité (méthode normalisée, modèle de route, classe de statut) et n'incluent ni URL brute, ni identifiant individuel, ni paramètre de requête. Le registre est isolé par instance d'application. Le profil Compose `observability` ajoute Prometheus `v3.17.0`, avec collecte API toutes les 15 secondes et interface liée à `127.0.0.1`. Ce profil n'a pas été activé. Dix tests ciblés, Ruff, Pyright ciblé et la validation Compose passent.
+
+Cette première tranche ne constitue pas l'achèvement du composant 5.18 : les workers et le Scheduler ne sont pas encore instrumentés ; le Job History durable PostgreSQL, les événements normalisés, les endpoints de consultation protégés, les métriques de file et de connecteurs, l'alerting, les dashboards, la rétention et l'instrumentation OpenTelemetry restent à réaliser et à valider.

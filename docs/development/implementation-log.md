@@ -2316,3 +2316,14 @@ La tranche comprend **7 commits locaux depuis le checkpoint `cf89a6d`, journal c
 - le présent commit — journal d'implémentation append-only.
 
 Les versions métier demeurent `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope`. Le profil `scholarship-general-v1` reste DRAFT, aucun grant d'autorité n'est ajouté et le gate Stage C demeure désactivé. Aucune écriture PostgreSQL, aucune candidature soumise, aucun contact externe, aucun appel de source payant, aucun redémarrage de service et aucun push Git.
+
+
+## 30 décembre 2026 — Première tranche Monitoring & Job History : métriques HTTP Prometheus
+
+Le backend expose maintenant les métriques HTTP de l'API via `/metrics`, sans exposer cette route dans l'OpenAPI public. L'instrumentation suit le nombre de requêtes, leur durée et le nombre de requêtes en cours. Les labels sont bornés : méthode HTTP normalisée, modèle de route FastAPI et classe de statut. Les URL brutes, paramètres de requête, jetons et identifiants individuels ne sont jamais utilisés comme labels. Chaque instance d'application possède son propre `CollectorRegistry`, ce qui isole les métriques entre les applications de test. La réponse est marquée `Cache-Control: no-store`.
+
+Un profil Compose optionnel `observability` ajoute Prometheus `prom/prometheus:v3.17.0`, configuré pour collecter l'API toutes les 15 secondes. Le port Prometheus est lié à `127.0.0.1`, la configuration est montée en lecture seule et les données TSDB utilisent un volume dédié. Le service n'a pas été démarré et aucun conteneur existant n'a été redémarré.
+
+Validation : **10 tests ciblés réussis** (`test_api_metrics.py` et `test_app.py`) ; suite complète des tests unitaires et d'architecture : **1 534 réussis en 10,59 s** ; Ruff `check` et `format --check` réussis ; Pyright ciblé **0 erreur, 0 avertissement, 0 information** ; `docker compose --profile observability config --quiet` et `git diff --check` réussis. La tentative de collecte globale `pytest -q` n'a pas collecté quatre modules d'intégration qui importent `tests.integration...` (`ModuleNotFoundError: tests`) ; ils ne sont donc pas revendiqués comme retestés dans cette tranche. Les tests réussis ont été exécutés dans un environnement temporaire sous `/tmp`, car le `.venv` du dépôt résout encore vers l'ancien chemin du disque externe.
+
+Périmètre encore ouvert : métriques des workers et du Scheduler, mesures RabbitMQ/PostgreSQL, instrumentation OpenTelemetry/OTLP, historique durable PostgreSQL des jobs et transitions, routes de consultation protégées, alertes/tableaux de bord, politique de rétention et tests de charge/perte/reprise. Cette tranche n'achève donc pas le chantier Monitoring & Job History.

@@ -1,12 +1,15 @@
 """Deployable FastAPI application for health checks and owner-only administration."""
 
 from pathlib import Path
+from time import perf_counter
 
-from fastapi import FastAPI, HTTPException, Response, status
+from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.staticfiles import StaticFiles
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
+from starlette.middleware.base import RequestResponseEndpoint
 
 from opportunity_agent.bootstrap.access_tokens import install_access_token_verifier
 from opportunity_agent.bootstrap.official_opportunity_page_reviews import (
@@ -23,6 +26,12 @@ from opportunity_agent.configuration import (
     SourceGovernanceSettings,
     WebSearchSettings,
     WorkerRuntimeSettings,
+)
+from opportunity_agent.observability.metrics import (
+    create_api_metrics,
+    http_status_class,
+    normalize_http_method,
+    route_template,
 )
 from opportunity_agent.persistence.database import (
     create_async_session_factory,
@@ -61,6 +70,8 @@ def create_app() -> FastAPI:
         swagger_ui_init_oauth=oauth_ui,
     )
     app.state.database_engine = engine
+    api_metrics = create_api_metrics()
+    app.state.api_metrics = api_metrics
     admin_ui_directory = Path(__file__).parent / "static" / "match-resolution-cases"
     if admin_ui_directory.is_dir():
         app.mount(
@@ -100,6 +111,42 @@ def create_app() -> FastAPI:
         governance_settings=governance_settings,
     )
     app.router.on_shutdown.append(engine.dispose)
+
+    @app.middleware("http")
+    async def observe_http_requests(
+        request: Request,
+        call_next: RequestResponseEndpoint,
+    ) -> Response:
+        """Record bounded HTTP metrics without exposing raw paths or request data."""
+        method = normalize_http_method(request.method)
+        started_at = perf_counter()
+        status_code = 500
+        api_metrics.requests_in_progress.labels(method=method).inc()
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+            return response
+        finally:
+            api_metrics.requests_in_progress.labels(method=method).dec()
+            route = route_template(request.scope)
+            api_metrics.requests_total.labels(
+                method=method,
+                route=route,
+                status_class=http_status_class(status_code),
+            ).inc()
+            api_metrics.request_duration_seconds.labels(
+                method=method,
+                route=route,
+            ).observe(perf_counter() - started_at)
+
+    @app.get("/metrics", tags=["health"], include_in_schema=False)
+    async def metrics() -> Response:
+        """Expose low-cardinality Prometheus metrics to the internal scraper."""
+        return Response(
+            content=generate_latest(api_metrics.registry),
+            media_type=CONTENT_TYPE_LATEST,
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/api/v1/auth/owner-console-config", tags=["authentication"])
     async def owner_console_auth_config(response: Response) -> dict[str, object]:
