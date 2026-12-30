@@ -33,6 +33,7 @@ from .opportunity_validation_profiles import (
     OpportunityValidationProfileModel,
     OpportunityValidationProfileRevisionModel,
 )
+from .process_heartbeat import ProcessHeartbeatModel
 from .page_verification import (
     OpportunityPageReviewDecisionModel,
     OpportunityPageVerificationModel,
@@ -57,6 +58,7 @@ __all__ = [
     "ExtractedAssertionModel",
     "JobExecutionEventModel",
     "JobRunModel",
+    "ProcessHeartbeatModel",
     "MatchCandidateModel",
     "MatchResolutionAcquisitionAttemptModel",
     "MatchResolutionEvidenceChangeModel",

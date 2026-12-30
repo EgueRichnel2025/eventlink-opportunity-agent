@@ -6,12 +6,12 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 
 
-def test_migration_graph_has_one_head_after_append_only_job_history_revision() -> None:
+def test_migration_graph_has_one_head_after_process_heartbeat_revision() -> None:
     backend_root = Path(__file__).resolve().parents[3]
     config = Config(str(backend_root / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["0029_job_history_append_only_events"]
+    assert script.get_heads() == ["0030_process_heartbeats"]
 
     merge = script.get_revision("0017_merge_official_page_reviews_and_match_resolution")
     assert merge is not None
@@ -31,6 +31,7 @@ def test_migration_graph_has_one_head_after_append_only_job_history_revision() -
         "0027_job_execution_history": "0026_source_item_deduplication_decisions",
         "0028_job_event_context": "0027_job_execution_history",
         "0029_job_history_append_only_events": "0028_job_event_context",
+        "0030_process_heartbeats": "0029_job_history_append_only_events",
     }
     for revision_id, expected_parent in expected_chain.items():
         revision = script.get_revision(revision_id)

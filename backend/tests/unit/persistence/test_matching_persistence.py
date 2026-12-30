@@ -219,6 +219,7 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
         "source_item_deduplication_decisions",
         "job_runs",
         "job_execution_events",
+        "process_heartbeats",
     }
 
     ddl = {table.name: str(CreateTable(table).compile(dialect=dialect)) for table in tables}
