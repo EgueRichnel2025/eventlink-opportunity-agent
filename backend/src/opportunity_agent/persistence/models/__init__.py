@@ -15,6 +15,7 @@ from .catalog import (
     SourceItemObservationModel,
     SourceItemVersionModel,
 )
+from .job_history import JobExecutionEventModel, JobRunModel
 from .matching import (
     CannotLinkConstraintModel,
     CannotLinkConstraintRevisionModel,
@@ -54,6 +55,8 @@ __all__ = [
     "CannotLinkConstraintRevisionModel",
     "ExtractedAssertionEvidenceModel",
     "ExtractedAssertionModel",
+    "JobExecutionEventModel",
+    "JobRunModel",
     "MatchCandidateModel",
     "MatchResolutionAcquisitionAttemptModel",
     "MatchResolutionEvidenceChangeModel",
