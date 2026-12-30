@@ -103,7 +103,6 @@ def test_start_writes_immediate_heartbeat_and_stop_marks_process_stopped(monkeyp
 
 def test_reporter_treats_database_outage_as_best_effort_and_stops_cleanly(
     monkeypatch,
-    caplog,
 ) -> None:
     import logging
 
@@ -129,11 +128,34 @@ def test_reporter_treats_database_outage_as_best_effort_and_stops_cleanly(
         interval_seconds=3_600,
     )
 
-    with caplog.at_level(logging.WARNING):
+    # Capture this component's logger directly: unrelated tests may configure the
+    # root/opportunity_agent logger hierarchy, but must not hide outage diagnostics.
+    messages: list[str] = []
+
+    class WarningCapture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            messages.append(record.getMessage())
+
+    logger = process_heartbeat.logger
+    previous_level = logger.level
+    previous_disabled = logger.disabled
+    previous_global_disable = logging.root.manager.disable
+    handler = WarningCapture(level=logging.WARNING)
+    # Keep global logging state from another test from suppressing this assertion.
+    logging.disable(logging.NOTSET)
+    logger.disabled = False
+    logger.setLevel(logging.WARNING)
+    logger.addHandler(handler)
+    try:
         reporter.start()
         reporter.stop()
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(previous_level)
+        logger.disabled = previous_disabled
+        logging.disable(previous_global_disable)
 
     assert fake_engine.disposed is True
-    assert "Could not refresh process heartbeat." in caplog.text
-    assert "Could not mark process heartbeat as stopped." in caplog.text
-    assert "postgres unavailable" not in caplog.text
+    assert "Could not refresh process heartbeat." in messages
+    assert "Could not mark process heartbeat as stopped." in messages
+    assert all("postgres unavailable" not in message for message in messages)
