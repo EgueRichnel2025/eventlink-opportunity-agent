@@ -17,6 +17,10 @@ from opportunity_agent.application.contracts.job_history import JobEventType, Jo
 from opportunity_agent.configuration import MessagingSettings
 from opportunity_agent.domain.shared.identifiers import new_entity_id
 from opportunity_agent.messaging.rabbitmq import configure_rabbitmq_broker
+from opportunity_agent.observability.metrics import (
+    create_api_metrics,
+    refresh_job_history_metrics,
+)
 from opportunity_agent.persistence.database import (
     create_async_session_factory,
     create_postgres_async_engine,
@@ -137,5 +141,33 @@ async def test_dramatiq_attempt_lifecycle_is_persisted_without_payloads(
             ]
             assert "raw_payload" not in str(events)
             assert "private provider response" not in str(failed_events)
+
+        metrics = create_api_metrics()
+        await refresh_job_history_metrics(engine, metrics)
+        assert (
+            metrics.registry.get_sample_value("opportunity_agent_job_history_database_available")
+            == 1.0
+        )
+        assert (
+            metrics.registry.get_sample_value(
+                "opportunity_agent_job_runs",
+                {"job_type": "source_discovery", "status": "succeeded"},
+            )
+            >= 1.0
+        )
+        assert (
+            metrics.registry.get_sample_value(
+                "opportunity_agent_job_attempts",
+                {"job_type": "source_discovery"},
+            )
+            >= 1.0
+        )
+        assert (
+            metrics.registry.get_sample_value(
+                "opportunity_agent_job_execution_events",
+                {"job_type": "source_discovery", "event_type": "started"},
+            )
+            >= 1.0
+        )
     finally:
         await engine.dispose()

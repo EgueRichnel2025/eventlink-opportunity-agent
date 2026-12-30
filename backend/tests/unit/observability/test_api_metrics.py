@@ -6,6 +6,7 @@ from opportunity_agent.observability.metrics import (
     create_api_metrics,
     http_status_class,
     normalize_http_method,
+    normalize_job_type,
     route_template,
 )
 
@@ -53,3 +54,8 @@ def test_route_label_uses_template_not_path_parameters() -> None:
 
     assert route_template({"route": route}) == "/api/v1/opportunities/{opportunity_id}"
     assert route_template({"path": "/api/v1/opportunities/private-id"}) == "unmatched"
+
+
+def test_job_type_metric_labels_are_limited_to_known_actor_types() -> None:
+    assert normalize_job_type("source_discovery") == "source_discovery"
+    assert normalize_job_type("untrusted-runtime-value") == "other"

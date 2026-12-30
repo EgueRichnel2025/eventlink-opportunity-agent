@@ -32,6 +32,7 @@ from opportunity_agent.observability.metrics import (
     create_api_metrics,
     http_status_class,
     normalize_http_method,
+    refresh_job_history_metrics,
     route_template,
 )
 from opportunity_agent.persistence.database import (
@@ -147,7 +148,8 @@ def create_app() -> FastAPI:
 
     @app.get("/metrics", tags=["health"], include_in_schema=False)
     async def metrics() -> Response:
-        """Expose low-cardinality Prometheus metrics to the internal scraper."""
+        """Expose HTTP and durable job aggregates to the internal Prometheus scraper."""
+        await refresh_job_history_metrics(engine, api_metrics)
         return Response(
             content=generate_latest(api_metrics.registry),
             media_type=CONTENT_TYPE_LATEST,

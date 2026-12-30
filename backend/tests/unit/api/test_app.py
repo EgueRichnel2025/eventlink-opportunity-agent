@@ -241,6 +241,7 @@ async def test_prometheus_endpoint_exposes_low_cardinality_http_metrics(
         assert metrics.status_code == 200
         assert metrics.headers["cache-control"] == "no-store"
         assert "opportunity_agent_api_http_requests_total" in metrics.text
+        assert "opportunity_agent_job_history_database_available 0.0" in metrics.text
         assert 'method="GET",route="/health/live",status_class="2xx"' in metrics.text
         assert 'route="/api/v1/auth/owner-console-config"' in metrics.text
         assert "do-not-export" not in metrics.text

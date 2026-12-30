@@ -16,6 +16,12 @@ class ApiMetrics:
     requests_total: Counter
     request_duration_seconds: Histogram
     requests_in_progress: Gauge
+    job_runs: Gauge
+    job_backlog_oldest_age_seconds: Gauge
+    job_attempts: Gauge
+    job_average_duration_seconds: Gauge
+    job_execution_events: Gauge
+    job_history_database_available: Gauge
 
 
 def create_api_metrics() -> ApiMetrics:
@@ -39,11 +45,52 @@ def create_api_metrics() -> ApiMetrics:
         labelnames=("method",),
         registry=registry,
     )
+    job_runs = Gauge(
+        "opportunity_agent_job_runs",
+        "Current durable job runs grouped by bounded job type and status.",
+        labelnames=("job_type", "status"),
+        registry=registry,
+    )
+    job_backlog_oldest_age_seconds = Gauge(
+        "opportunity_agent_job_backlog_oldest_age_seconds",
+        "Age of the oldest queued or waiting job, grouped by job type.",
+        labelnames=("job_type",),
+        registry=registry,
+    )
+    job_attempts = Gauge(
+        "opportunity_agent_job_attempts",
+        "Total worker attempts recorded across durable jobs by job type.",
+        labelnames=("job_type",),
+        registry=registry,
+    )
+    job_average_duration_seconds = Gauge(
+        "opportunity_agent_job_average_duration_seconds",
+        "Average completed job duration from durable start/end timestamps.",
+        labelnames=("job_type",),
+        registry=registry,
+    )
+    job_execution_events = Gauge(
+        "opportunity_agent_job_execution_events",
+        "Retained immutable execution events grouped by type and event.",
+        labelnames=("job_type", "event_type"),
+        registry=registry,
+    )
+    job_history_database_available = Gauge(
+        "opportunity_agent_job_history_database_available",
+        "Whether the API can query durable Job History in PostgreSQL.",
+        registry=registry,
+    )
     return ApiMetrics(
         registry=registry,
         requests_total=requests_total,
         request_duration_seconds=request_duration_seconds,
         requests_in_progress=requests_in_progress,
+        job_runs=job_runs,
+        job_backlog_oldest_age_seconds=job_backlog_oldest_age_seconds,
+        job_attempts=job_attempts,
+        job_average_duration_seconds=job_average_duration_seconds,
+        job_execution_events=job_execution_events,
+        job_history_database_available=job_history_database_available,
     )
 
 
@@ -72,5 +119,21 @@ __all__ = [
     "create_api_metrics",
     "http_status_class",
     "normalize_http_method",
+    "normalize_job_type",
     "route_template",
 ]
+
+
+_SUPPORTED_JOB_TYPES = frozenset(
+    {
+        "source_health_check",
+        "source_discovery",
+        "match_resolution_reevaluation",
+        "match_resolution_evidence_acquisition",
+    }
+)
+
+
+def normalize_job_type(job_type: str) -> str:
+    """Keep job-type metric labels to the finite set emitted by current worker actors."""
+    return job_type if job_type in _SUPPORTED_JOB_TYPES else "other"
