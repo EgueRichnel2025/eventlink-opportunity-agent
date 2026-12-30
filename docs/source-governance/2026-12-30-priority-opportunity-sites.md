@@ -92,6 +92,10 @@ Le répertoire de sites n'est pas une liste de sources déjà activées dans le 
 4. **Opportunités complémentaires :** UN Careers, VNU/UNV, concours, hackathons et événements annoncés par les organisateurs.
 5. **Agrégateurs :** uniquement après validation de leurs droits ; ils restent des découvreurs secondaires, jamais la preuve finale.
 
+## Répertoire élargi des sites
+
+La cartographie détaillée des agrégateurs, plateformes locales, portails d’emploi, médias, académies, universités, organismes de recherche, sites humanitaires, appels à projets et événements est maintenue dans [Réseau élargi des sites de découverte d’opportunités](2026-12-30-global-opportunity-source-network.md). Ce document complète la liste prioritaire sans modifier les droits d’accès et les scopes de collecte.
+
 ## Références officielles consultées le 30 décembre 2026
 
 - DBAU : https://bourses.enseignementsuperieur.gouv.bj/
