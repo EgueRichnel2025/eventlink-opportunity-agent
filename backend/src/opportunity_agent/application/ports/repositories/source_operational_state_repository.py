@@ -9,7 +9,10 @@ from opportunity_agent.domain.source_governance.entities.source_operational_stat
 
 
 class SourceOperationalStateRepository(Protocol):
-    """Persist the latest source health observation independently from authorization."""
+    """Persist the latest source health observation independently from authorization.
+
+    Writes may raise RepositoryConcurrencyConflict when a concurrent observation wins.
+    """
 
     async def get_current(self, source_id: EntityId) -> SourceOperationalState | None:
         """Return the latest persisted technical observation, if one exists."""

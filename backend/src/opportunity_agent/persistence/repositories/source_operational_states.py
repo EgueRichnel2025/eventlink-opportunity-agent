@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from opportunity_agent.application.ports.repositories.errors import RepositoryConcurrencyConflict
 from opportunity_agent.domain.shared.errors import DomainError
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_governance.entities.source_operational_state import (
@@ -91,7 +92,7 @@ class SqlAlchemySourceOperationalStateRepository:
             )
         )
         if existing.scalar_one_or_none() is not None:
-            raise PersistenceConcurrencyConflict("The source already has an operational state.")
+            raise RepositoryConcurrencyConflict("The source already has an operational state.")
         registered = await self._session.execute(
             select(SourceAuthorizationModel.source_id).where(
                 SourceAuthorizationModel.source_id == source_id
@@ -124,7 +125,7 @@ class SqlAlchemySourceOperationalStateRepository:
         if model is None:
             raise PersistenceResourceNotFound("SourceOperationalState", str(source_id))
         if model.version != expected_previous_version:
-            raise PersistenceConcurrencyConflict(
+            raise RepositoryConcurrencyConflict(
                 "The source operational state changed before the observation was recorded."
             )
         if state.version != model.version + 1:
