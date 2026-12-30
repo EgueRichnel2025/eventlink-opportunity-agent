@@ -3,7 +3,7 @@
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from opportunity_agent.api.v1 import web_search_router
+from opportunity_agent.api.v1 import search_planner_router, web_search_router
 from opportunity_agent.application.use_cases.search_web import SearchWeb
 from opportunity_agent.application.use_cases.source_governance import (
     EvaluateSourceUsage,
@@ -34,6 +34,9 @@ def install_web_search_api(
     if not getattr(app.state, "web_search_router_installed", False):
         app.include_router(web_search_router)
         app.state.web_search_router_installed = True
+    if not getattr(app.state, "search_planner_router_installed", False):
+        app.include_router(search_planner_router)
+        app.state.search_planner_router_installed = True
     return service
 
 
