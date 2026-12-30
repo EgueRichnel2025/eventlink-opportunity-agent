@@ -144,7 +144,7 @@ class SqlAlchemyJobHistoryRepository:
             "parent_job_id": _uuid(event.parent_job_id),
             "correlation_id": event.correlation_id,
             "trace_id": event.trace_id,
-            "attempt_count": 1 if event.event_type is JobEventType.STARTED else 0,
+            "attempt_count": 0,
             "last_event_sequence": 0,
             "last_error_code": event.error_code,
             "last_error_category": event.error_category,
