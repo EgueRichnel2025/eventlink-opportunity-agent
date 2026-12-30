@@ -70,7 +70,9 @@ class JobRunModel(Base):
     )
     last_error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_error_category: Mapped[str | None] = mapped_column(Text, nullable=True)
-    result_summary: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    result_summary: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -101,16 +103,23 @@ class JobExecutionEventModel(Base):
         Index("ix_job_execution_events_job_sequence", "job_id", "sequence"),
         Index("ix_job_execution_events_occurred_at", "occurred_at"),
         Index("ix_job_execution_events_type_occurred_at", "event_type", "occurred_at"),
+        Index("ix_job_execution_events_correlation_id", "correlation_id"),
     )
 
     event_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
     job_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    job_type: Mapped[str] = mapped_column(Text, nullable=False)
     event_type: Mapped[str] = mapped_column(Text, nullable=False)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     component: Mapped[str] = mapped_column(Text, nullable=False)
     operation: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
+    trigger: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    parent_job_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    correlation_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    trace_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_category: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -50,6 +50,7 @@ def test_job_event_rejects_naive_timestamp() -> None:
         ("operation", "x" * 121, "operation"),
         ("duration_ms", -1, "duration_ms"),
         ("duration_ms", True, "duration_ms"),
+        ("sequence", 0, "sequence"),
         ("schema_version", 2, "schema version"),
         ("details", [], "JSON object"),
         ("details", {str(index): index for index in range(33)}, "32 top-level"),

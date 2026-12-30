@@ -92,6 +92,7 @@ class JobExecutionEvent:
     component: str
     operation: str
     status: JobStatus
+    sequence: int | None = None
     trigger: str | None = None
     source_id: EntityId | None = None
     parent_job_id: EntityId | None = None
@@ -122,6 +123,8 @@ class JobExecutionEvent:
         ):
             if value is not None and (not value.strip() or len(value) > 160):
                 raise ValueError(f"Job event {name} must be non-empty and at most 160 characters.")
+        if self.sequence is not None and (type(self.sequence) is not int or self.sequence < 1):
+            raise ValueError("Job event sequence must be a positive integer when persisted.")
         if self.duration_ms is not None and (
             type(self.duration_ms) is not int or self.duration_ms < 0
         ):
