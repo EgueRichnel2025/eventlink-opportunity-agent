@@ -1,0 +1,12 @@
+{
+  "category": "scholarship",
+  "profile_version": "scholarship-general-v1",
+  "context_key": "general",
+  "required_fields": [
+    "opportunity.title"
+  ],
+  "critical_fields": [
+    "opportunity.title"
+  ],
+  "change_reason": "Apply confirmed scholarship rules: a missing deadline, amount, identifier or eligibility detail must not hide an opportunity; unknown eligibility displays the approved French notice; institution-only funding is classified separately; explicit country restrictions are checked against the user's search profile. Title is the only required field. Draft only: no source grants, approval or Stage C activation."
+}

@@ -1,6 +1,6 @@
 """SQLAlchemy async repositories implementing the matching application ports."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import cast
 from uuid import UUID
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from opportunity_agent.application.ports.repositories.matching_repositories import (
     CannotLinkConstraintRepository,
     MatchCandidateRepository,
+    MatchResolutionAcquisitionAttemptRepository,
     OpportunityMatchDecisionRepository,
     OpportunityMatchEvaluationRepository,
     OpportunityMatchResolutionCaseRepository,
@@ -22,6 +23,10 @@ from opportunity_agent.domain.matching.entities.cannot_link_constraint import (
     ConstraintStatus,
 )
 from opportunity_agent.domain.matching.entities.match_basis import MatchBasis
+from opportunity_agent.domain.matching.entities.match_resolution_acquisition_attempt import (
+    MatchResolutionAcquisitionAttempt,
+    MatchResolutionAcquisitionOutcome,
+)
 from opportunity_agent.domain.matching.entities.match_resolution_evidence_change import (
     MatchResolutionEvidenceChange,
 )
@@ -34,6 +39,12 @@ from opportunity_agent.domain.matching.entities.opportunity_match_evaluation imp
 from opportunity_agent.domain.matching.entities.opportunity_match_resolution_case import (
     OpportunityMatchResolutionCase,
 )
+from opportunity_agent.domain.matching.entities.opportunity_match_resolution_case_revision import (
+    OpportunityMatchResolutionCaseRevision,
+)
+from opportunity_agent.domain.matching.policies.match_resolution_acquisition_budget import (
+    MatchResolutionAcquisitionBudget,
+)
 from opportunity_agent.domain.matching.value_objects.candidate_retrieval_method import (
     CandidateRetrievalMethod,
 )
@@ -41,6 +52,9 @@ from opportunity_agent.domain.matching.value_objects.decision_authority import D
 from opportunity_agent.domain.matching.value_objects.match_candidate import MatchCandidate
 from opportunity_agent.domain.matching.value_objects.match_criterion import MatchCriterion
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
+from opportunity_agent.domain.matching.value_objects.match_resolution_case_event_type import (
+    MatchResolutionCaseEventType,
+)
 from opportunity_agent.domain.matching.value_objects.match_resolution_case_status import (
     MatchResolutionCaseStatus,
     MatchResolutionResumeCondition,
@@ -59,6 +73,7 @@ from opportunity_agent.persistence.errors import (
     PersistenceConcurrencyConflict,
     PersistenceMappingError,
 )
+from opportunity_agent.persistence.models.assertions import ExtractedAssertionModel
 from opportunity_agent.persistence.models.catalog import (
     CanonicalOpportunityModel,
     CanonicalOpportunitySourceLinkModel,
@@ -68,6 +83,7 @@ from opportunity_agent.persistence.models.matching import (
     CannotLinkConstraintModel,
     CannotLinkConstraintRevisionModel,
     MatchCandidateModel,
+    MatchResolutionAcquisitionAttemptModel,
     MatchResolutionEvidenceChangeModel,
     OpportunityMatchDecisionModel,
     OpportunityMatchEvaluationModel,
@@ -216,6 +232,245 @@ def _constraint_from_rows(
         raise PersistenceMappingError(
             "Stored cannot-link constraint cannot be reconstructed as a valid domain object."
         ) from error
+
+
+def _acquisition_attempt_to_model(
+    attempt: MatchResolutionAcquisitionAttempt,
+) -> MatchResolutionAcquisitionAttemptModel:
+    """Map one typed acquisition attempt to its durable audit row."""
+    return MatchResolutionAcquisitionAttemptModel(
+        attempt_id=_uuid(attempt.attempt_id),
+        case_id=_uuid(attempt.case_id),
+        case_revision=attempt.case_revision,
+        source_id=_uuid(attempt.source_id),
+        connector_id=attempt.connector_id,
+        attempt_number=attempt.attempt_number,
+        keyword_fingerprint=attempt.keyword_fingerprint,
+        started_at=attempt.started_at,
+        completed_at=attempt.completed_at,
+        retry_at=attempt.retry_at,
+        outcome=attempt.outcome.value if attempt.outcome is not None else None,
+        result_count=attempt.result_count,
+        error_code=attempt.error_code,
+    )
+
+
+def _acquisition_attempt_from_model(
+    model: MatchResolutionAcquisitionAttemptModel,
+) -> MatchResolutionAcquisitionAttempt:
+    """Reconstruct the acquisition audit record, rejecting unknown outcome values."""
+    try:
+        return MatchResolutionAcquisitionAttempt(
+            attempt_id=EntityId(model.attempt_id),
+            case_id=EntityId(model.case_id),
+            case_revision=model.case_revision,
+            source_id=EntityId(model.source_id),
+            connector_id=model.connector_id,
+            attempt_number=model.attempt_number,
+            keyword_fingerprint=model.keyword_fingerprint,
+            started_at=model.started_at,
+            completed_at=model.completed_at,
+            retry_at=model.retry_at,
+            outcome=(
+                MatchResolutionAcquisitionOutcome(model.outcome)
+                if model.outcome is not None
+                else None
+            ),
+            result_count=model.result_count,
+            error_code=model.error_code,
+        )
+    except (DomainError, TypeError, ValueError) as error:
+        if isinstance(error, PersistenceMappingError):
+            raise
+        raise PersistenceMappingError("Stored acquisition attempt is malformed.") from error
+
+
+class SqlAlchemyMatchResolutionAcquisitionAttemptRepository(
+    MatchResolutionAcquisitionAttemptRepository
+):
+    """Lock a case before budget checks so competing workers cannot overspend it."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def reserve_attempt(
+        self,
+        *,
+        case_id: EntityId,
+        case_revision: int,
+        source_id: EntityId,
+        connector_id: str,
+        keyword_fingerprint: str,
+        at: datetime,
+        budget: MatchResolutionAcquisitionBudget,
+    ) -> MatchResolutionAcquisitionAttempt | None:
+        """Reserve and flush a STARTED row while holding the parent case row lock."""
+        case_result = await self._session.execute(
+            select(OpportunityMatchResolutionCaseModel)
+            .where(OpportunityMatchResolutionCaseModel.case_id == _uuid(case_id))
+            .with_for_update()
+        )
+        case_model = case_result.scalar_one_or_none()
+        if (
+            case_model is None
+            or case_model.revision != case_revision
+            or case_model.status != MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE.value
+        ):
+            return None
+
+        # The rolling source budget spans multiple identity cases. Locking only the
+        # parent case would let concurrent workers reserve the same final source slot
+        # from different cases, so serialize budget checks by configured source too.
+        await self._session.execute(
+            text(
+                "SELECT pg_advisory_xact_lock("
+                "hashtextextended('matching-acquisition-source:' || :source_key, 0))"
+            ),
+            {"source_key": _uuid(source_id).hex},
+        )
+
+        latest_result = await self._session.execute(
+            select(MatchResolutionAcquisitionAttemptModel)
+            .where(
+                MatchResolutionAcquisitionAttemptModel.case_id == _uuid(case_id),
+                MatchResolutionAcquisitionAttemptModel.source_id == _uuid(source_id),
+            )
+            .order_by(MatchResolutionAcquisitionAttemptModel.attempt_number.desc())
+            .limit(1)
+        )
+        latest_model = latest_result.scalar_one_or_none()
+        if latest_model is not None:
+            latest = _acquisition_attempt_from_model(latest_model)
+            if not latest.is_finished:
+                lease_expired_at = at - timedelta(seconds=budget.attempt_lease_seconds)
+                if latest.started_at > lease_expired_at:
+                    return None
+                retry_at = budget.retry_at(
+                    failed_attempt_number=latest.attempt_number,
+                    at=at,
+                )
+                latest = latest.finish(
+                    outcome=MatchResolutionAcquisitionOutcome.TRANSIENT_FAILURE,
+                    at=at,
+                    error_code="ACQUISITION_WORKER_INTERRUPTED",
+                    retry_at=retry_at,
+                )
+                await self.finish_attempt(latest)
+            if (
+                latest.case_revision == case_revision
+                and latest.outcome is MatchResolutionAcquisitionOutcome.TRANSIENT_FAILURE
+                and latest.retry_at is not None
+                and latest.retry_at > at
+            ):
+                return None
+            if (
+                latest.case_revision == case_revision
+                and latest.outcome is not MatchResolutionAcquisitionOutcome.TRANSIENT_FAILURE
+            ):
+                return None
+
+        case_count_result = await self._session.execute(
+            select(func.count())
+            .select_from(MatchResolutionAcquisitionAttemptModel)
+            .where(MatchResolutionAcquisitionAttemptModel.case_id == _uuid(case_id))
+        )
+        case_attempt_count = int(case_count_result.scalar_one())
+        source_count_result = await self._session.execute(
+            select(func.count())
+            .select_from(MatchResolutionAcquisitionAttemptModel)
+            .where(
+                MatchResolutionAcquisitionAttemptModel.case_id == _uuid(case_id),
+                MatchResolutionAcquisitionAttemptModel.source_id == _uuid(source_id),
+            )
+        )
+        source_attempt_count = int(source_count_result.scalar_one())
+        window_count_result = await self._session.execute(
+            select(func.count())
+            .select_from(MatchResolutionAcquisitionAttemptModel)
+            .where(
+                MatchResolutionAcquisitionAttemptModel.source_id == _uuid(source_id),
+                MatchResolutionAcquisitionAttemptModel.started_at >= at - budget.window,
+            )
+        )
+        source_attempts_in_window = int(window_count_result.scalar_one())
+        if not budget.permits_attempt(
+            case_attempt_count=case_attempt_count,
+            source_attempt_count=source_attempt_count,
+            source_attempts_in_window=source_attempts_in_window,
+        ):
+            return None
+
+        attempt = MatchResolutionAcquisitionAttempt.start(
+            case_id=case_id,
+            case_revision=case_revision,
+            source_id=source_id,
+            connector_id=connector_id,
+            attempt_number=source_attempt_count + 1,
+            keyword_fingerprint=keyword_fingerprint,
+            at=at,
+        )
+        self._session.add(_acquisition_attempt_to_model(attempt))
+        await self._session.flush()
+        return attempt
+
+    async def finish_attempt(self, attempt: MatchResolutionAcquisitionAttempt) -> None:
+        """Update exactly one still-open attempt; completed audit rows are immutable."""
+        if not attempt.is_finished:
+            raise ValueError("A finished acquisition attempt is required.")
+        statement = (
+            update(MatchResolutionAcquisitionAttemptModel)
+            .where(
+                MatchResolutionAcquisitionAttemptModel.attempt_id == _uuid(attempt.attempt_id),
+                MatchResolutionAcquisitionAttemptModel.completed_at.is_(None),
+            )
+            .values(
+                completed_at=attempt.completed_at,
+                retry_at=attempt.retry_at,
+                outcome=attempt.outcome.value if attempt.outcome is not None else None,
+                result_count=attempt.result_count,
+                error_code=attempt.error_code,
+            )
+            .returning(MatchResolutionAcquisitionAttemptModel.attempt_id)
+        )
+        result = await self._session.execute(statement)
+        if result.scalar_one_or_none() is None:
+            raise PersistenceConcurrencyConflict(
+                "Acquisition attempt was already completed or no longer exists."
+            )
+
+    async def list_for_case(
+        self,
+        case_id: EntityId,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[MatchResolutionAcquisitionAttempt, ...]:
+        """Return a bounded attempt-history page in reservation order."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Acquisition attempt history limit must be between 1 and 100.")
+        if type(offset) is not int or not 0 <= offset <= 10_000:
+            raise ValueError("Acquisition attempt history offset must be between 0 and 10000.")
+        statement = (
+            select(MatchResolutionAcquisitionAttemptModel)
+            .where(MatchResolutionAcquisitionAttemptModel.case_id == _uuid(case_id))
+            .order_by(
+                MatchResolutionAcquisitionAttemptModel.started_at,
+                MatchResolutionAcquisitionAttemptModel.attempt_id,
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+        result = await self._session.execute(statement)
+        return tuple(_acquisition_attempt_from_model(model) for model in result.scalars().all())
+
+    async def count_for_case(self, case_id: EntityId) -> int:
+        """Count all acquisition attempts for one resolution case."""
+        result = await self._session.execute(
+            select(func.count())
+            .select_from(MatchResolutionAcquisitionAttemptModel)
+            .where(MatchResolutionAcquisitionAttemptModel.case_id == _uuid(case_id))
+        )
+        return int(result.scalar_one())
 
 
 class SqlAlchemyOpportunityMatchDecisionRepository(OpportunityMatchDecisionRepository):
@@ -615,6 +870,156 @@ class SqlAlchemyMatchCandidateRepository(MatchCandidateRepository):
             )
         return tuple(candidates)
 
+    async def retrieve_for_source_item(
+        self,
+        *,
+        source_item_id: EntityId,
+        source_item_version: int,
+        title: str,
+        category: str,
+        organizer: str | None,
+        trusted_identity_claims: tuple[tuple[str, str], ...],
+        retrieved_at: datetime,
+        retrieval_version: str,
+        similarity_threshold: Decimal,
+        limit: int,
+    ) -> tuple[MatchCandidate, ...]:
+        """Find current canonical candidates before this Source Item has a canonical row.
+
+        Exact trusted identifiers are queried against the assertions linked to current
+        canonical snapshots. Title similarity and organizer are retrieval signals only.
+        """
+        source_title = title.strip()
+        source_organizer = organizer.strip().lower() if organizer and organizer.strip() else None
+        if type(source_item_version) is not int or source_item_version < 1:
+            raise ValueError("Candidate source-item version must be positive.")
+        if not source_title and not source_organizer and not trusted_identity_claims:
+            return ()
+        if not Decimal(0) <= similarity_threshold <= Decimal(1):
+            raise ValueError("Candidate similarity threshold must be between zero and one.")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Candidate retrieval limit must be between 1 and 100.")
+
+        exact_conditions = [
+            and_(
+                ExtractedAssertionModel.field_path == field_path,
+                ExtractedAssertionModel.value_type == "str",
+                ExtractedAssertionModel.value_json == func.to_jsonb(value),
+            )
+            for field_path, value in trusted_identity_claims
+            if field_path.strip() and value.strip()
+        ]
+        exact_identifier = (
+            exists(
+                select(1)
+                .select_from(CanonicalOpportunitySourceLinkModel)
+                .join(
+                    ExtractedAssertionModel,
+                    and_(
+                        ExtractedAssertionModel.source_item_id
+                        == CanonicalOpportunitySourceLinkModel.source_item_id,
+                        ExtractedAssertionModel.source_item_version
+                        == CanonicalOpportunitySourceLinkModel.source_item_version,
+                    ),
+                )
+                .where(
+                    CanonicalOpportunitySourceLinkModel.opportunity_id
+                    == CanonicalOpportunityModel.opportunity_id,
+                    CanonicalOpportunitySourceLinkModel.attached_in_version
+                    <= CanonicalOpportunityModel.current_version,
+                    or_(*exact_conditions),
+                    ExtractedAssertionModel.status == "explicit",
+                )
+            )
+            if exact_conditions
+            else literal(False)
+        )
+        trigram_match = literal(False)
+        similarity = literal(Decimal("0"))
+        if source_title:
+            candidate_title = func.lower(CanonicalOpportunityVersionModel.title)
+            normalized_source_title = func.lower(source_title)
+            similarity = func.similarity(candidate_title, normalized_source_title)
+            trigram_match = and_(
+                candidate_title.op("%")(normalized_source_title),
+                similarity >= float(similarity_threshold),
+            )
+        same_organizer = (
+            func.lower(func.trim(CanonicalOpportunityVersionModel.organizer)) == source_organizer
+            if source_organizer is not None
+            else literal(False)
+        )
+        same_category = (
+            CanonicalOpportunityVersionModel.category == category
+            if category and category != "UNCLASSIFIED"
+            else literal(False)
+        )
+        already_linked = exists(
+            select(1).where(
+                and_(
+                    CanonicalOpportunitySourceLinkModel.opportunity_id
+                    == CanonicalOpportunityModel.opportunity_id,
+                    CanonicalOpportunitySourceLinkModel.source_item_id == _uuid(source_item_id),
+                )
+            )
+        )
+        statement = (
+            select(
+                CanonicalOpportunityVersionModel.opportunity_id.label("opportunity_id"),
+                CanonicalOpportunityVersionModel.version.label("opportunity_version"),
+                similarity.label("retrieval_score"),
+                same_organizer.label("same_organizer"),
+                same_category.label("same_category"),
+                exact_identifier.label("exact_identifier"),
+            )
+            .join(
+                CanonicalOpportunityModel,
+                and_(
+                    CanonicalOpportunityModel.opportunity_id
+                    == CanonicalOpportunityVersionModel.opportunity_id,
+                    CanonicalOpportunityModel.current_version
+                    == CanonicalOpportunityVersionModel.version,
+                ),
+            )
+            .where(~already_linked)
+            .where(or_(exact_identifier, trigram_match, same_organizer))
+            .order_by(
+                exact_identifier.desc(),
+                similarity.desc(),
+                CanonicalOpportunityVersionModel.updated_at.desc(),
+                CanonicalOpportunityVersionModel.opportunity_id,
+            )
+            .limit(limit)
+        )
+        result = await self._session.execute(statement)
+        candidates: list[MatchCandidate] = []
+        for row in result.all():
+            methods: set[CandidateRetrievalMethod] = set()
+            score = Decimal(str(row.retrieval_score))
+            if row.exact_identifier:
+                methods.add(CandidateRetrievalMethod.EXACT_EXTERNAL_IDENTIFIER)
+            if source_title and score >= similarity_threshold:
+                methods.add(CandidateRetrievalMethod.TRIGRAM_SIMILARITY)
+            if row.same_organizer or row.same_category:
+                methods.add(CandidateRetrievalMethod.STRUCTURED_FILTER)
+            if not methods:
+                continue
+            candidates.append(
+                MatchCandidate(
+                    source_item_id=source_item_id,
+                    source_item_version=source_item_version,
+                    opportunity_id=EntityId(row.opportunity_id),
+                    opportunity_version=OpportunityVersion(row.opportunity_version),
+                    retrieval_methods=frozenset(methods),
+                    retrieval_version=retrieval_version,
+                    retrieved_at=retrieved_at,
+                    retrieval_score=(
+                        score if CandidateRetrievalMethod.TRIGRAM_SIMILARITY in methods else None
+                    ),
+                )
+            )
+        return tuple(candidates)
+
     async def add(self, candidate: MatchCandidate) -> None:
         self._session.add(_candidate_to_model(candidate))
         await self._session.flush()
@@ -637,6 +1042,36 @@ class SqlAlchemyMatchCandidateRepository(MatchCandidateRepository):
         )
         result = await self._session.execute(statement)
         return tuple(_candidate_from_model(row) for row in result.scalars().all())
+
+    async def list_page_after(
+        self,
+        cursor: EntityId | None,
+        *,
+        limit: int,
+        newest_first: bool = False,
+    ) -> tuple[tuple[EntityId, MatchCandidate], ...]:
+        """Read a deterministic keyset page in UUID order, newest first when requested."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Candidate maintenance page size must be between 1 and 100.")
+        statement = select(MatchCandidateModel)
+        if cursor is not None:
+            comparison = (
+                MatchCandidateModel.candidate_id < _uuid(cursor)
+                if newest_first
+                else MatchCandidateModel.candidate_id > _uuid(cursor)
+            )
+            statement = statement.where(comparison)
+        ordering = (
+            MatchCandidateModel.candidate_id.desc()
+            if newest_first
+            else MatchCandidateModel.candidate_id.asc()
+        )
+        statement = statement.order_by(ordering).limit(limit)
+        result = await self._session.execute(statement)
+        return tuple(
+            (EntityId(row.candidate_id), _candidate_from_model(row))
+            for row in result.scalars().all()
+        )
 
 
 def _evaluation_to_model(
@@ -739,6 +1174,35 @@ class SqlAlchemyOpportunityMatchEvaluationRepository(OpportunityMatchEvaluationR
         result = await self._session.execute(statement)
         return result.scalar_one_or_none() is not None
 
+    async def get_many_by_ids(
+        self,
+        evaluation_ids: tuple[EntityId, ...],
+    ) -> tuple[OpportunityMatchEvaluation, ...]:
+        """Load historical evaluations once and restore the caller's exact ID order."""
+        if not evaluation_ids:
+            return ()
+        requested_ids = tuple(evaluation_ids)
+        unique_ids = tuple(dict.fromkeys(requested_ids))
+        result = await self._session.execute(
+            select(OpportunityMatchEvaluationModel).where(
+                OpportunityMatchEvaluationModel.evaluation_id.in_(
+                    [_uuid(identifier) for identifier in unique_ids]
+                )
+            )
+        )
+        evaluations = {
+            EntityId(model.evaluation_id): _evaluation_from_model(model)
+            for model in result.scalars().all()
+        }
+        missing_ids = tuple(
+            identifier for identifier in unique_ids if identifier not in evaluations
+        )
+        if missing_ids:
+            raise PersistenceMappingError(
+                "A resolution-case audit revision references a missing historical evaluation."
+            )
+        return tuple(evaluations[identifier] for identifier in requested_ids)
+
 
 def _resolution_case_to_model(
     case: OpportunityMatchResolutionCase,
@@ -787,6 +1251,33 @@ def _resolution_case_revision_to_model(
         closure_rationale=case.closure_rationale,
         occurred_at=occurred_at,
     )
+
+
+def _resolution_case_revision_from_model(
+    model: OpportunityMatchResolutionCaseRevisionModel,
+) -> OpportunityMatchResolutionCaseRevision:
+    """Reconstruct and validate one immutable resolution-case audit snapshot."""
+    try:
+        return OpportunityMatchResolutionCaseRevision(
+            revision_id=EntityId(model.revision_id),
+            case_id=EntityId(model.case_id),
+            revision=model.revision,
+            event_type=MatchResolutionCaseEventType(model.event_type),
+            evaluation_id=EntityId(model.evaluation_id),
+            status=MatchResolutionCaseStatus(model.status),
+            trigger_reason=MatchResolutionTriggerReason(model.trigger_reason),
+            resume_condition=(
+                MatchResolutionResumeCondition(model.resume_condition)
+                if model.resume_condition is not None
+                else None
+            ),
+            closure_rationale=model.closure_rationale,
+            occurred_at=model.occurred_at,
+        )
+    except (DomainError, TypeError, ValueError) as error:
+        raise PersistenceMappingError(
+            "Stored resolution-case audit revision violates its domain contract."
+        ) from error
 
 
 def _resolution_case_from_models(
@@ -1100,6 +1591,47 @@ class SqlAlchemyOpportunityMatchResolutionCaseRepository(OpportunityMatchResolut
                 == MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE.value
             )
             .order_by(
+                OpportunityMatchResolutionCaseModel.acquisition_checked_at.asc().nullsfirst(),
+                OpportunityMatchResolutionCaseModel.updated_at,
+                OpportunityMatchResolutionCaseModel.case_id,
+            )
+            .limit(limit)
+            .offset(offset)
+            .with_for_update(skip_locked=True, of=OpportunityMatchResolutionCaseModel)
+        )
+        result = await self._session.execute(statement)
+        return tuple(
+            _resolution_case_from_models(case_model, evaluation_model)
+            for case_model, evaluation_model in result.all()
+        )
+
+    async def list_open_for_review(
+        self,
+        *,
+        limit: int,
+        offset: int = 0,
+    ) -> tuple[OpportunityMatchResolutionCase, ...]:
+        """Read waiting and ready cases without acquiring locks or advancing work."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Open resolution case limit must be between 1 and 100.")
+        if type(offset) is not int or not 0 <= offset <= 10_000:
+            raise ValueError("Open resolution case offset must be between 0 and 10000.")
+        statement = (
+            select(OpportunityMatchResolutionCaseModel, OpportunityMatchEvaluationModel)
+            .join(
+                OpportunityMatchEvaluationModel,
+                OpportunityMatchEvaluationModel.evaluation_id
+                == OpportunityMatchResolutionCaseModel.current_evaluation_id,
+            )
+            .where(
+                OpportunityMatchResolutionCaseModel.status.in_(
+                    [
+                        MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE.value,
+                        MatchResolutionCaseStatus.READY_FOR_REEVALUATION.value,
+                    ]
+                )
+            )
+            .order_by(
                 OpportunityMatchResolutionCaseModel.updated_at,
                 OpportunityMatchResolutionCaseModel.case_id,
             )
@@ -1110,6 +1642,92 @@ class SqlAlchemyOpportunityMatchResolutionCaseRepository(OpportunityMatchResolut
         return tuple(
             _resolution_case_from_models(case_model, evaluation_model)
             for case_model, evaluation_model in result.all()
+        )
+
+    async def count_open_for_review(self) -> int:
+        """Count both dormant WAITING cases and evidence-ready cases."""
+        statement = (
+            select(func.count())
+            .select_from(OpportunityMatchResolutionCaseModel)
+            .where(
+                OpportunityMatchResolutionCaseModel.status.in_(
+                    [
+                        MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE.value,
+                        MatchResolutionCaseStatus.READY_FOR_REEVALUATION.value,
+                    ]
+                )
+            )
+        )
+        result = await self._session.execute(statement)
+        return int(result.scalar_one())
+
+    async def get_by_id(self, case_id: EntityId) -> OpportunityMatchResolutionCase | None:
+        """Load one current case/evaluation pair by its durable identifier."""
+        result = await self._session.execute(
+            select(OpportunityMatchResolutionCaseModel).where(
+                OpportunityMatchResolutionCaseModel.case_id == _uuid(case_id)
+            )
+        )
+        model = result.scalar_one_or_none()
+        if model is None:
+            return None
+        return await self._load_case(model)
+
+    async def list_revisions(
+        self,
+        case_id: EntityId,
+        *,
+        limit: int,
+        offset: int = 0,
+    ) -> tuple[OpportunityMatchResolutionCaseRevision, ...]:
+        """Read a stable oldest-first page of the immutable case audit trail."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Resolution case history limit must be between 1 and 100.")
+        if type(offset) is not int or not 0 <= offset <= 10_000:
+            raise ValueError("Resolution case history offset must be between 0 and 10000.")
+        statement = (
+            select(OpportunityMatchResolutionCaseRevisionModel)
+            .where(OpportunityMatchResolutionCaseRevisionModel.case_id == _uuid(case_id))
+            .order_by(
+                OpportunityMatchResolutionCaseRevisionModel.revision,
+                OpportunityMatchResolutionCaseRevisionModel.revision_id,
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+        result = await self._session.execute(statement)
+        return tuple(
+            _resolution_case_revision_from_model(model) for model in result.scalars().all()
+        )
+
+    async def count_revisions(self, case_id: EntityId) -> int:
+        """Count lifecycle audit rows for one resolution case."""
+        result = await self._session.execute(
+            select(func.count())
+            .select_from(OpportunityMatchResolutionCaseRevisionModel)
+            .where(OpportunityMatchResolutionCaseRevisionModel.case_id == _uuid(case_id))
+        )
+        return int(result.scalar_one())
+
+    async def mark_acquisition_checked(
+        self,
+        case_ids: tuple[EntityId, ...],
+        *,
+        at: datetime,
+    ) -> None:
+        """Rotate only still-waiting cases without creating a domain revision."""
+        if not case_ids:
+            return
+        await self._session.execute(
+            update(OpportunityMatchResolutionCaseModel)
+            .where(
+                OpportunityMatchResolutionCaseModel.case_id.in_(
+                    [_uuid(case_id) for case_id in case_ids]
+                ),
+                OpportunityMatchResolutionCaseModel.status
+                == MatchResolutionCaseStatus.WAITING_FOR_EVIDENCE.value,
+            )
+            .values(acquisition_checked_at=at)
         )
 
     async def defer_reevaluation(

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101b2d">
+    <meta name="referrer" content="no-referrer">
+    <meta name="description" content="Console de supervision des rapprochements EventLink.">
+    <title>Rapprochements · EventLink</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="./" aria-label="EventLink, console de supervision">
+          <span class="brand-mark" aria-hidden="true">E</span>
+          <span class="brand-copy"><strong>eventlink</strong><small>OPPORTUNITY ENGINE</small></span>
+        </a>
+        <div class="sidebar-section-label">ESPACE DE TRAVAIL</div>
+        <nav class="sidebar-nav" aria-label="Navigation principale">
+          <a class="nav-item is-active" href="./" aria-current="page">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+            <span>Supervision</span><span id="navQueueCount" class="nav-count">—</span>
+          </a>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="sidebar-session"><span class="session-indicator" aria-hidden="true"></span><div><strong>Session propriétaire</strong><small id="sidebarConnection">Non connecté</small></div></div>
+          <div class="sidebar-footer"><span>ENVIRONNEMENT</span><strong>LOCAL · API 8100</strong></div>
+          <div class="sidebar-copyright">EVENTLINK © 2026</div>
+        </div>
+      </aside>
+      <div class="main-shell">
+        <header class="topbar">
+          <div class="breadcrumbs"><span>EVENTLINK</span><span class="crumb-separator">/</span><strong>SUPERVISION</strong></div>
+          <div class="topbar-right"><span class="readonly-badge"><span></span> LECTURE SEULE</span><span id="connectionState" class="connection-state">Non connecté</span></div>
+        </header>
+        <main class="page-shell">
+          <section class="page-heading">
+            <div><p class="eyebrow">IDENTITY RESOLUTION <span>/</span> CENTRE DE CONTRÔLE</p><h1>Rapprochements</h1><p class="page-intro">Examine les correspondances incertaines, leurs preuves et l’historique de chaque décision.</p></div>
+            <div class="heading-context"><span class="context-dot"></span><span>Supervision des identités</span></div>
+          </section>
+          <section class="access-panel" aria-labelledby="accessTitle">
+            <div class="access-leading">
+              <span class="access-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/></svg></span>
+              <div class="access-copy"><strong id="accessTitle">Accès propriétaire</strong><span id="accessHint">Connexion sécurisée à la console de supervision.</span></div>
+            </div>
+            <form id="accessForm" class="access-form">
+              <label class="visually-hidden" for="accessToken">Jeton d’accès</label>
+              <input id="accessToken" name="token" type="password" autocomplete="off" spellcheck="false" placeholder="Coller le jeton Bearer" required>
+              <button id="connectButton" class="button button-primary" type="submit">Vérifier le jeton</button>
+              <button id="oidcLoginButton" class="button button-primary" type="button" hidden>Se connecter avec ZITADEL</button>
+              <button id="disconnectButton" class="button button-quiet" type="button" hidden>Déconnexion</button>
+            </form>
+            <p id="accessMessage" class="access-message" role="status" aria-live="polite"></p>
+          </section>
+          <section id="workspace" class="workspace" hidden>
+            <div class="metrics-grid" aria-label="Indicateurs de la file">
+              <article class="metric-card metric-card-primary"><div class="metric-top"><span class="metric-label">DOSSIERS OUVERTS</span><span class="metric-icon icon-blue" aria-hidden="true">↗</span></div><strong id="metricTotal" class="metric-value">—</strong><span class="metric-caption">En attente ou prêts à réévaluer</span></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">EN ATTENTE DE PREUVES</span><span class="metric-icon icon-amber" aria-hidden="true">◷</span></div><strong id="metricWaiting" class="metric-value">—</strong><span class="metric-caption">Parmi les dossiers chargés</span></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">PRÊTS À RÉÉVALUER</span><span class="metric-icon icon-green" aria-hidden="true">✓</span></div><strong id="metricReady" class="metric-value">—</strong><span class="metric-caption">Parmi les dossiers chargés</span></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">DERNIÈRE ACTUALISATION</span><span class="metric-icon icon-slate" aria-hidden="true">↻</span></div><strong id="metricUpdated" class="metric-value metric-value-time">En attente</strong><span id="metricLoaded" class="metric-caption">Aucun résultat chargé</span></article>
+            </div>
+            <div class="workspace-layout">
+              <section class="queue-panel" aria-labelledby="queueTitle">
+                <div class="panel-heading"><div><p class="eyebrow">FILE DE TRAVAIL</p><h2 id="queueTitle">À examiner</h2></div><span id="queueCount" class="count-badge">—</span></div>
+                <div class="queue-tools">
+                  <label class="search-box" for="queueSearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.2 4.2"/></svg><input id="queueSearch" type="search" placeholder="Rechercher un dossier…"></label>
+                  <button id="refreshButton" class="refresh-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.7-3L3 11"/><path d="M3 5v6h6M4 13a8 8 0 0 0 14.7 3L21 13"/><path d="M21 19v-6h-6"/></svg>Actualiser</button>
+                  <label class="visually-hidden" for="statusFilter">Filtrer les dossiers</label>
+                  <select id="statusFilter"><option value="all">Tous les statuts</option><option value="waiting_for_evidence">En attente de preuves</option><option value="ready_for_reevaluation">Prêts à réévaluer</option></select>
+                </div>
+                <div id="queueError" class="queue-error" hidden><span class="error-symbol" aria-hidden="true">!</span><strong>File indisponible</strong><p id="queueErrorCopy">L’API n’a pas pu charger les dossiers. La session propriétaire reste active.</p><span id="queueErrorMeta" class="error-meta"></span></div>
+                <div id="queueList" class="queue-list" aria-live="polite"></div>
+                <div id="queueEmpty" class="empty-state" hidden><span class="empty-symbol" aria-hidden="true">⌕</span><strong id="queueEmptyTitle">Aucun dossier ouvert</strong><p id="queueEmptyCopy">La file est vide pour le moment.</p></div>
+                <button id="loadMoreButton" class="button button-secondary load-more" type="button" hidden>Charger la suite</button>
+                <div class="queue-footnote"><span></span>Données propriétaires · consultation uniquement</div>
+              </section>
+              <section class="detail-panel" aria-labelledby="detailTitle">
+                <div id="detailPlaceholder" class="detail-placeholder">
+                  <div class="placeholder-art" aria-hidden="true"><span></span><span></span><span></span></div>
+                  <p class="eyebrow">ESPACE D’ANALYSE</p><h2 id="detailTitle">Sélectionne un dossier</h2>
+                  <p>Choisis un élément dans la file pour consulter les versions comparées, les preuves et les évaluations historiques.</p>
+                </div>
+                <div id="detailContent" hidden></div>
+              </section>
+            </div>
+          </section>
+        </main>
+        <footer class="page-footer"><span>EventLink Opportunity Agent</span><span>Supervision interne <i></i> Données protégées par l’API propriétaire</span></footer>
+      </div>
+    </div>
+  </body>
+</html>

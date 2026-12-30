@@ -52,7 +52,12 @@ def make_source_item(
     source_url = (
         "https://feed.example/opportunities/projection-test"
         if connector_id == "rss-atom-feed-v1"
-        else "https://www.grants.gov/search-results-detail/projection-test"
+        else (
+            "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/"
+            "opportunities/topic-details/HORIZON-CL4-2027-01-01"
+            if connector_id == "eu-funding-tenders-api-v1"
+            else "https://www.grants.gov/search-results-detail/projection-test"
+        )
     )
     provenance = SourceProvenance(
         source_id=source_id,
@@ -533,6 +538,38 @@ async def test_projects_rss_source_to_canonical_opportunity_with_application_det
 
 
 @pytest.mark.asyncio
+async def test_projects_eu_funding_tenders_metadata_without_inventing_eligibility() -> None:
+    source_item = make_source_item(
+        connector_id="eu-funding-tenders-api-v1",
+        title="Research and innovation call for artificial intelligence",
+    )
+    assessments = tuple(
+        FieldAssertionAssessment(
+            field_path=field_path,
+            status=AssertionStatus.EXPLICIT,
+            assertions=(make_assertion(source_item, field_path, value),),
+        )
+        for field_path, value in (
+            ("opportunity.title", source_item.title),
+            ("application.deadline", date(2027, 6, 30)),
+        )
+    )
+    projector, _, catalog_uow = make_projector(source_item, assessments)
+
+    result = await projector.execute(ProjectSourceItemOpportunityCommand(source_item, NOW))
+
+    assert result.outcome is OpportunityProjectionOutcome.CREATED
+    assert result.opportunity is not None
+    assert result.opportunity.category == "RESEARCH_FUNDING"
+    assert result.opportunity.application_deadline == date(2027, 6, 30)
+    assert result.opportunity.application_url is None
+    assert result.opportunity.classification is not None
+    assert result.opportunity.classification.international_individual_eligibility == "NOT_STATED"
+    assert result.opportunity.classification.student_relevance == "UNKNOWN"
+    catalog_uow.opportunities.add_initial.assert_awaited_once_with(result.opportunity)
+
+
+@pytest.mark.asyncio
 async def test_rss_item_with_unclassified_title_does_not_create_canonical_candidate() -> None:
     source_item = make_source_item(
         connector_id="rss-atom-feed-v1",
@@ -549,3 +586,43 @@ async def test_rss_item_with_unclassified_title_does_not_create_canonical_candid
     assert not catalog_uow.entered
     catalog_uow.opportunities.add_initial.assert_not_awaited()
     catalog_uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_candidate_category_classifier_matches_the_canonical_projector_policy() -> None:
+    source_item = make_source_item()
+    projector, assertions_uow, _ = make_projector(source_item)
+
+    category = await projector.classify_candidate_category(source_item)
+
+    assert category == "SCHOLARSHIP"
+    assert assertions_uow.entered is True
+    assert assertions_uow.source_assertions.request == {
+        "source_item_id": source_item.source_item_id,
+        "source_item_version": source_item.version,
+        "analyzer_version": ANALYZER_VERSION,
+        "prompt_version": PROMPT_VERSION,
+        "schema_version": SCHEMA_VERSION,
+    }
+
+
+@pytest.mark.asyncio
+async def test_candidate_category_classifier_returns_unclassified_without_explicit_title() -> None:
+    source_item = make_source_item()
+    assessments = tuple(
+        item for item in make_assessments(source_item) if item.field_path != "opportunity.title"
+    )
+    projector, _, _ = make_projector(source_item, assessments)
+
+    assert await projector.classify_candidate_category(source_item) == "UNCLASSIFIED"
+
+
+@pytest.mark.asyncio
+async def test_candidate_category_classifier_rejects_unsupported_connector() -> None:
+    source_item = make_source_item(connector_id="unknown-connector")
+    projector, assertions_uow, _ = make_projector(source_item)
+
+    with pytest.raises(InvalidValueObject, match="supported source-item connector"):
+        await projector.classify_candidate_category(source_item)
+
+    assert assertions_uow.entered is False

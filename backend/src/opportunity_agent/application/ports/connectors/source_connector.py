@@ -42,6 +42,11 @@ class SourceConnector(Protocol):
         ...
 
     @property
+    def supports_keyword_discovery(self) -> bool:
+        """Whether discovery actually applies a caller-supplied keyword filter."""
+        ...
+
+    @property
     def health_operation(self) -> SourceOperation:
         """Governance operation required before the connector health request."""
         ...

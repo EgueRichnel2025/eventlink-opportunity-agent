@@ -15,6 +15,7 @@ from opportunity_agent.application.contracts.commands.discover_source_items impo
 from opportunity_agent.application.contracts.connectors.source_connector import (
     ConnectorDiscoveryResult,
     ConnectorHealthResult,
+    ConnectorPagination,
 )
 from opportunity_agent.application.errors import ApplicationResourceNotFound, SourceUsageDenied
 from opportunity_agent.application.errors.source_connector_failure import SourceConnectorFailure
@@ -52,6 +53,7 @@ class FakeConnector:
     connector_id = "rss-atom-feed-v1"
     access_method = SourceAccessMethod.PUBLIC_FEED
     content_type = "application/rss+xml"
+    supports_keyword_discovery = False
     health_operation = SourceOperation.CHECK_HEALTH
     health_purpose = "source_health_monitoring"
     discovery_required_operations: tuple[SourceOperation, ...] = ()
@@ -96,14 +98,23 @@ class FakeConnector:
 
 
 class FakeEvaluator:
-    def __init__(self, *, allowed: bool) -> None:
+    def __init__(
+        self,
+        *,
+        allowed: bool,
+        reason: UsageDenialReason = UsageDenialReason.OPERATION_OUTSIDE_SCOPE,
+        operational_status: OperationalStatus | None = None,
+    ) -> None:
         self.allowed = allowed
+        self.reason = reason
+        self.operational_status = operational_status
         self.commands = []
 
     async def execute(self, command):
         self.commands.append(command)
-        reason = None if self.allowed else UsageDenialReason.OPERATION_OUTSIDE_SCOPE
-        return SimpleNamespace(decision=UsageDecision(self.allowed, reason))
+        reason = None if self.allowed else self.reason
+        status = None if self.allowed else self.operational_status
+        return SimpleNamespace(decision=UsageDecision(self.allowed, reason, status))
 
 
 class FakeOperationalRecorder:
@@ -270,8 +281,39 @@ async def test_detail_permission_is_checked_before_any_discovery_network_call() 
 
 
 @pytest.mark.asyncio
+async def test_discovery_denial_preserves_observed_operational_status() -> None:
+    source_id = new_entity_id()
+    connector = FakeConnector(source_id)
+    evaluator = FakeEvaluator(
+        allowed=False,
+        reason=UsageDenialReason.SOURCE_NOT_OPERATIONAL,
+        operational_status=OperationalStatus.RATE_LIMITED,
+    )
+    persistence = SimpleNamespace(execute=AsyncMock())
+
+    with pytest.raises(SourceUsageDenied) as captured:
+        await DiscoverSourceItems(
+            registry_for(connector),
+            evaluator,
+            FakeOperationalRecorder(),
+            persistence,
+        ).execute(
+            DiscoverSourceItemsCommand(
+                source_id=source_id,
+                purpose="identity_resolution_evidence_acquisition",
+            )
+        )
+
+    assert captured.value.reason is UsageDenialReason.SOURCE_NOT_OPERATIONAL
+    assert captured.value.operational_status is OperationalStatus.RATE_LIMITED
+    assert connector.discovery_calls == 0
+    persistence.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_discovery_preflights_then_persists_each_normalized_item() -> None:
     source_id = new_entity_id()
+    cursor_scope_id = new_entity_id()
     connector = FakeConnector(source_id)
     item = make_item(source_id)
     connector.discovery_result = ConnectorDiscoveryResult(
@@ -293,11 +335,15 @@ async def test_discovery_preflights_then_persists_each_normalized_item() -> None
             source_id=source_id,
             purpose="opportunity_discovery",
             limit=7,
+            cursor_scope_id=cursor_scope_id,
         )
     )
 
     assert connector.discovery_calls == 1
     assert connector.discovery_request.limit == 7
+    assert connector.discovery_request.cursor_scope_id == cursor_scope_id
+    assert connector.discovery_request.query_id is None
+    assert item.provenance.query_id is None
     assert evaluator.commands[0].operation is SourceOperation.DISCOVER
     assert persistence.execute.await_count == 1
     assert persistence.execute.await_args.args[0].source_item is item
@@ -359,3 +405,32 @@ async def test_discovery_connector_failure_updates_operational_state() -> None:
     assert connector.discovery_calls == 1
     assert recorder.commands[0].operational_status is OperationalStatus.UNAVAILABLE
     persistence.execute.assert_not_awaited()
+
+
+@pytest.mark.parametrize("next_offset", [19, 20, 31, 101])
+def test_connector_pagination_rejects_invalid_continuation_offsets(next_offset: int) -> None:
+    """A continuation cannot repeat, skip page rows, or exceed the provider result count."""
+    with pytest.raises(ValueError, match="continuing pagination cursor"):
+        ConnectorPagination(
+            query_fingerprint="a" * 64,
+            expected_start_record_num=20,
+            page_start_record_num=20,
+            next_start_record_num=next_offset,
+            total_results=100,
+            page_size=10,
+            page_fingerprint="b" * 64,
+        )
+
+
+def test_connector_pagination_allows_zero_as_the_end_of_pagination_sentinel() -> None:
+    pagination = ConnectorPagination(
+        query_fingerprint="a" * 64,
+        expected_start_record_num=20,
+        page_start_record_num=20,
+        next_start_record_num=0,
+        total_results=30,
+        page_size=10,
+        page_fingerprint="b" * 64,
+    )
+
+    assert pagination.next_start_record_num == 0

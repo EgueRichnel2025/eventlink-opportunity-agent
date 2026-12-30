@@ -20,6 +20,10 @@ from opportunity_agent.domain.source_governance.value_objects.approved_scope imp
     ApprovedScope,
     ApprovedUse,
 )
+from opportunity_agent.domain.source_governance.value_objects.authoritative_field_grant import (
+    AuthoritativeFieldGrant,
+    FieldAuthorityBasis,
+)
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
     OperationalStatus,
@@ -40,6 +44,8 @@ from opportunity_agent.persistence.repositories.source_authorizations import (
     SqlAlchemySourceAuthorizationRepository,
     _approved_hosts_from_json,
     _approved_hosts_to_json,
+    _authoritative_fields_from_json,
+    _authoritative_fields_to_json,
     _scope_from_json,
     _scope_to_json,
     source_authorization_revision_from_models,
@@ -53,6 +59,7 @@ def make_authorization(
     source_id: EntityId | None = None,
     status: GovernanceStatus = GovernanceStatus.APPROVED,
     approved_hosts: frozenset[str] = frozenset(),
+    authoritative_fields: frozenset[AuthoritativeFieldGrant] = frozenset(),
 ) -> SourceAuthorization:
     identifier = source_id or new_entity_id()
     if status is GovernanceStatus.APPROVED:
@@ -83,6 +90,7 @@ def make_authorization(
             reviewed_at=NOW - timedelta(days=1),
             review_due_at=NOW + timedelta(days=90),
             approved_hosts=approved_hosts,
+            authoritative_fields=authoritative_fields,
         )
     return SourceAuthorization(
         source_id=identifier,
@@ -97,12 +105,14 @@ def make_revision(
     status: GovernanceStatus = GovernanceStatus.APPROVED,
     source_id: EntityId | None = None,
     approved_hosts: frozenset[str] = frozenset(),
+    authoritative_fields: frozenset[AuthoritativeFieldGrant] = frozenset(),
 ) -> SourceAuthorizationRevision:
     return SourceAuthorizationRevision(
         authorization=make_authorization(
             source_id=source_id,
             status=status,
             approved_hosts=approved_hosts,
+            authoritative_fields=authoritative_fields,
         ),
         version=version,
         recorded_at=NOW + timedelta(days=version - 1),
@@ -126,6 +136,7 @@ def models_for(revision: SourceAuthorizationRevision):
         source_name=authorization.source_name,
         approved_scope=_scope_to_json(authorization.approved_scope),
         approved_hosts=_approved_hosts_to_json(authorization.approved_hosts),
+        authoritative_fields=_authoritative_fields_to_json(authorization.authoritative_fields),
         policy_reference=authorization.policy_reference,
         policy_version=authorization.policy_version,
         reviewed_at=authorization.reviewed_at,
@@ -135,6 +146,71 @@ def models_for(revision: SourceAuthorizationRevision):
         change_reason=revision.change_reason,
     )
     return aggregate, version
+
+
+def make_authority_grant(
+    *,
+    category: str = "fellowship",
+    field_path: str = "opportunity.title",
+) -> AuthoritativeFieldGrant:
+    return AuthoritativeFieldGrant(
+        category=category,
+        field_path=field_path,
+        basis=FieldAuthorityBasis.RESPONSIBLE_INSTITUTION,
+        basis_reference="https://source.example.org/official-program",
+    )
+
+
+def test_authoritative_field_grants_round_trip_in_stable_order() -> None:
+    grants = frozenset(
+        {
+            make_authority_grant(field_path="funding.award_ceiling"),
+            make_authority_grant(),
+        }
+    )
+
+    payload = _authoritative_fields_to_json(grants)
+
+    assert payload == sorted(payload, key=lambda row: (row["category"], row["field_path"]))
+    assert _authoritative_fields_from_json(payload) == grants
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        "not-an-array",
+        [{}],
+        [{"category": "fellowship", "field_path": "opportunity.title"}],
+        [
+            {
+                "category": "fellowship",
+                "field_path": "opportunity.title",
+                "basis": "UNKNOWN",
+                "basis_reference": "https://source.example.org/official-program",
+            }
+        ],
+        [
+            {
+                "category": "fellowship",
+                "field_path": "opportunity.title",
+                "basis": "RESPONSIBLE_INSTITUTION",
+                "basis_reference": "http://source.example.org/official-program",
+            }
+        ],
+    ],
+)
+def test_invalid_authoritative_field_json_is_rejected(payload: object) -> None:
+    with pytest.raises(PersistenceMappingError):
+        _authoritative_fields_from_json(payload)
+
+
+def test_duplicate_authoritative_field_declarations_are_rejected() -> None:
+    grant = make_authority_grant()
+    payload = _authoritative_fields_to_json(frozenset({grant})) * 2
+
+    with pytest.raises(PersistenceMappingError, match="duplicates"):
+        _authoritative_fields_from_json(payload)
 
 
 def test_authorized_scope_json_round_trips_exact_permission_tuples() -> None:
@@ -198,6 +274,17 @@ def test_authorization_revision_model_mapping_round_trips_review_evidence() -> N
     restored = source_authorization_revision_from_models(aggregate, version)
 
     assert restored == revision
+
+
+def test_authorization_revision_mapping_round_trips_field_authority_grants() -> None:
+    grants = frozenset({make_authority_grant()})
+    revision = make_revision(authoritative_fields=grants)
+    aggregate, version = models_for(revision)
+
+    restored = source_authorization_revision_from_models(aggregate, version)
+
+    assert restored.authorization.authoritative_fields == grants
+    assert version.authoritative_fields == _authoritative_fields_to_json(grants)
 
 
 def test_authorization_revision_mapping_rejects_pointer_corruption() -> None:

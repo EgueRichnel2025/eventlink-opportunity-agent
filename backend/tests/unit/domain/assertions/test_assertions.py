@@ -12,6 +12,7 @@ from opportunity_agent.domain.assertions import (
     EvidenceLocatorKind,
     ExtractedAssertion,
     FieldAssertionAssessment,
+    SourceFieldAssessment,
 )
 from opportunity_agent.domain.shared.errors import InvalidValueObject, InvariantViolation
 from opportunity_agent.domain.shared.identifiers import new_entity_id
@@ -437,4 +438,35 @@ def test_missing_assessment_rejects_blank_reason() -> None:
             field_path="funding.amount",
             status=AssertionStatus.MISSING,
             reason="  ",
+        )
+
+
+def test_source_field_assessment_binds_outcome_to_exact_extraction_batch() -> None:
+    assertion = make_assertion()
+    outcome = FieldAssertionAssessment(
+        field_path=assertion.field_path,
+        status=assertion.status,
+        assertions=(assertion,),
+    )
+    versioned = SourceFieldAssessment(
+        source_item_id=assertion.source_item_id,
+        source_item_version=assertion.source_item_version,
+        analyzer_version=assertion.analyzer_version,
+        prompt_version=assertion.prompt_version,
+        schema_version=assertion.schema_version,
+        assessed_at=NOW,
+        assessment=outcome,
+    )
+
+    assert versioned.assessment == outcome
+
+    with pytest.raises(InvariantViolation, match="exact assessed source and extraction batch"):
+        SourceFieldAssessment(
+            source_item_id=assertion.source_item_id,
+            source_item_version=assertion.source_item_version,
+            analyzer_version=assertion.analyzer_version,
+            prompt_version="different-prompt-version",
+            schema_version=assertion.schema_version,
+            assessed_at=NOW,
+            assessment=outcome,
         )

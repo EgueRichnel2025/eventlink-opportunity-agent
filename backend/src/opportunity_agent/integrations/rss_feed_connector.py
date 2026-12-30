@@ -160,6 +160,7 @@ class RssFeedConnector:
 
     connector_id = "rss-atom-feed-v1"
     access_method = SourceAccessMethod.PUBLIC_FEED
+    supports_keyword_discovery = False
     health_operation = SourceOperation.CHECK_HEALTH
     health_purpose = "source_health_monitoring"
     discovery_required_operations: tuple[SourceOperation, ...] = ()

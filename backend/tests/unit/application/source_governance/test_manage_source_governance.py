@@ -30,6 +30,10 @@ from opportunity_agent.domain.source_governance.value_objects.approved_scope imp
     ApprovedScope,
     ApprovedUse,
 )
+from opportunity_agent.domain.source_governance.value_objects.authoritative_field_grant import (
+    AuthoritativeFieldGrant,
+    FieldAuthorityBasis,
+)
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
     SourceAccessMethod,
@@ -171,6 +175,16 @@ async def test_owner_can_register_approve_suspend_request_review_and_reject() ->
             source_id=source_id,
             actor=actor,
             approved_scope=approved_scope(),
+            authoritative_fields=frozenset(
+                {
+                    AuthoritativeFieldGrant(
+                        category="fellowship",
+                        field_path="opportunity.title",
+                        basis=FieldAuthorityBasis.OFFICIAL_ORGANIZER_OR_PROGRAM,
+                        basis_reference="https://official.example/organizer",
+                    )
+                }
+            ),
             policy_reference="https://official.example/terms",
             policy_version="2026-12",
             review_due_at=NOW + timedelta(days=365),
@@ -180,6 +194,16 @@ async def test_owner_can_register_approve_suspend_request_review_and_reject() ->
     assert approved.revision.version == 2
     assert approved.revision.authorization.governance_status is GovernanceStatus.APPROVED
     assert approved.revision.authorization.approved_scope == approved_scope()
+    assert approved.revision.authorization.authoritative_fields == frozenset(
+        {
+            AuthoritativeFieldGrant(
+                category="fellowship",
+                field_path="opportunity.title",
+                basis=FieldAuthorityBasis.OFFICIAL_ORGANIZER_OR_PROGRAM,
+                basis_reference="https://official.example/organizer",
+            )
+        }
+    )
 
     suspended = await service.suspend_source(
         SuspendSourceCommand(

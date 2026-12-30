@@ -1,5 +1,6 @@
 """Unit tests for PostgreSQL mappings, repository adapters and transaction lifecycle."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -37,7 +38,7 @@ from opportunity_agent.domain.matching.value_objects.opportunity_match_evaluatio
 from opportunity_agent.domain.opportunities.value_objects.opportunity_version import (
     OpportunityVersion,
 )
-from opportunity_agent.domain.shared.identifiers import new_entity_id
+from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
 from opportunity_agent.persistence.database import (
     DatabasePoolSettings,
     create_postgres_async_engine,
@@ -54,6 +55,7 @@ from opportunity_agent.persistence.models import (
     MatchCandidateModel,
     OpportunityMatchDecisionModel,
 )
+from opportunity_agent.persistence.repositories.catalog import SqlAlchemySourceItemRepository
 from opportunity_agent.persistence.repositories.matching import (
     SqlAlchemyCannotLinkConstraintRepository,
     SqlAlchemyMatchCandidateRepository,
@@ -69,6 +71,9 @@ from opportunity_agent.persistence.repositories.matching import (
     _evaluation_from_model,
     _evaluation_to_model,
     decision_from_model,
+)
+from opportunity_agent.persistence.repositories.source_assertions import (
+    SqlAlchemySourceAssertionRepository,
 )
 from opportunity_agent.persistence.transactions import SqlAlchemyMatchingUnitOfWork
 
@@ -202,10 +207,16 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
         "opportunity_match_resolution_cases",
         "opportunity_match_resolution_case_revisions",
         "match_resolution_evidence_changes",
+        "match_resolution_acquisition_attempts",
         "cannot_link_constraints",
         "cannot_link_constraint_revisions",
         "opportunity_page_verifications",
         "opportunity_page_review_decisions",
+        "opportunity_validation_assessments",
+        "opportunity_validation_profiles",
+        "opportunity_validation_profile_revisions",
+        "source_item_validation_assessments",
+        "source_item_deduplication_decisions",
     }
 
     ddl = {table.name: str(CreateTable(table).compile(dialect=dialect)) for table in tables}
@@ -231,6 +242,16 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
         in ddl["opportunity_match_resolution_cases"]
     )
     assert "FOREIGN KEY(source_decision_id)" in ddl["cannot_link_constraint_revisions"]
+    assert (
+        "FOREIGN KEY(source_item_id, source_item_version)"
+        in ddl["source_item_deduplication_decisions"]
+    )
+    assert "FOREIGN KEY(validation_assessment_id)" in ddl["source_item_deduplication_decisions"]
+    assert (
+        "FOREIGN KEY(selected_opportunity_id, selected_opportunity_version)"
+        in ddl["source_item_deduplication_decisions"]
+    )
+    assert "UNIQUE (evaluation_key)" in ddl["source_item_deduplication_decisions"]
     assert "FOREIGN KEY(source_item_id, source_item_version)" in ddl["match_candidates"]
     assert "FOREIGN KEY(opportunity_id, opportunity_version)" in ddl["match_candidates"]
     assert (
@@ -241,6 +262,12 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
         "processed_at IS NULL OR processed_at >= occurred_at"
         in ddl["match_resolution_evidence_changes"]
     )
+    assert "FOREIGN KEY(case_id)" in ddl["match_resolution_acquisition_attempts"]
+    assert (
+        "UNIQUE (case_id, source_id, attempt_number)"
+        in ddl["match_resolution_acquisition_attempts"]
+    )
+    assert "retry_at > completed_at" in ddl["match_resolution_acquisition_attempts"]
     assert "FOREIGN KEY(opportunity_a_id)" in ddl["opportunity_match_decisions"]
     assert "FOREIGN KEY(opportunity_b_id)" in ddl["opportunity_match_decisions"]
     assert "FOREIGN KEY(opportunity_a_id)" in ddl["cannot_link_constraints"]
@@ -275,6 +302,10 @@ def test_postgres_metadata_compiles_all_matching_tables_and_partial_indexes() ->
     assert any(
         "ix_match_resolution_evidence_changes_pending" in statement
         and "WHERE processed_at IS NULL" in statement
+        for statement in index_ddl
+    )
+    assert any(
+        "ix_match_resolution_acquisition_case_source_started" in statement
         for statement in index_ddl
     )
     assert any(
@@ -575,6 +606,60 @@ async def test_match_candidate_repository_reads_and_reconstructs_observations() 
 
 
 @pytest.mark.asyncio
+async def test_match_candidate_repository_pages_by_stable_candidate_uuid() -> None:
+    first_id = new_entity_id()
+    second_id = new_entity_id()
+    candidate = make_candidate()
+    rows = [
+        MatchCandidateModel(
+            candidate_id=candidate_id,
+            source_item_id=candidate.source_item_id,
+            source_item_version=candidate.source_item_version,
+            opportunity_id=candidate.opportunity_id,
+            opportunity_version=candidate.opportunity_version.value,
+            retrieval_methods=sorted(method.value for method in candidate.retrieval_methods),
+            retrieval_version=candidate.retrieval_version,
+            retrieved_at=candidate.retrieved_at,
+            retrieval_score=candidate.retrieval_score,
+        )
+        for candidate_id in (first_id, second_id)
+    ]
+    scalars = SimpleNamespace(all=Mock(return_value=rows))
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(scalars=Mock(return_value=scalars)))
+    )
+    repository = SqlAlchemyMatchCandidateRepository(session)
+
+    page = await repository.list_page_after(first_id, limit=10)
+
+    assert page == (
+        (EntityId(rows[0].candidate_id), candidate),
+        (EntityId(rows[1].candidate_id), candidate),
+    )
+    statement = session.execute.call_args.args[0]
+    compiled = statement.compile(dialect=postgresql.dialect())
+    assert "match_candidates.candidate_id >" in str(compiled)
+    assert "ORDER BY match_candidates.candidate_id ASC" in str(compiled)
+    assert statement._limit_clause.value == 10
+
+    latest_page = await repository.list_page_after(second_id, limit=5, newest_first=True)
+    assert len(latest_page) == 2
+    latest_statement = session.execute.call_args.args[0]
+    latest_sql = str(latest_statement.compile(dialect=postgresql.dialect()))
+    assert "match_candidates.candidate_id <" in latest_sql
+    assert "ORDER BY match_candidates.candidate_id DESC" in latest_sql
+    assert latest_statement._limit_clause.value == 5
+
+
+@pytest.mark.asyncio
+async def test_match_candidate_repository_rejects_invalid_maintenance_page_size() -> None:
+    repository = SqlAlchemyMatchCandidateRepository(SimpleNamespace(execute=AsyncMock()))
+
+    with pytest.raises(ValueError, match="between 1 and 100"):
+        await repository.list_page_after(None, limit=101)
+
+
+@pytest.mark.asyncio
 async def test_candidate_mapping_rejects_unknown_retrieval_method() -> None:
     model = MatchCandidateModel(
         candidate_id=new_entity_id(),
@@ -688,6 +773,60 @@ async def test_match_evaluation_repository_reads_and_reconstructs_by_fingerprint
     )
 
 
+@pytest.mark.asyncio
+async def test_match_evaluation_repository_loads_many_ids_in_requested_order() -> None:
+    first = make_evaluation()
+    second = replace(
+        first,
+        evaluation_id=new_entity_id(),
+        evaluated_at=NOW + timedelta(seconds=5),
+        rationale="A later historical evaluation with an updated explanation.",
+    )
+    models = [_evaluation_to_model(second), _evaluation_to_model(first)]
+    session = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                scalars=Mock(return_value=SimpleNamespace(all=Mock(return_value=models)))
+            )
+        )
+    )
+    repository = SqlAlchemyOpportunityMatchEvaluationRepository(session)
+
+    restored = await repository.get_many_by_ids(
+        (first.evaluation_id, second.evaluation_id, first.evaluation_id)
+    )
+
+    assert restored == (first, second, first)
+    statement = session.execute.call_args.args[0]
+    compiled = str(statement.compile(dialect=postgresql.dialect()))
+    assert "opportunity_match_evaluations.evaluation_id IN" in compiled
+
+
+@pytest.mark.asyncio
+async def test_match_evaluation_repository_returns_empty_without_query_for_empty_ids() -> None:
+    session = SimpleNamespace(execute=AsyncMock())
+    repository = SqlAlchemyOpportunityMatchEvaluationRepository(session)
+
+    assert await repository.get_many_by_ids(()) == ()
+    session.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_match_evaluation_repository_rejects_missing_historical_evaluation_id() -> None:
+    evaluation = make_evaluation()
+    session = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                scalars=Mock(return_value=SimpleNamespace(all=Mock(return_value=[])))
+            )
+        )
+    )
+    repository = SqlAlchemyOpportunityMatchEvaluationRepository(session)
+
+    with pytest.raises(PersistenceMappingError, match="missing historical evaluation"):
+        await repository.get_many_by_ids((evaluation.evaluation_id,))
+
+
 def test_match_evaluation_mapping_rejects_unknown_status_and_malformed_basis() -> None:
     model = _evaluation_to_model(make_evaluation())
     model.status = "unknown"
@@ -757,6 +896,8 @@ async def test_sqlalchemy_unit_of_work_commits_or_rolls_back_and_closes_session(
             transaction.match_resolution_cases,
             SqlAlchemyOpportunityMatchResolutionCaseRepository,
         )
+        assert isinstance(transaction.source_assertions, SqlAlchemySourceAssertionRepository)
+        assert isinstance(transaction.source_items, SqlAlchemySourceItemRepository)
         await transaction.commit()
 
     session.begin.assert_awaited_once()

@@ -19,6 +19,7 @@ from opportunity_agent.api.schemas.requests.source_governance import (
 )
 from opportunity_agent.api.schemas.responses.source_governance import (
     ApprovedUseResponse,
+    AuthoritativeFieldGrantResponse,
     SourceGovernanceHistoryResponse,
     SourceGovernanceListItemResponse,
     SourceGovernanceListResponse,
@@ -61,6 +62,9 @@ from opportunity_agent.domain.source_governance.value_objects.approved_scope imp
     ApprovedScope,
     ApprovedUse,
 )
+from opportunity_agent.domain.source_governance.value_objects.authoritative_field_grant import (
+    AuthoritativeFieldGrant,
+)
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
     OperationalStatus,
@@ -101,7 +105,7 @@ def _translate_application_error(error: Exception) -> HTTPException:
         )
     if isinstance(error, (InvalidValueObject, InvariantViolation)):
         return HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="The governance decision violates a source-policy invariant.",
         )
     raise error
@@ -141,6 +145,23 @@ def _to_response(revision: SourceAuthorizationRevision) -> SourceGovernanceRevis
         change_reason=revision.change_reason,
         approved_uses=approved_uses,
         approved_hosts=sorted(authorization.approved_hosts),
+        authoritative_fields=[
+            AuthoritativeFieldGrantResponse(
+                category=grant.category,
+                field_path=grant.field_path,
+                basis=grant.basis,
+                basis_reference=grant.basis_reference,
+            )
+            for grant in sorted(
+                authorization.authoritative_fields,
+                key=lambda item: (
+                    item.category,
+                    item.field_path,
+                    item.basis.value,
+                    item.basis_reference,
+                ),
+            )
+        ],
         policy_reference=authorization.policy_reference,
         policy_version=authorization.policy_version,
         reviewed_at=authorization.reviewed_at,
@@ -293,6 +314,15 @@ async def approve_source(
                 actor=actor,
                 approved_scope=scope,
                 approved_hosts=frozenset(request.approved_hosts),
+                authoritative_fields=frozenset(
+                    AuthoritativeFieldGrant(
+                        category=item.category,
+                        field_path=item.field_path,
+                        basis=item.basis,
+                        basis_reference=item.basis_reference,
+                    )
+                    for item in request.authoritative_fields
+                ),
                 policy_reference=request.policy_reference,
                 policy_version=request.policy_version,
                 change_reason=request.change_reason,

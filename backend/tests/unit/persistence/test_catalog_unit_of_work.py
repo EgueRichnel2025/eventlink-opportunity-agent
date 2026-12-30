@@ -34,6 +34,9 @@ async def test_catalog_unit_of_work_shares_one_session_between_repositories() ->
         assert transaction.source_items._session is session
         assert transaction.source_item_observations._session is session
         assert transaction.opportunities._session is session
+        assert transaction.opportunity_validation_profiles._session is session
+        assert transaction.source_assertions._session is session
+        assert transaction.source_item_validation_assessments._session is session
         await transaction.commit()
 
     factory.assert_called_once_with()
@@ -83,6 +86,12 @@ async def test_catalog_unit_of_work_rejects_repository_access_outside_transactio
         _ = unit_of_work.source_item_observations
     with pytest.raises(RuntimeError, match="has not been entered"):
         _ = unit_of_work.opportunities
+    with pytest.raises(RuntimeError, match="has not been entered"):
+        _ = unit_of_work.opportunity_validation_profiles
+    with pytest.raises(RuntimeError, match="has not been entered"):
+        _ = unit_of_work.source_assertions
+    with pytest.raises(RuntimeError, match="has not been entered"):
+        _ = unit_of_work.source_item_validation_assessments
     with pytest.raises(RuntimeError, match="must be entered before commit"):
         await unit_of_work.commit()
 

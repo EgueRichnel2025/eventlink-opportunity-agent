@@ -1,0 +1,50 @@
+{
+  "schema_version": "grantsgov-scholarship-observations-v1",
+  "corpus_kind": "source_derived_observations",
+  "source_provider": "Grants.gov",
+  "observed_from": "Opportunity Agent local development database",
+  "observed_at": "2026-12-28",
+  "notice": "These are excerpts/fields captured from existing local Source Item snapshots. References point to public Grants.gov opportunity records. Applicant-scope annotations are interpretations of the quoted Who May Submit / applicant-type evidence for regression testing, not legal eligibility determinations for a particular person.",
+  "cases": [
+    {
+      "case_id": "grantsgov-26-503-cyberai-sfs",
+      "title": "Artificial Intelligence and Cybersecurity Education Innovation and Scholarship for Service (CyberAI SFS)",
+      "opportunity_number": "26-503",
+      "official_detail_url": "https://www.grants.gov/search-results-detail/361238",
+      "applicant_types": [
+        "Others (see text field entitled \"Additional Information on Eligibility\" for clarification)"
+      ],
+      "eligibility_description": "*Who May Submit Proposals: Proposals may only be submitted by the following:\n  -For the Scholarship Track:\n\nInstitutions of Higher Education (IHEs) accredited in, and having a campus located in the US, acting on behalf of their faculty members. Community colleges are eligible only as sub-awardees of a partnering four-year SFS institutions as described in the Program Description section.\n\nFor the Innovation Track:&amp;nbsp;\n\nInstitutions of Higher Education (IHEs): Two- and four-year IHEs (including community colleges) accredited in, and having a campus located in the U.S., acting on behalf of their faculty members. Special Instructions for International Branch Campuses of US IHEs: If the proposal includes funding to be provided to an international branch campus of a US institution of higher education (including through use of sub-awards and consultant arrangements), the proposer must explain the benefit(s) to the project of performance at the international branch campus and justify why the project activities cannot be performed at the US campus.\nNon-profit, non-academic organizations: Independent museums, observatories, research laboratories, professional societies, and similar organizations located in the U.S. that are directly associated with educational or research activities.\n\n*Who May Serve as PI:\nAs of the date the proposal is submitted, any PI, co-PI, or other Senior/Key project personnel must hold either:\n\na tenured or tenure-track position, or\na primary, full-time, paid appointment in a research, administration, or teaching position\n\nat a US-based campus of an organization eligible to submit to this solicitation (see above), with exceptions granted for family or medical leave, as determined by the submitting organization. Individuals with primary appointments at for-profit non-academic organizations or at overseas branch campuses of U.S. institutions of higher education are not eligible.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "The Scholarship Track proposal is submitted by an eligible institution of higher education. The later PI section describes personnel roles, not individual student applicants."
+    },
+    {
+      "case_id": "grantsgov-25-514-nsf-sstem",
+      "title": "NSF Scholarships in Science, Technology, Engineering, and Mathematics (S-STEM)",
+      "opportunity_number": "25-514",
+      "official_detail_url": "https://www.grants.gov/search-results-detail/357498",
+      "applicant_types": [
+        "Others (see text field entitled \"Additional Information on Eligibility\" for clarification)"
+      ],
+      "eligibility_description": "*Who May Submit Proposals: Proposals may only be submitted by the following:\n  -Institutions of Higher Education (IHEs): Two- and four-year IHEs (including community colleges) accredited in, and having a campus located in the US, acting on behalf of their faculty members. Special Instructions for International Branch Campuses of US IHEs: If the proposal includes funding to be provided to an international branch campus of a US institution of higher education (including through use of sub-awards and consultant arrangements), the proposer must explain the benefit(s) to the project of performance at the international branch campus, and justify why the project activities cannot be performed at the US campus.\n\n*Who May Serve as PI:\nFor Track 1 and Track 2 proposals, the Principal Investigator must be (a) a faculty member currently teaching in an S-STEM eligible discipline, or (b) an academic administrator who has taught in one of the eligible disciplines and can dedicate the time necessary to assure project success. Projects involving more than one department within an institution are eligible, but a single Principal Investigator must accept overall management and leadership responsibility. Faculty from all departments involved must have roles in the project as either Co-Principal Investigators, other senior/key personnel, or scholar mentors. Other members of the S-STEM project senior leadership and management team may be listed as Co-Principal Investigators.\nFor Track 3 (Inter-institutional Consortia) projects, the Principal Investigator must be (a) a faculty member currently teaching in an S-STEM eligible discipline, (b) an academic administrator who has taught an S-STEM eligible discipline, or (c) a non-teaching institutional, educational, or social science researcher investigating questions related to low-income student success. The Principal Investigator must be able to provide the leadership and time required to ensure the success of the project. Track 3 consortium proposals must have a Principal Investigator who accepts overall management and leadership responsibility across all consortia members. Faculty from all institutions and departments involved need to have roles in the project as either Co-Principal investigators, other senior/key personnel, or scholar mentors. Other members of the S-STEM project senior leadership and management team may be listed as Co-Principal Investigators or as Principal Investigators on collaborative research proposals.",
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "The Who May Submit section restricts proposal submission to institutions of higher education. Faculty/administrators are PI personnel, while students are scholarship recipients."
+    },
+    {
+      "case_id": "grantsgov-de-foa-0002265-unlp",
+      "title": "University Nuclear Leadership Program– Scholarship and Fellowship Support",
+      "opportunity_number": "DE-FOA-0002265",
+      "official_detail_url": "https://www.grants.gov/search-results-detail/329436",
+      "applicant_types": [
+        "Private institutions of higher education",
+        "Public and State controlled institutions of higher education"
+      ],
+      "eligibility_description": null,
+      "expected_status": "NEEDS_REVIEW",
+      "expected_reason": "scholarship_applicant_scope_institutional_only",
+      "annotation": "The extracted applicant_types field directly names only private/public institutions of higher education; the detailed eligibility description is missing."
+    }
+  ]
+}

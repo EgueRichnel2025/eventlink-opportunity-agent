@@ -27,6 +27,7 @@ def test_actor_declarations_use_dedicated_queue_and_bounded_retries(actors_modul
     health = actors_module.check_source_connector_health
     discovery = actors_module.discover_source_items
     reevaluate = actors_module.reevaluate_ready_match_resolution_cases
+    acquisition = actors_module.acquire_waiting_match_resolution_evidence
 
     assert health.queue_name == "source-connectors"
     assert reevaluate.queue_name == "source-connectors"
@@ -35,6 +36,9 @@ def test_actor_declarations_use_dedicated_queue_and_bounded_retries(actors_modul
     assert discovery.queue_name == "source-connectors"
     assert health.options["max_retries"] == 2
     assert discovery.options["time_limit"] == 180_000
+    assert acquisition.queue_name == "source-connectors"
+    assert acquisition.options["max_retries"] == 2
+    assert acquisition.options["time_limit"] == 180_000
 
 
 def test_actor_rejects_malformed_source_or_job_ids_before_runtime_setup(actors_module) -> None:
@@ -319,6 +323,143 @@ async def test_scheduled_reevaluation_uses_only_database_and_closes_engine(
     assert lifecycle["evaluator"] is not None
     assert set(lifecycle["evaluator_kwargs"]["assertion_extractors"]) == {
         "grants-gov-api-v1",
+        "eu-funding-tenders-api-v1",
         "rss-atom-feed-v1",
     }
     assert lifecycle["engine_disposed"] is True
+
+
+def test_match_resolution_acquisition_actor_validates_batch_limit_before_runtime_setup(
+    actors_module, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+    monkeypatch.setattr(
+        actors_module,
+        "_run_match_resolution_evidence_acquisition",
+        lambda limit: calls.append(limit),
+    )
+    actor = actors_module.acquire_waiting_match_resolution_evidence
+
+    for invalid_limit in (0, 101, True):
+        with pytest.raises(ValueError, match="between 1 and 100"):
+            actor.fn(invalid_limit)
+
+    actor.fn(8)
+    assert calls == [8]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail_workflow", [False, True])
+async def test_scheduled_acquisition_closes_registry_and_database_resources(
+    actors_module,
+    monkeypatch: pytest.MonkeyPatch,
+    fail_workflow: bool,
+) -> None:
+    lifecycle = {"registry_closed": False, "engine_disposed": False, "received_limit": None}
+
+    class FakeRegistry:
+        async def aclose(self):
+            lifecycle["registry_closed"] = True
+
+    registry = FakeRegistry()
+
+    class FakeConnectorSettings:
+        def create_registry(self):
+            return registry
+
+    class FakeRuntimeSettings:
+        def require_database_url(self):
+            return "postgresql+psycopg://worker:test@db.example.test/eventlink"
+
+        def create_pool_settings(self):
+            return object()
+
+    class FakeEngine:
+        async def dispose(self):
+            lifecycle["engine_disposed"] = True
+
+    engine = FakeEngine()
+
+    class FakeService:
+        async def acquire_waiting_match_resolution_evidence(self, *, limit):
+            lifecycle["received_limit"] = limit
+            if fail_workflow:
+                raise RuntimeError("simulated acquisition failure")
+            return {"waiting_cases": 2, "attempts_reserved": 1, "completed": 1}
+
+    monkeypatch.setattr(actors_module, "WorkerRuntimeSettings", FakeRuntimeSettings)
+    monkeypatch.setattr(actors_module, "SourceConnectorSettings", FakeConnectorSettings)
+    monkeypatch.setattr(
+        actors_module,
+        "create_postgres_async_engine",
+        lambda database_url, *, pool_settings: engine,
+    )
+    monkeypatch.setattr(
+        actors_module,
+        "create_async_session_factory",
+        lambda received_engine: object(),
+    )
+    monkeypatch.setattr(
+        actors_module,
+        "SourceConnectorTaskService",
+        lambda received_registry, session_factory: FakeService(),
+    )
+
+    if fail_workflow:
+        with pytest.raises(RuntimeError, match="simulated acquisition failure"):
+            await actors_module._execute_match_resolution_evidence_acquisition(6)
+    else:
+        result = await actors_module._execute_match_resolution_evidence_acquisition(6)
+        assert result == {
+            "status": "completed",
+            "waiting_cases": 2,
+            "attempts_reserved": 1,
+            "completed": 1,
+        }
+
+    assert lifecycle == {
+        "registry_closed": True,
+        "engine_disposed": True,
+        "received_limit": 6,
+    }
+
+
+@pytest.mark.asyncio
+async def test_scheduled_acquisition_closes_registry_when_database_engine_creation_fails(
+    actors_module,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lifecycle = {"registry_closed": False}
+
+    class FakeRegistry:
+        async def aclose(self):
+            lifecycle["registry_closed"] = True
+
+    registry = FakeRegistry()
+
+    class FakeConnectorSettings:
+        def create_registry(self):
+            return registry
+
+    class FakeRuntimeSettings:
+        def require_database_url(self):
+            return "postgresql+psycopg://worker:test@db.example.test/eventlink"
+
+        def create_pool_settings(self):
+            return object()
+
+    def fail_engine_creation(database_url, *, pool_settings):
+        raise RuntimeError("simulated PostgreSQL engine creation failure")
+
+    monkeypatch.setattr(actors_module, "WorkerRuntimeSettings", FakeRuntimeSettings)
+    monkeypatch.setattr(actors_module, "SourceConnectorSettings", FakeConnectorSettings)
+    monkeypatch.setattr(
+        actors_module,
+        "create_postgres_async_engine",
+        fail_engine_creation,
+    )
+
+    with pytest.raises(RuntimeError, match="engine creation failure"):
+        await actors_module._execute_match_resolution_evidence_acquisition(4)
+
+    assert lifecycle == {"registry_closed": True}

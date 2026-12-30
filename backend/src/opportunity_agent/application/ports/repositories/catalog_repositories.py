@@ -19,7 +19,9 @@ class SourceItemRepository(Protocol):
     async def find_matching_identity(self, identity: SourceIdentity) -> SourceItem | None:
         """Find one matching publication without guessing when identity evidence is ambiguous."""
 
-    async def get_current(self, source_item_id: EntityId) -> SourceItem | None:
+    async def get_current(
+        self, source_item_id: EntityId, *, for_update: bool = False
+    ) -> SourceItem | None:
         """Return the current immutable content version for one source item."""
 
     async def list_current_by_source(
@@ -33,12 +35,30 @@ class SourceItemRepository(Protocol):
         """List current publication versions for one source, newest acquisition first."""
         ...
 
+    async def list_current_by_sources(
+        self,
+        source_ids: tuple[EntityId, ...],
+        *,
+        limit: int,
+        offset: int,
+        search: str | None = None,
+    ) -> tuple[SourceItem, ...]:
+        """List one globally ordered page across the supplied source IDs."""
+        ...
+
     async def get_version(
         self,
         source_item_id: EntityId,
         version: int,
     ) -> SourceItem | None:
         """Return one exact historical source item version."""
+
+    async def get_versions(
+        self,
+        references: tuple[tuple[EntityId, int], ...],
+    ) -> tuple[SourceItem, ...]:
+        """Return exact historical publication versions in the requested reference order."""
+        ...
 
     async def add_initial(self, item: SourceItem) -> None:
         """Persist a new stable publication identity and its first version."""
@@ -62,8 +82,10 @@ class SourceItemObservationRepository(Protocol):
 class CanonicalOpportunityRepository(Protocol):
     """Version-aware repository for canonical opportunity aggregates."""
 
-    async def get_current(self, opportunity_id: EntityId) -> CanonicalOpportunity | None:
-        """Return the current canonical aggregate and its source item associations."""
+    async def get_current(
+        self, opportunity_id: EntityId, *, for_update: bool = False
+    ) -> CanonicalOpportunity | None:
+        """Return the current canonical aggregate; optionally lock it for a decision transaction."""
 
     async def get_version(
         self,

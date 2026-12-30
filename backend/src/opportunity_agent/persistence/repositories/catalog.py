@@ -486,7 +486,9 @@ class SqlAlchemySourceItemRepository:
             return None
         return await self.get_current(EntityId(matches[0].source_item_id))
 
-    async def get_current(self, source_item_id: EntityId) -> SourceItem | None:
+    async def get_current(
+        self, source_item_id: EntityId, *, for_update: bool = False
+    ) -> SourceItem | None:
         statement = (
             select(SourceItemModel, SourceItemVersionModel)
             .join(
@@ -498,6 +500,8 @@ class SqlAlchemySourceItemRepository:
             )
             .where(SourceItemModel.source_item_id == _uuid(source_item_id))
         )
+        if for_update:
+            statement = statement.with_for_update(of=SourceItemModel)
         result = await self._session.execute(statement)
         row = result.one_or_none()
         return source_item_from_models(*row) if row is not None else None
@@ -542,6 +546,52 @@ class SqlAlchemySourceItemRepository:
         result = await self._session.execute(statement)
         return tuple(source_item_from_models(*row) for row in result.all())
 
+    async def list_current_by_sources(
+        self,
+        source_ids: tuple[EntityId, ...],
+        *,
+        limit: int,
+        offset: int,
+        search: str | None = None,
+    ) -> tuple[SourceItem, ...]:
+        """List one stable, globally paginated current-version page across sources."""
+        normalized_ids = tuple(dict.fromkeys(source_ids))
+        if not normalized_ids:
+            return ()
+        statement = (
+            select(SourceItemModel, SourceItemVersionModel)
+            .join(
+                SourceItemVersionModel,
+                and_(
+                    SourceItemVersionModel.source_item_id == SourceItemModel.source_item_id,
+                    SourceItemVersionModel.version == SourceItemModel.current_version,
+                ),
+            )
+            .where(
+                SourceItemModel.source_id.in_([_uuid(source_id) for source_id in normalized_ids])
+            )
+        )
+        if search is not None:
+            pattern = f"%{search}%"
+            statement = statement.where(
+                or_(
+                    SourceItemVersionModel.title.ilike(pattern),
+                    SourceItemVersionModel.snippet.ilike(pattern),
+                    SourceItemVersionModel.author_label.ilike(pattern),
+                )
+            )
+        statement = (
+            statement.order_by(
+                SourceItemVersionModel.retrieved_at.desc(),
+                SourceItemModel.source_id.asc(),
+                SourceItemModel.source_item_id.asc(),
+            )
+            .offset(offset)
+            .limit(limit)
+        )
+        result = await self._session.execute(statement)
+        return tuple(source_item_from_models(*row) for row in result.all())
+
     async def get_version(
         self,
         source_item_id: EntityId,
@@ -561,6 +611,44 @@ class SqlAlchemySourceItemRepository:
         result = await self._session.execute(statement)
         row = result.one_or_none()
         return source_item_from_models(*row) if row is not None else None
+
+    async def get_versions(
+        self,
+        references: tuple[tuple[EntityId, int], ...],
+    ) -> tuple[SourceItem, ...]:
+        """Load a batch of exact immutable publication versions with no N+1 reads."""
+        requested = tuple(dict.fromkeys(references))
+        if not requested:
+            return ()
+        if any(type(version) is not int or version < 1 for _, version in requested):
+            raise PersistenceMappingError("Source-item version references must be positive.")
+        predicate = or_(
+            *(
+                and_(
+                    SourceItemVersionModel.source_item_id == _uuid(source_item_id),
+                    SourceItemVersionModel.version == version,
+                )
+                for source_item_id, version in requested
+            )
+        )
+        result = await self._session.execute(
+            select(SourceItemModel, SourceItemVersionModel)
+            .join(
+                SourceItemVersionModel,
+                SourceItemVersionModel.source_item_id == SourceItemModel.source_item_id,
+            )
+            .where(predicate)
+        )
+        items = {
+            (item.source_item_id, item.version): item
+            for item in (source_item_from_models(*row) for row in result.all())
+        }
+        missing = tuple(reference for reference in requested if reference not in items)
+        if missing:
+            raise PersistenceMappingError(
+                "A historical evaluation references a missing source-item version."
+            )
+        return tuple(items[reference] for reference in requested)
 
     async def add_initial(self, item: SourceItem) -> None:
         """Create a stable publication identity and its first content snapshot."""
@@ -703,7 +791,9 @@ class SqlAlchemyCanonicalOpportunityRepository:
             raise PersistenceResourceNotFound("SourceItem", str(missing_id))
         return versions
 
-    async def get_current(self, opportunity_id: EntityId) -> CanonicalOpportunity | None:
+    async def get_current(
+        self, opportunity_id: EntityId, *, for_update: bool = False
+    ) -> CanonicalOpportunity | None:
         statement = (
             select(CanonicalOpportunityModel, CanonicalOpportunityVersionModel)
             .join(
@@ -717,6 +807,8 @@ class SqlAlchemyCanonicalOpportunityRepository:
             )
             .where(CanonicalOpportunityModel.opportunity_id == _uuid(opportunity_id))
         )
+        if for_update:
+            statement = statement.with_for_update(of=CanonicalOpportunityModel)
         result = await self._session.execute(statement)
         row = result.one_or_none()
         if row is None:

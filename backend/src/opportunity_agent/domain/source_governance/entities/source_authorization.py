@@ -7,6 +7,7 @@ from opportunity_agent.domain.shared.errors import InvalidValueObject, Invariant
 from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
 from opportunity_agent.domain.source_governance.value_objects import (
     ApprovedScope,
+    AuthoritativeFieldGrant,
     GovernanceStatus,
     normalize_approved_host,
 )
@@ -30,6 +31,7 @@ class SourceAuthorization:
     policy_version: str | None = None
     reviewed_at: datetime | None = None
     review_due_at: datetime | None = None
+    authoritative_fields: frozenset[AuthoritativeFieldGrant] = frozenset()
 
     def __post_init__(self) -> None:
         name = self.source_name.strip()
@@ -45,6 +47,17 @@ class SourceAuthorization:
                 "Approved hosts must be an iterable of DNS hostnames."
             ) from error
         object.__setattr__(self, "approved_hosts", normalized_hosts)
+        try:
+            normalized_authorities = frozenset(self.authoritative_fields)
+        except TypeError as error:
+            raise InvalidValueObject(
+                "Authoritative field grants must be an iterable of reviewed grants."
+            ) from error
+        if not all(type(grant) is AuthoritativeFieldGrant for grant in normalized_authorities):
+            raise InvalidValueObject(
+                "Authoritative fields accept only explicit AuthoritativeFieldGrant entries."
+            )
+        object.__setattr__(self, "authoritative_fields", normalized_authorities)
         if self.reviewed_at is not None:
             _require_aware(self.reviewed_at, "reviewed_at")
         if self.review_due_at is not None:
@@ -88,6 +101,7 @@ class SourceAuthorization:
         reviewed_at: datetime,
         review_due_at: datetime | None = None,
         approved_hosts: frozenset[str] = frozenset(),
+        authoritative_fields: frozenset[AuthoritativeFieldGrant] = frozenset(),
     ) -> SourceAuthorization:
         """Record a new documented approval; never infer one from availability."""
         return replace(
@@ -95,6 +109,7 @@ class SourceAuthorization:
             governance_status=GovernanceStatus.APPROVED,
             approved_scope=scope,
             approved_hosts=approved_hosts,
+            authoritative_fields=authoritative_fields,
             policy_reference=policy_reference,
             policy_version=policy_version,
             reviewed_at=reviewed_at,

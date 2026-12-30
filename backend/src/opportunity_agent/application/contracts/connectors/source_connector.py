@@ -18,6 +18,7 @@ class ConnectorDiscoveryRequest:
     keyword: str | None = None
     start_record_num: int = 0
     previous_page_fingerprint: str | None = None
+    cursor_scope_id: EntityId | None = None
 
     def __post_init__(self) -> None:
         if type(self.limit) is not int or not 1 <= self.limit <= 100:
@@ -72,6 +73,16 @@ class ConnectorPagination:
         ):
             if not re.fullmatch(r"[0-9a-f]{64}", value):
                 raise ValueError(f"Pagination field {name} must be a lowercase SHA-256 digest.")
+        if self.next_start_record_num != 0:
+            expected_next_offset = self.page_start_record_num + self.page_size
+            if self.next_start_record_num != expected_next_offset:
+                raise ValueError(
+                    "A continuing pagination cursor must equal the end of the current page."
+                )
+            if self.next_start_record_num > self.total_results:
+                raise ValueError(
+                    "A continuing pagination cursor cannot exceed the provider result count."
+                )
 
 
 @dataclass(frozen=True, slots=True)

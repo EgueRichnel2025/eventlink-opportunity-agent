@@ -66,6 +66,17 @@ async def test_postgres_discovery_cursor_is_durable_and_compare_and_swap_protect
     page_fingerprint = "b" * 64
     now = datetime.now(UTC)
     try:
+        async with engine.connect() as connection:
+            version_column_length = await connection.scalar(
+                text(
+                    "SELECT character_maximum_length "
+                    "FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() "
+                    "AND table_name = 'alembic_version' AND column_name = 'version_num'"
+                )
+            )
+        assert version_column_length == 128
+
         async with engine.begin() as connection:
             await connection.execute(
                 text(
@@ -147,6 +158,48 @@ async def test_postgres_discovery_cursor_is_durable_and_compare_and_swap_protect
             repository = SqlAlchemySourceDiscoveryCursorRepository(session)
             stored = await repository.get_current(source_id, query_fingerprint)
             assert stored == next_cursor
+
+        competing_cursors = (
+            SourceDiscoveryCursor(
+                source_id=source_id,
+                query_fingerprint=query_fingerprint,
+                next_start_record_num=30,
+                total_results=804,
+                last_page_start_record_num=20,
+                last_page_size=10,
+                last_page_fingerprint="d" * 64,
+                updated_at=now + timedelta(seconds=3),
+            ),
+            SourceDiscoveryCursor(
+                source_id=source_id,
+                query_fingerprint=query_fingerprint,
+                next_start_record_num=40,
+                total_results=804,
+                last_page_start_record_num=20,
+                last_page_size=20,
+                last_page_fingerprint="e" * 64,
+                updated_at=now + timedelta(seconds=4),
+            ),
+        )
+        start_together = asyncio.Barrier(2)
+
+        async def try_advance(cursor: SourceDiscoveryCursor) -> bool:
+            try:
+                async with session_factory() as session, session.begin():
+                    await start_together.wait()
+                    repository = SqlAlchemySourceDiscoveryCursorRepository(session)
+                    await repository.advance(cursor, expected_start_record_num=20)
+            except PersistenceConcurrencyConflict:
+                return False
+            return True
+
+        outcomes = await asyncio.gather(*(try_advance(cursor) for cursor in competing_cursors))
+        assert sorted(outcomes) == [False, True]
+        async with session_factory() as session, session.begin():
+            repository = SqlAlchemySourceDiscoveryCursorRepository(session)
+            stored = await repository.get_current(source_id, query_fingerprint)
+            assert stored is not None
+            assert stored.next_start_record_num in {30, 40}
     finally:
         async with engine.begin() as connection:
             await connection.execute(

@@ -18,6 +18,7 @@ class DiscoverSourceItemsCommand:
     keyword: str | None = None
     start_record_num: int = 0
     previous_page_fingerprint: str | None = None
+    cursor_scope_id: EntityId | None = None
 
     def __post_init__(self) -> None:
         normalized = self.purpose.strip()

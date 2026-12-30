@@ -731,7 +731,7 @@ Le démarrage Compose pourra reprendre lorsque le téléchargement des couches D
 ### Validation qualité
 
 - La base d’intégration `eventlink_test` est dédiée (suffixe `_test`), possédée par `richnel`, à la migration `0005_source_operational_state` et vide sur les tables métier avant le lancement. Les six tests PostgreSQL réels y ont été exécutés sans toucher à la base Compose.
-- Suite complète : **460 tests réussis, aucun skip**. Couverture : **90,43 %** (seuil configuré : 85 %).
+- Suite complète : **471 tests réussis, aucun skip**. Couverture : **90,43 %** (seuil configuré : 85 %).
 - Ruff lint : succès ; Ruff format : 234 fichiers déjà formatés. Pyright strict : 0 erreur, 0 avertissement, 0 information. `uv lock --check` et `uv build --no-sources` réussissent. Compose standard et profil `automation` sont valides.
 
 ### Suite prioritaire
@@ -990,7 +990,7 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - La connexion TCP est ouverte vers l'adresse IP littérale validée, pas vers le nom original ; une deuxième résolution DNS ne peut donc pas rediriger la connexion vers une adresse interne. httpcore conserve l'origine HTTP d'origine pour l'en-tête Host et le nom de serveur TLS/SNI.
 - Les proxys d'environnement restent désactivés, les sockets Unix sont refusés et les redirections HTTP ne sont toujours pas suivies.
 - Tests simulés : IP publique épinglée, mélange public/privé bloqué avant socket, plages privées/link-local/documentation/loopback bloquées, résolution vide bloquée et chemin HTTPX réellement relié au garde-fou.
-- Validation : 160 tests ciblés réussis ; Ruff lint complet OK ; formatage ciblé des fichiers modifiés OK ; Pyright complet à 0 erreur. `ruff format --check` global signale encore une mise en forme préexistante dans `migrations/versions/0006_source_discovery_cursors.py`, laissée intacte car hors périmètre.
+- Validation : 171 tests ciblés réussis ; Ruff lint complet OK ; formatage ciblé des fichiers modifiés OK ; Pyright complet à 0 erreur. `ruff format --check` global signale encore une mise en forme préexistante dans `migrations/versions/0006_source_discovery_cursors.py`, laissée intacte car hors périmètre.
 - Limites : ce transport protège le fetcher de pages, pas tous les connecteurs HTTP ; la politique egress au niveau infrastructure reste une défense complémentaire. Les états de vérification et décisions humaines restent à persister.
 
 
@@ -1413,3 +1413,906 @@ Cette allow-list est un garde-fou du composant HTTP, pas à elle seule une autor
 - Le repository relit le dossier sous verrou FOR UPDATE puis applique le compare-and-swap de révision et ajoute l'événement append-only reevaluation_deferred. Le tri par updated_at fait alors passer les dossiers reportés derrière les autres dossiers READY.
 - La migration 0018_match_resolution_deferred_attempts étend uniquement la contrainte des types d'événements. Son downgrade remappe reevaluation_deferred en evidence_changed avant de restaurer la contrainte précédente.
 - Les tests domaine, application et repository vérifient le statut/évaluation invariants, la révision de report et le verrou de ligne.
+
+## 27 décembre 2026 — validation PostgreSQL réelle et migration Alembic
+
+### Défaut détecté et corrigé
+
+- L'exécution réelle des migrations sur une base PostgreSQL neuve a révélé que alembic_version.version_num était créée en VARCHAR(32), alors que la révision 0016_match_resolution_evidence_wakeups contient 38 caractères. L'upgrade échouait avant que les tests d'intégration puissent commencer.
+- La migration 0016 élargit maintenant la colonne à VARCHAR(128) avant qu'Alembic n'y inscrive cet identifiant. La largeur est conservée pour les révisions ultérieures 0017 à 0020. Un test PostgreSQL vérifie explicitement la largeur après upgrade head.
+- Le script qualité vérifie aussi que le DDL offline contient cet ALTER COLUMN, afin que la régression soit détectée avant exécution sur serveur.
+
+### Validation réalisée
+
+- Base jetable eventlink_integration_test créée dans le conteneur PostgreSQL dédié aux tests ; elle est distincte de la base active eventlink et des bases de test préexistantes.
+- Les 12 tests de tests/integration/persistence passent sur PostgreSQL 18.7, sans skip. Ils comprennent les tests de compare-and-swap des curseurs, de verrouillage concurrent des décisions, de budget d'acquisition partagé entre dossiers et de réservation de file avec SKIP LOCKED.
+- La suite complète passe avec 987 tests réussis et aucun skip dans un environnement d'exécution isolé des variables propres au conteneur.
+- Ruff lint : succès sur src, tests et migrations. Ruff format : src et tests sont déjà formatés (388 fichiers). Pyright strict : 0 erreur, 0 avertissement, 0 information. git diff --check : succès.
+- Les services Compose n'ont pas été redémarrés. Les dépendances pytest temporaires installées dans le conteneur API pour exécuter les tests ont été retirées ensuite.
+
+### État et limites
+
+- La base active eventlink est restée intacte et se trouve toujours à 0010_application_fields. La base eventlink_integration_test est à 0020_match_resolution_acquisition_rotation après les tests.
+- Une copie temporaire eventlink_upgrade_test de la base active (au départ à 0010_application_fields) a été restaurée depuis pg_dump puis migrée jusqu'à 0020. Les comptes avant/après sont identiques : 803 SourceItems, 803 opportunités canoniques, 36 117 candidats, 32 854 décisions et 3 autorisations. La colonne Alembic vaut bien 128 caractères et les quatre tables du nouveau workflow sont présentes. La base active est restée à 0010 ; la copie upgrade_test est conservée pour les vérifications runtime isolées ultérieures.
+- Un smoke réel Grants.gov a été exécuté directement via le service worker sur eventlink_upgrade_test, en utilisant seulement la finalité déjà approuvée opportunity_discovery et une limite d'une fiche. Résultat : une publication existante actualisée ; sa version courante possède 12 assertions, un lien canonique et un événement de preuve traité (aucun événement en attente). La génération de candidats a renvoyé zéro candidat pour cette fiche : aucune nouvelle décision de matching n'est revendiquée. L'appel a contourné le broker et ne valide donc pas encore la livraison RabbitMQ/Dramatiq.
+- Le registre copié montre que Grants.gov est APPROVED uniquement pour opportunity_discovery ; la finalité identity_resolution_evidence_acquisition n'est pas dans le périmètre approuvé. Brave Search demeure REVIEW_REQUIRED. Aucun de ces statuts ou scopes n'a été modifié.
+- Les 12 tests PostgreSQL valident la persistance et la concurrence, mais ne constituent pas encore un smoke test métier complet des services API, RabbitMQ et Dramatiq sur l'ensemble du pipeline d'acquisition.
+- La migration contrôlée de la base de développement, le smoke test runtime complet, l'évaluation de la qualité/couverture des sources, l'intégration EventLink et la préparation production restent à effectuer.
+- Commit : 4542ef4 fix(migrations): widen Alembic revision column. Aucun push ni PR.
+
+
+## 27 décembre 2026 — planifications d'identité exposées dans Docker Compose
+
+### Défaut détecté et corrigé
+
+- Les jobs de réévaluation READY et d'acquisition complémentaire existaient dans APScheduler, mais le service scheduler de Compose ne transmettait pas leurs variables SOURCE_AUTOMATION_MATCH_RESOLUTION_*. Les valeurs présentes dans .env n'avaient donc aucun effet dans ce déploiement.
+- Compose transmet maintenant les deux intervalles optionnels, leurs limites de lot, ainsi que DISCOVERY_PURPOSE et MISFIRE_GRACE_SECONDS pour exposer l'ensemble des paramètres du scheduler.
+- Les intervalles optionnels laissés vides par l'interpolation Compose sont désormais normalisés en None par SourceAutomationSettings au lieu de provoquer une erreur de validation Pydantic. Ils restent ainsi réellement désactivés par défaut.
+
+### Tests et validation
+
+- Deux tests couvrent les intervalles vides et l'activation simultanée des deux jobs depuis les variables d'environnement, avec les limites de lot attendues.
+- Les 12 tests de test_source_connector_scheduler.py passent ; Ruff et Pyright passent sur les fichiers modifiés.
+- docker compose --profile automation config --quiet réussit. L'inspection JSON de la configuration effective confirme la transmission des dix paramètres automation, les intervalles d'identité vides par défaut et les limites par défaut 50/10.
+- Le script qualité vérifie la présence des variables d'identité et des paramètres scheduler dans compose.yaml.
+- Aucun conteneur n'a été recréé/redémarré et aucune planification d'acquisition n'a été activée.
+
+### Commits
+
+- 6280829 fix(scheduler): accept blank optional intervals
+- f1631b6 fix(compose): expose identity resolution schedules
+
+Aucun push ni PR.
+
+
+### Mise à jour de validation — configuration scheduler Docker Compose
+
+- Le service scheduler Compose transmet désormais les dix paramètres de SourceAutomationSettings, y compris les intervalles optionnels de réévaluation READY et d'acquisition complémentaire.
+- Les intervalles optionnels vides ou constitués d'espaces sont normalisés en valeur désactivée. Les intervalles explicitement configurés continuent d'être validés dans la plage 60–86 400 secondes.
+- Les tests ciblés de configuration et de scheduler passent (22 tests après paramétrage des valeurs vides).
+- La validation qualité globale passe : **978 tests réussis, 12 tests PostgreSQL ignorés**, couverture **87,73 %**, Ruff propre, Pyright strict à zéro erreur et migrations offline upgrade/downgrade générées.
+- La suite complète a ensuite été exécutée avec la base PostgreSQL isolée : **990 tests réussis, aucun skip**. Les 12 tests d'intégration PostgreSQL et les 978 tests hors intégration sont ainsi tous validés ensemble.
+- Commits supplémentaires : 6280829, f1631b6, 1c74ba8 et 548f051. Aucun push ni PR.
+
+
+### Mise à jour de validation — garde-fous du runner autonome
+
+- Trois tests couvrent le point d'entrée APScheduler : démarrage avec les deux jobs d'identité sans source, refus lorsque le registre est vide et qu'aucun job d'identité n'est activé, et fermeture du registre si les intervalles sont invalides.
+- Le contrôle qualité global passe désormais avec **981 tests réussis, 12 tests PostgreSQL ignorés**, couverture **87,93 %**, Ruff propre (389 fichiers formatés) et Pyright strict à zéro erreur.
+- La suite complète, exécutée ensuite sur PostgreSQL via le conteneur API et la base dédiée, passe avec **993 tests réussis, aucun skip**. Les 12 intégrations PostgreSQL sont donc incluses dans ce total.
+- Les bases eventlink_integration_test et eventlink_upgrade_test restent à 0020 ; la base active eventlink reste à 0010. Les services Compose sont restés démarrés ; les outils et sources de test temporaires ont été retirés.
+- Commit : 0740c64 test(scheduler): cover runner startup guards. Aucun push ni PR.
+
+
+### Mise à jour de validation — arrêt gracieux du scheduler
+
+- Deux tests paramétrés supplémentaires vérifient que le runner appelle scheduler.shutdown(wait=True) quand APScheduler est interrompu par KeyboardInterrupt ou SystemExit.
+- Le contrôle qualité complet passe avec **983 tests réussis, 12 tests PostgreSQL ignorés**, couverture **87,96 %**, 389 fichiers formatés, Ruff propre et Pyright strict à zéro erreur.
+- La suite complète avec PostgreSQL réel passe avec **995 tests réussis, aucun skip**.
+- Commit : 20c5e88 test(scheduler): cover graceful runner shutdown. Aucun push ni PR.
+
+
+## 27 décembre 2026 — enregistrement des acteurs et smoke RabbitMQ/Dramatiq réel
+
+### Défauts détectés et corrigés
+
+- L'acteur `acquire_waiting_match_resolution_evidence` était bien déclaré dans `actors.py` et envoyé par le scheduler, mais absent des imports du point d'entrée `messaging.worker`. Un worker neuf n'aurait donc pas enregistré cet acteur et n'aurait pas consommé les messages de collecte complémentaire. Le point d'entrée exporte maintenant les quatre acteurs déclarés.
+- Le premier smoke RabbitMQ a révélé une course au démarrage entre les consommateurs Dramatiq et la création des files auxiliaires. Le consommateur `.DQ` pouvait recevoir `NOT_FOUND` avant que la file soit créée. Le worker déclare désormais explicitement `source-connectors` avec `ensure=True` avant le démarrage des threads ; RabbitMQ déclare alors la file principale, la file différée `.DQ` et la dead-letter `.XQ` en amont.
+- Un test unitaire compare maintenant les acteurs exportés aux acteurs déclarés et vérifie la pré-déclaration de la queue avant que Dramatiq démarre ses consommateurs.
+
+### Validation RabbitMQ réelle
+
+- Construction d'une image Docker temporaire `eventlink-opportunity-agent:smoke` depuis le code local. L'image des services Compose n'a pas été remplacée.
+- Création d'un vhost RabbitMQ dédié, d'un utilisateur AMQP temporaire et d'un compte PostgreSQL limité à la base clonée `eventlink_upgrade_test`. Les trois ressources temporaires sont supprimées par le script de smoke test.
+- Un client distinct a publié `reevaluate_ready_match_resolution_cases(1)`. Un worker Dramatiq isolé (1 processus, 1 thread) a consommé la tâche et journalisé `Completed scheduled evidence-ready identity case re-evaluation`.
+- Avant publication, les trois files `source-connectors`, `source-connectors.DQ` et `source-connectors.XQ` étaient déjà présentes. Après traitement : zéro message prêt et zéro message non acquitté. Aucun `CRITICAL`, `ERROR` ou traceback n'a été émis au démarrage ou pendant l'exécution.
+- La tâche s'est connectée exclusivement à `eventlink_upgrade_test`, révision `0020_match_resolution_acquisition_rotation`. Ni la base active `eventlink` ni le worker Compose existant n'ont participé à ce test.
+
+### Contrôles qualité
+
+- `scripts/quality/check_all.sh` : 984 tests réussis, 12 tests PostgreSQL ignorés faute de `EVENTLINK_TEST_DATABASE_URL`, couverture 88,00 %.
+- Ruff : aucun problème ; 390 fichiers déjà formatés. Pyright strict : 0 erreur, 0 avertissement, 0 information. Génération Alembic offline upgrade/downgrade réussie.
+- Le smoke RabbitMQ réel complète ces tests par une validation de publication, consommation, exécution et acquittement via le vrai broker.
+
+### État du déploiement et suites
+
+- L'inspection a confirmé que les conteneurs Compose toujours actifs utilisent une image plus ancienne : leur `worker.py` ne connaît que les acteurs health/discovery. Ils ne chargent donc pas encore les acteurs d'identité développés dans le dépôt local.
+- La base active `eventlink` reste à `0010_application_fields`, tandis que la copie de test `eventlink_upgrade_test` est à 0020. Aucun conteneur actif n'a été reconstruit ou recréé et aucune migration n'a été appliquée à la base active.
+- Ne pas déployer le worker local actuel avant d'avoir organisé une sauvegarde vérifiée, la migration contrôlée de la base active jusqu'au schéma requis et le remplacement coordonné de l'image applicative. Les intervalles d'acquisition restent désactivés et la finalité d'acquisition complémentaire n'est toujours pas approuvée pour Grants.gov.
+
+### Commits
+
+- `0657459` fix(worker): register evidence acquisition actor
+- `991a798` test(worker): guard scheduled actor registration
+- `2447be2` fix(worker): predeclare auxiliary RabbitMQ queues
+- `5e1089c` style(worker): sort worker test imports
+- `1918522` fix(worker): annotate Dramatiq queue declaration
+- `88e8df4` docs(deployment): describe worker queue startup
+
+Aucun push ni PR.
+
+
+### Smoke RabbitMQ reproductible et état des dossiers de résolution
+
+- Le scénario validé a été encapsulé dans `scripts/development/smoke_rabbitmq_worker.sh`. Il reconstruit une image `:smoke` séparée, impose une cible PostgreSQL suffixée `_test`, refuse la base active et une copie contenant déjà des dossiers d'identité, puis génère un vhost et des comptes temporaires limités à la copie.
+- Le script a été exécuté avec succès après son ajout : démarrage sans erreur, pré-déclaration des trois files, publication du message, exécution confirmée par le log métier et acquittement complet. Le worker, le vhost RabbitMQ, l'utilisateur AMQP et le rôle PostgreSQL sont ensuite supprimés.
+- Vérification en lecture seule de `eventlink_upgrade_test` : 803 opportunités canoniques, 36 117 lignes dans `match_candidates`, 32 854 décisions historiques et 0 dossier dans `opportunity_match_resolution_cases` (donc 0 révision de cas et 0 tentative d'acquisition). Le smoke exécute donc bien le chemin broker/worker/DB, mais ne doit pas être présenté comme une décision réelle de fusion : aucun dossier n'était disponible à traiter.
+- Le script refuse également de remplacer un conteneur préexistant portant son nom fixe. Il n'applique aucune migration et n'active aucune finalité source.
+
+Commits complémentaires : `6061bc7`, `e2da9db` et `621ee47`. Aucun push ni PR.
+
+
+## 27 décembre 2026 — smoke métier synthétique du cycle de rapprochement
+
+### Parcours exercé sur PostgreSQL neuf
+
+- Ajout de `scripts/development/smoke_matching_pipeline.py` et de son enveloppe shell `scripts/development/smoke_matching_pipeline.sh`. Le script crée une base neuve suffixée `_test`, applique toutes les migrations jusqu'à 0020, utilise un rôle PostgreSQL temporaire et supprime la base, le rôle et l'image de smoke à la sortie.
+- Deux publications synthétiques avec le même titre, la même agence et deux identifiants Grants.gov officiels distincts sont créées par les repositories de production. Aucun appel réseau, aucune vraie source externe et aucune donnée historique clonée ne sont utilisés.
+- Le vrai moteur de récupération génère un candidat.
+- Sans assertions persistées, le premier évaluateur retourne `INSUFFICIENT_EVIDENCE`. L'évaluation est enregistrée et la synchronisation ouvre un dossier `WAITING_FOR_EVIDENCE`.
+- L'extracteur déterministe Grants.gov produit les assertions de deux publications. Après persistance versionnée des preuves, le même candidat est évalué `DECISIVE_DISTINCT` sur les deux identifiants officiels différents.
+- La décision DISTINCT, la contrainte durable `cannot-link` et la transition du dossier en `RESOLVED` sont enregistrées via les cas d'utilisation et repositories applicatifs.
+- Contrôle SQL final : un candidat, deux évaluations, une décision, une contrainte et un dossier résolu. L'historique append-only contient exactement `opened / waiting_for_evidence`, puis `resolved / resolved`.
+
+### Exécution et nettoyage
+
+- `./scripts/development/smoke_matching_pipeline.sh` a réussi sur `eventlink_matching_smoke_test`, créé à neuf et migré à 0020.
+- Résultat : candidat récupéré ; `INSUFFICIENT_EVIDENCE` ; dossier WAITING ; deux assertions persistées ; `DECISIVE_DISTINCT` ; décision `distinct_opportunity` ; contrainte `cannot-link` ; dossier `resolved`.
+- Le script a supprimé la base temporaire, son rôle et l'image Docker. Vérification post-test : aucune base `eventlink_matching_smoke_test`, aucun rôle `eventlink_matching_smoke_*`, aucune image ou conteneur de smoke résiduel.
+- Les services Compose sont restés actifs. La base active `eventlink` demeure à `0010_application_fields` et la copie `eventlink_upgrade_test` reste à `0020_match_resolution_acquisition_rotation`.
+
+### Limites
+
+- Ce smoke couvre le vrai moteur de récupération, l'évaluation par assertions, la persistance d'évaluations/décisions, le cycle de vie du dossier et l'audit. Il utilise des publications synthétiques et ne démontre pas encore que le pipeline de découverte Grants.gov autorisé produira assez de paires de qualité dans le contexte réel.
+- La finalité `identity_resolution_evidence_acquisition` reste non approuvée pour Grants.gov ; aucune collecte complémentaire externe n'est activée.
+- La base active et les services Compose ne doivent pas être migrés/recréés avant sauvegarde vérifiée, plan de reprise, et coordination du déploiement applicatif.
+
+Commits : `8cc0892` (smoke métier), `59dc64a` (base synthétique isolée), `d375649` (documentation). Aucun push ni PR.
+
+
+### Extension du smoke métier — outbox de preuves et worker READY
+
+- Le smoke synthétique utilise maintenant les cas d'utilisation `ProcessMatchResolutionEvidenceChanges` et `ReevaluateReadyMatchResolutionCases` plutôt qu'une deuxième évaluation directe.
+- Les deux publications synthétiques produisent deux événements d'outbox. Leur traitement réveille le même dossier pour chacune des deux observations ; le dossier apparaît une seule fois dans la sélection READY, avec deux révisions `evidence_changed` append-only.
+- Le vrai worker applicatif READY relit les snapshots canoniques courants, reconstruit l'évaluateur à partir des assertions persistées, crée l'évaluation `DECISIVE_DISTINCT`, enregistre la décision et la contrainte `cannot-link`, puis clôt le dossier.
+- La vérification finale contrôle sept éléments de persistance : le candidat, les deux évaluations, l'évaluation décisive, la décision DISTINCT, la contrainte active, le dossier résolu et les deux événements d'outbox traités. L'historique du dossier est exactement `opened`, `evidence_changed`, `evidence_changed`, `resolved`.
+- Exécution réussie : 2 événements traités, 2 réveils pour le même dossier, 1 dossier READY traité, 1 dossier résolu, aucun blocage ni report. La base fraîche, le rôle PostgreSQL et l'image de smoke ont été supprimés ensuite.
+
+Commits : `cc785e4` (outbox + worker READY) et `d7779ff` (documentation). Aucun push ni PR.
+
+
+### Extension du smoke métier — conflits d'identité multi-publications
+
+- Le second scénario synthétique crée une publication source et une opportunité canonique cible liée à deux publications distinctes. Chaque publication cible porte un identifiant officiel Grants.gov explicite différent ; le conflit apparaît donc entre sources liées au même snapshot canonique, et non dans un seul document.
+- Le moteur de récupération trouve le candidat. Sans assertions, l'évaluation initiale est `INSUFFICIENT_EVIDENCE` et ouvre un dossier `WAITING_FOR_EVIDENCE`.
+- Les trois lots d'assertions produisent trois événements d'outbox. Leur traitement ajoute trois révisions `evidence_changed` et rend le dossier disponible pour le worker READY.
+- Le worker relit les deux publications du snapshot cible et retourne `INTERNAL_CONFLICT`. Le dossier revient à `WAITING_FOR_EVIDENCE` avec une révision `evidence_refreshed`.
+- Contrôles PostgreSQL : une évaluation `internal_conflict`, zéro décision sur la paire, zéro contrainte `cannot-link` active, un dossier en attente et trois événements d'outbox traités. Historique exact : `opened`, trois `evidence_changed`, `evidence_refreshed`.
+- Le scénario positif précédent continue de démontrer `DECISIVE_DISTINCT`, une décision persistée, une contrainte `cannot-link` et le statut `RESOLVED`. Les deux cas sont exécutés dans la même base éphémère neuve.
+- Exécution réussie de `./scripts/development/smoke_matching_pipeline.sh` après extension. Le garde-fou temporel a aussi été vérifié : les événements synthétiques sont ordonnés dans le passé par rapport à l'horloge réelle du worker, sans artificiellement dater les écritures futures.
+- La base, le rôle temporaire et l'image ont été supprimés ; aucune ressource temporaire ne reste. Les bases actives et clone de test, ainsi que les cinq services Compose, sont inchangés.
+
+Commits : `9bae2e2` (scénario contradictoire) et `f186615` (documentation). Aucun push ni PR.
+
+
+## 27 décembre 2026 — file de supervision des cas de rapprochement ouverts
+
+- Ajout d'un contrat de requête et de résultat paginé pour la file ouverte. Le service vérifie `VIEW_MATCH_RESOLUTION_CASES` avant d'ouvrir l'unité de travail.
+- Le repository PostgreSQL lit les seuls états `WAITING_FOR_EVIDENCE` et `READY_FOR_REEVALUATION`, ordonnés par `updated_at` puis `case_id`. La requête ne prend aucun verrou et ne déclenche aucune acquisition, réévaluation ni mutation. Le comptage couvre exactement les deux états.
+- Ajout de `GET /api/v1/admin/match-resolution-cases/open`, avec authentification propriétaire, pagination bornée et réponse explicite contenant le cas, le candidat, l'évaluation et ses références de preuve. `GET .../waiting` conserve son périmètre historique WAITING uniquement.
+- Le champ `resume_condition` est nullable dans le modèle de réponse commun : un cas READY n'attend plus de changement de preuve et peut donc ne plus porter cette condition.
+- Le bootstrap installe un service de lecture dédié. En son absence, la dépendance échoue fermé en `503`; un acteur non propriétaire reçoit `403` et les paramètres hors limites sont rejetés en `422`.
+- Vérifications ciblées : 3 tests du cas d'usage, 18 tests application/persistence combinés, 8 tests de routes API, puis 9 tests API + bootstrap. Le contrôle global `./scripts/quality/check_all.sh` réussit : lock de dépendances, Ruff, formatage (394 fichiers), Pyright (`0 errors, 0 warnings, 0 informations`), migrations Alembic upgrade/downgrade hors ligne jusqu'à 0020 et suite complète (`993 passed`, `12 skipped`, couverture `88.03%`). Les 12 tests ignorés nécessitent une base PostgreSQL de test dédiée via `EVENTLINK_TEST_DATABASE_URL`.
+
+Commits : `cf9b1d0` (contrats), `7492435` (service et tests), `e6fb217` (repository PostgreSQL et tests), `1ef17c7` (route et schémas HTTP), `76dbd07` (bootstrap). Aucun push ni PR.
+
+
+### Vérification PostgreSQL réelle de la file ouverte
+
+- Extension du smoke isolé `smoke_matching_pipeline.sh` pour interroger `list_open_for_review` et `count_open_for_review` sur PostgreSQL neuf, au fil du vrai cycle métier.
+- Vérification du cas initial `WAITING_FOR_EVIDENCE`, de son passage à `READY_FOR_REEVALUATION` après consommation de l'outbox, puis de sa disparition de la file après résolution DISTINCT.
+- Le scénario multi-publications vérifie également la visibilité en READY avant le worker, puis en WAITING après le résultat `INTERNAL_CONFLICT`. Les compteurs doivent correspondre exactement à chaque étape.
+- Résultat : smoke PostgreSQL réussi (code 0), base `eventlink_matching_smoke_test` migrée de zéro jusqu'à 0020, puis nettoyage automatique de la base, du rôle temporaire et de l'image.
+
+
+## 27 décembre 2026 — consultation détaillée et audit d'un dossier de rapprochement
+
+- Ajout d'un objet domaine immuable `OpportunityMatchResolutionCaseRevision` et d'un type d'événement explicite. Le modèle valide la cohérence événement/statut, l'état de reprise, les informations de clôture et le caractère timezone-aware de l'horodatage.
+- Le repository ajoute la lecture par identifiant du dossier et de son évaluation courante, la lecture paginée oldest-first des révisions append-only et le comptage exact des événements.
+- Le cas d'usage `GetMatchResolutionCaseDetail` vérifie `VIEW_MATCH_RESOLUTION_CASES` avant tout accès aux données. Il lit aussi les tentatives d'acquisition sans déclencher d'acquisition ni modifier le dossier. Le budget par cas a une valeur par défaut de 12 tentatives, configurable via la policy ; la réponse HTTP pagine indépendamment ces entrées par `attempt_limit` / `attempt_offset`.
+- Ajout de `GET /api/v1/admin/match-resolution-cases/{case_id}`. La réponse comprend l'état courant, les références de preuve de l'évaluation, l'historique paginé et les métadonnées des tentatives ; elle n'expose ni les requêtes brutes ni le contenu récupéré. Un identifiant inconnu retourne `404`; limites HTTP hors bornes `422`; accès non propriétaire `403`; service absent `503`.
+- Le contrat de résultat vérifie que le nombre de révisions persistées est exactement égal à la révision courante du cas. La pagination historique ne réduit pas le compteur total.
+- Tests ciblés après intégration : 20 tests persistence, 3 tests service, 14 tests API/bootstrap puis 19 tests service/API incluant UUID invalide et page historique vide. Pyright strict et Ruff passent.
+- Le smoke PostgreSQL éphémère vérifie la lecture du détail et des révisions en état initial, READY, résolu et conflit interne : séquences exactes de 1, 4 et 5 événements. Résultat réussi ; base, rôle et image temporaires supprimés.
+
+Commits : `95de034` (entité domaine d'audit), `d3a330a` (contrats de détail), `10e693c` (port), `7455f2c` (repository), `6437c16` (cas d'usage), `c51ecdf` (schémas HTTP), `a219768` (dépendance API), `e2d5152` (intégrité du total de révisions), `a1072be` (route de détail), `5166cab` (bootstrap), `2cf9acf` (tests HTTP et pagination). Aucun push ni PR.
+
+### Smoke de lecture d'audit
+
+- Extension de `smoke_matching_pipeline.sh` : lecture PostgreSQL réelle de `get_by_id`, `list_revisions`, `count_revisions` et `list_for_case` sur les deux scénarios synthétiques.
+- Les invariants contrôlent `opened`, deux `evidence_changed`, `resolved` pour le cas DISTINCT et `opened`, trois `evidence_changed`, `evidence_refreshed` pour le conflit multi-publications.
+- Exécution réussie sur une base fraîche migrée à 0020. Aucune mutation de la base active ni collecte HTTP externe.
+
+### Pagination indépendante des tentatives d'acquisition dans le détail
+
+- Le repository `MatchResolutionAcquisitionAttemptRepository` expose désormais `list_for_case(case_id, limit, offset)` et `count_for_case(case_id)`. Le tri reste chronologique (`started_at`, `attempt_id`) et la requête est bornée à 100 éléments par page.
+- `GetMatchResolutionCaseDetailQuery` accepte `attempt_limit` (1–100, défaut 100) et `attempt_offset` (0–10000, défaut 0), indépendamment des paramètres de pagination de l'historique.
+- Le résultat applicatif valide le nombre total, la taille de page et l'appartenance de chaque tentative au dossier demandé. Le cas d'usage charge la page puis le total dans la même unité de travail en lecture seule.
+- La réponse HTTP ajoute `acquisition_attempt_total_count`, `attempt_limit` et `attempt_offset`. Les tests valident les pages vides avec total non nul, les paramètres hors limites, le total inférieur à la page et les tentatives appartenant à un autre dossier.
+- Le budget d'acquisition par dossier vaut 12 par défaut mais reste configurable via `MatchResolutionAcquisitionBudget`; le plafond HTTP de 100 ne dépend pas de ce budget.
+- Tests ciblés de la dernière tranche : 48 réussis. Vérification globale `./scripts/quality/check_all.sh` : 1032 passed, 12 skipped, couverture 88.00 %, Ruff propre, Pyright strict (`0 errors, 0 warnings, 0 informations`) et migrations Alembic upgrade/downgrade hors ligne validées.
+- Smoke PostgreSQL final réussi sur une base fraîche migrée jusqu'à 0020 : cycle DISTINCT résolu et conflit interne non résolu avec historiques exacts ; suppression automatique de la base, du rôle et de l'image temporaires.
+- Commits de la dernière extension : `2edcb97` (contrats paginés), `5a5d5be` (service), `583435e` (API), `cdd13da` (documentation). Commits précédents de la persistance paginée : `b8907b7` et `4b01ed2`.
+
+
+## 27 décembre 2026 — snapshots d'évaluation complets dans la timeline de rapprochement
+
+- Le port `OpportunityMatchEvaluationRepository` expose `get_many_by_ids`. L'adaptateur PostgreSQL charge les évaluations en une requête `IN`, puis restaure strictement l'ordre des identifiants demandé et préserve les occurrences répétées. Une référence manquante produit une `PersistenceMappingError` explicite ; une liste vide ne déclenche aucune requête.
+- Le cas d'usage détail charge les évaluations historiques dans la même unité de travail que les révisions, sans recalcul, mise à jour ou modification de l'évaluation courante.
+- Le résultat applicatif associe chaque révision à exactement une évaluation, vérifie la correspondance d'identifiants, l'ordre croissant des révisions et l'identité de la paire de snapshots source/canonique. Un historique incomplet ou croisé est rejeté.
+- L'API renvoie désormais chaque `history[].evaluation` avec le snapshot candidat, versions, méthodes et score de récupération, statut, résultat proposé, version de la politique, date, justification, nombre de publications comparées et références de preuve.
+- Tests ciblés : 83 réussis, Ruff propre et Pyright strict à zéro erreur. Le smoke PostgreSQL éphémère vérifie les identifiants et contenus d'évaluation pour les parcours initial, READY, résolu et conflit interne.
+
+Commits de cette tranche : `3017a15` (port d'accès par IDs), `520bdd7` (adaptateur batch), `87bc6c8` (tests persistence), `cd3afcc` (contrat de détail), `0c3ad21` (cas d'usage), `b76a686` (schémas API), `6d88566` (mapping route et tests API).
+
+### Validation globale après ajout des snapshots historiques
+
+- `./scripts/quality/check_all.sh` : 1039 tests passés, 12 tests PostgreSQL dédiés ignorés faute de `EVENTLINK_TEST_DATABASE_URL`, couverture 88.02 %.
+- Ruff lint : propre ; Ruff format : 403 fichiers déjà formatés ; Pyright strict : 0 erreur, 0 avertissement, 0 information.
+- Alembic : génération SQL complète upgrade/downgrade validée jusqu'à 0020.
+- `scripts/development/smoke_matching_pipeline.sh` : succès (code 0), historique détaillé des évaluations vérifié sur PostgreSQL temporaire ; base, rôle et image temporaires nettoyés.
+
+
+## 27 décembre 2026 — traçabilité source des évaluations de rapprochement
+
+- Le repository d'assertions expose list_assertions_by_ids : chargement groupé des identifiants exacts référencés dans la base d'une évaluation, rattachement des observations source_evidence, ordre d'identifiants conservé, doublons éliminés et références absentes rejetées explicitement.
+- Le repository catalogue expose get_versions : lecture groupée des couples (source_item_id, version) et restitution dans l'ordre demandé. Le détail ne consulte jamais le pointeur de version courante pour reconstruire une preuve historique.
+- L'unité de travail de rapprochement partage désormais la même session SQLAlchemy avec les repositories d'assertions et de publications. Le cas d'usage assemble l'évaluation courante et chaque évaluation historique avec ses assertions et leurs publications sources dans la même transaction en lecture seule.
+- Le contrat applicatif MatchResolutionCaseAssertionDetail vérifie l'égalité exacte entre les identifiants/version de l'assertion et ceux de la publication. Le résultat vérifie également que les traces correspondent exactement aux IDs des bases courante et historiques.
+- GET /api/v1/admin/match-resolution-cases/{case_id} renvoie current_assertions et history[].evaluation.assertions. Chaque assertion comprend la valeur, le champ, le statut explicite/inféré, le score de confiance, les versions d'extraction, la source exacte (titre, URL, connecteur, dates et fingerprint) et les observations (locator, valeur observée, citation et date de capture).
+- Le contenu intégral normalisé, les payloads bruts du fournisseur et les références internes de stockage brut ne sont pas exposés. Une assertion ou une version source manquante déclenche une erreur d'intégrité au lieu de fournir une trace partielle.
+- Tests ciblés ajoutés pour l'ordre de lecture, les références répétées, les observations exactes, les références manquantes, le rattachement à la source et le schéma HTTP. Validation globale finale après les garde-fous de traçabilité : 1048 tests réussis, 12 tests PostgreSQL dédiés ignorés, couverture 88,07 %, Ruff propre, Pyright strict sans erreur, DDL Alembic upgrade/downgrade validé.
+- Le smoke PostgreSQL éphémère a ensuite été étendu pour appeler le cas d'usage complet de détail dans les deux scénarios réels du pipeline. Il vérifie l'alignement exact des IDs d'assertion avec chaque base d'évaluation, la récupération de la publication immuable attendue et le rattachement des observations à la bonne version : 2 traces courantes et 4 historiques pour le dossier résolu, puis 2 traces courantes et 4 historiques pour le dossier en conflit interne. Base, rôle et image temporaires supprimés automatiquement.
+- Les tests PostgreSQL d'intégration autonomes restent conditionnés à EVENTLINK_TEST_DATABASE_URL pointant vers une base dédiée suffixée _test.
+
+
+
+## 27 décembre 2026 — évaluations complètes des champs dans la trace de rapprochement
+
+- Ajout du type domaine immuable SourceFieldAssessment, qui lie chaque outcome (EXPLICIT, INFERRED, MISSING, CONFLICTING) à son source_item_id, sa version de publication, ses versions analyzer/prompt/schema et son horodatage assessed_at. Les assertions contenues doivent appartenir exactement à ce lot.
+- Le repository SqlAlchemySourceAssertionRepository.list_field_assessments_by_assertion_ids déduit les lots depuis les IDs de preuve, charge toutes leurs évaluations et toutes leurs assertions/evidence avec un nombre fixe de requêtes (quatre au maximum, hors liste vide). L'ordre des lots suit les références demandées ; les champs restent ordonnés par chemin. Les références d'assertion absentes échouent fermé.
+- Le cas d'usage associe les évaluations de champs au snapshot courant et à chaque évaluation historique par la clé exacte du lot d'extraction. Les versions et résultats historiques ne sont pas remplacés par les valeurs d'une extraction plus récente.
+- GET /api/v1/admin/match-resolution-cases/{case_id} expose current_field_assessments et history[].evaluation.field_assessments, avec chemin, statut, raison, IDs d'assertion, versions d'extraction, date d'évaluation et provenance de la publication immuable. Les champs MISSING restent visibles avec leur raison ; les conflits restent identifiables par les assertions divergentes.
+- Aucun schéma SQL ni migration n'est nécessaire : les évaluations de champ étaient déjà persistées dans source_field_assessments. Aucun contenu brut du fournisseur ou document normalisé complet n'est ajouté à la réponse.
+- Tests ajoutés pour l'intégrité du lot domaine, lecture groupée PostgreSQL, ordre, doublons, champs manquants, conflits, références absentes, contrat applicatif et réponse HTTP. Le smoke PostgreSQL éphémère contrôle désormais l'alignement des lots et les invariants MISSING/CONFLICTING sur les flux résolu et conflit interne.
+
+
+## 27 décembre 2026 — console web de supervision des rapprochements
+
+- Ajout d'une console statique sans framework ni dépendance externe, servie par FastAPI à /admin/match-resolution-cases/. Les ressources sont embarquées dans le package Python et donc incluses dans l'image API construite depuis backend/src.
+- La file utilise GET /api/v1/admin/match-resolution-cases/open avec recherche locale, filtre par état, sélection d'un dossier, pagination et actualisation manuelle. Le détail consomme l'endpoint propriétaire existant en lecture seule.
+- L'écran affiche les états de dossier et d'évaluation, la justification, les évaluations de champs et leur statut explicite/inféré/absent/contradictoire. Les assertions de chaque champ sont intégrées à la réponse, même lorsqu'elles ne sont pas citées dans la base de preuve de rapprochement ; leurs valeurs, confiances, règles d'inférence, observations et citations restent consultables. L'historique conserve les mêmes informations pour chaque snapshot.
+- Le jeton Bearer est saisi dans un champ de type password, conservé uniquement dans l'état JavaScript de l'onglet et supprimé à la déconnexion. Aucun localStorage, cookie applicatif, paramètre d'URL ou appel de mutation n'est utilisé. Les erreurs d'autorisation réinitialisent la session.
+- Les contenus dynamiques sont insérés via textContent et les liens de publication n'acceptent que HTTP/HTTPS, avec noopener noreferrer. La mise en page est responsive et distingue visuellement les champs manquants et contradictoires.
+- Tests ajoutés pour le service statique page/JS/CSS et pour la réponse API qui inclut assertions et observations imbriquées au niveau de chaque champ. Le test de persistance exerce explicitement les deux valeurs d'un champ contradictoire.
+
+
+## 27 décembre 2026 — connexion OIDC PKCE de la console propriétaire
+
+- L'API expose `GET /api/v1/auth/owner-console-config` avec les seules coordonnées publiques du client (authorization URL, token URL, client ID et scopes). La réponse est `no-store` et ne révèle ni issuer, audience, JWKS ni secret client. Si OIDC n'est pas configuré, la route indique explicitement que le mode manuel reste disponible.
+- La console démarre Authorization Code + PKCE S256, génère un `state` cryptographiquement aléatoire, conserve uniquement le `code_verifier` et le `state` transitoires dans `sessionStorage`, puis les supprime dès le retour. Le code de callback est retiré de l'URL avant tout appel réseau et la politique Referrer est `no-referrer`.
+- L'échange utilise `application/x-www-form-urlencoded`, sans cookies ni secret client. Le jeton d'accès est gardé uniquement en mémoire JavaScript ; les appels à l'API restent Bearer et sont soumis à la validation JWT/JWKS et à l'identité propriétaire déjà en place. La déconnexion vide la session et les données affichées.
+- Le mode de saisie manuelle du Bearer reste accessible uniquement si la configuration OAuth complète est absente. Aucun contrôle de mutation, renouvellement de jeton ou stockage durable n'est ajouté.
+- Configuration ZITADEL requise : enregistrer l'URI exacte `http://127.0.0.1:8100/admin/match-resolution-cases/` comme redirect URI additionnelle et l'origine exacte `http://127.0.0.1:8100` dans Additional Origins (CORS). Les URLs de production doivent être ajoutées explicitement ; aucun wildcard n'est requis.
+- Les tests vérifient l'état OIDC désactivé, l'exposition exclusive des paramètres publics, les en-têtes anti-cache, les éléments PKCE, l'absence de `localStorage` et la politique Referrer. Le flux OAuth réel reste à valider après enregistrement de l'URI et de l'origine dans la console ZITADEL.
+
+
+## 27 décembre 2026 — refonte de la console et diagnostic de la file de rapprochement
+
+- Refonte visuelle de la console de supervision : navigation latérale compacte, en-tête de supervision, indicateurs de file, panneau d'accès propriétaire discret, file de travail plus lisible, panneau d'analyse hiérarchisé et adaptation mobile. Aucun framework ni dépendance externe ajouté.
+- Les indicateurs distinguent le total serveur (dossiers ouverts) des répartitions calculées parmi les résultats chargés ; l'interface ne présente pas ces répartitions comme des totaux globaux.
+- Correction du retour de lecture : une erreur HTTP lors du chargement de la file ne peut plus être remplacée par un message vert de connexion réussie. Les compteurs affichent tiret tant que la lecture API n'a pas réussi ; un panneau d'erreur distinct conserve la session propriétaire si la seule lecture métier échoue.
+- Diagnostic en lecture seule de la base active le 27 décembre : alembic_version = 0010_application_fields. Les tables opportunity_match_resolution_cases et opportunity_match_resolution_case_revisions ne sont pas présentes, alors que la branche de migrations de supervision commence à 0015 et converge jusqu'à 0020. La base contient 38 690 candidats, 35 322 décisions et 803 opportunités canoniques, mais les tables de file de revue ne sont pas encore installées.
+- Aucune migration, écriture SQL ni modification de données n'a été exécutée sur la base active. La mise à niveau du schéma doit être décidée et planifiée séparément.
+
+
+## 27 décembre 2026 — migration contrôlée de la base active vers Alembic 0020
+
+- La base PostgreSQL `eventlink` a été vérifiée à `0010_application_fields`, puis mise à niveau avec le service ponctuel `docker compose run --rm --no-deps migrate`. Alembic a appliqué les deux branches issues des révisions `0011`, leur fusion `0017`, puis les révisions `0018`, `0019` et `0020` jusqu'à `0020_match_resolution_acquisition_rotation (head)`.
+- Avant migration, une archive custom a été créée hors du dépôt : `/media/richnel/Richnel_disque/Backups/EventLink/eventlink-pre-0020-2026-12-27.dump` (7,9 Mo). SHA-256 : `633f11c4bfb5e333eb3a3d3fa593398bad51428004a66acc6883ca6a2314259f`.
+- L'archive a été restaurée intégralement dans un conteneur PostgreSQL 18.7 isolé. La restauration a confirmé `0010_application_fields`, 38 690 candidats, 35 322 décisions et 803 opportunités canoniques, puis le conteneur temporaire a été supprimé.
+- Après migration, `alembic_version` vaut `0020_match_resolution_acquisition_rotation`, `version_num` est `VARCHAR(128)` et les huit tables de revue/évaluation/acquisition attendues existent. Les volumes historiques restent 38 690 candidats, 35 322 décisions et 803 opportunités canoniques.
+- Les tables `opportunity_match_evaluations`, `opportunity_match_resolution_cases` et `match_resolution_acquisition_attempts` sont encore vides. C'est cohérent avec le pipeline : les évaluations et dossiers sont créés lors du traitement d'une publication source et de ses candidats, pas par la migration. Aucun backfill des 38 690 candidats ni aucune acquisition externe n'a été lancé.
+- Contrôles post-migration : migration `head` confirmée, API `/health/ready` répond `{"status":"ready"}`, PostgreSQL, RabbitMQ, API, worker et scheduler restent `running`. Aucun processus applicatif n'a été redémarré.
+- Le nouvel artefact `eventlink-opportunity-agent:local` a été construit pour exécuter le service de migration. Le conteneur API déjà en cours conserve encore son image précédente ; le déploiement de la nouvelle interface/code API reste une opération séparée.
+
+
+## 27 décembre 2026 — typographie de la console et préparation du backfill historique
+
+- La console de rapprochement a été agrandie de manière cohérente : 72 déclarations de taille de texte relevées, plus aucune taille inférieure à 11 px, textes courants et preuves entre 12 et 15 px, boutons et champs portés à 42 px de hauteur, focus clavier visible et respect de `prefers-reduced-motion`.
+- Le repository des candidats expose désormais une pagination keyset stable par UUID, bornée à 100 éléments, pour les travaux de maintenance. La pagination restitue le curseur `candidate_id` avec le candidat reconstruit et évite les offsets instables.
+- Ajout du CLI `python -m opportunity_agent.maintenance.backfill_match_evaluations`. Le mode par défaut est en lecture seule ; `--apply` est nécessaire pour écrire. Les passes sont bornées (5 000 maximum par invocation, 100 maximum par page), reprenables via `--after-candidate-id`, fingerprint-idempotentes et utilisent les cas d'usage de matching existants.
+- Le backfill ne contacte aucun connecteur et n'écrit aucune décision de rapprochement. Il persiste seulement les évaluations et synchronise les dossiers dont le statut est conflit, incertain ou preuve insuffisante. Les références source absentes ou multiples sont comptées comme ignorées.
+- Tests ciblés : 51 réussis (maintenance CLI, repository matching et persistance). Le premier aperçu réel reste à faire avant toute écriture historique.
+
+
+### Ajustement du parcours du backfill après le premier aperçu réel
+
+- Le premier dry-run sur les 25 plus anciens UUID de candidat a produit 25 `stale_candidate`. Les tables sont restées inchangées : 0 évaluation, 0 dossier, et aucun changement du nombre de décisions pendant le test.
+- Le CLI parcourt désormais les UUID les plus récents en premier par défaut, avec pagination descendante et curseur reprenable. `--oldest-first` permet de revenir explicitement au parcours chronologique initial.
+- Aucun backfill en écriture n'a été lancé.
+
+### Deuxième aperçu historique et déploiement typographique
+
+- Aperçu en lecture seule des 250 candidats suivants, parcourus en UUID décroissant après le premier lot récent : 250 évalués, dont 246 `decisive_distinct` et 4 `stale_candidate`. Aucun conflit interne, aucune incertitude et aucune preuve insuffisante ; 0 dossier de revue ne serait ouvert par ce lot.
+- Avant/après l'aperçu : `opportunity_match_evaluations` = 0, `opportunity_match_resolution_cases` = 0 et `opportunity_match_decisions` = 35 580 aux deux mesures. 0 écriture de décision et 0 requête vers des sources externes.
+- L'API a été reconstruite puis seul le conteneur `api` a été recréé. Le nouveau CSS lisible est servi en HTTP 200 (22 336 octets) ; HTML et JS HTTP 200 ; OIDC activé, route propriétaire protégée (401 sans jeton). PostgreSQL, RabbitMQ, worker et scheduler sont restés en fonctionnement.
+
+
+## 27 décembre 2026 — validation du pipeline réel et couverture historique complète
+
+- Diagnostic du backfill en lecture seule sur 40 135 candidats, y compris 911 candidats apparus après la première frontière et 301 candidats générés plus tard. Résultat calculé : 10 640 `decisive_distinct` et 29 495 `stale_candidate`. Le dernier curseur ne laissait aucun candidat supplémentaire dans la plage observée. Aucun `--apply`, aucune évaluation insérée/réutilisée par le backfill, aucune décision écrite et aucun appel de source externe.
+- Instantané actif : 803 publications source, 2 750 versions, 3 618 observations, 26 650 évaluations de champs, 26 385 assertions et preuves, 803 opportunités canoniques, 2 014 liens source-canoniques, 40 135 candidats, 1 355 évaluations persistées, 36 756 décisions persistées et aucun dossier de supervision ouvert.
+- Le connecteur actif observé est `grants-gov-api-v1`. L'autorisation Grants.gov est APPROVED/ENABLED (version 3). Brave Search API et `zitadel-auth-check` restent REVIEW_REQUIRED.
+- Trace métier vérifiée en PostgreSQL : Grants.gov « NEA Research Grants in the Arts, FY 2028 », identifiant externe 364364, version source 4. La version contient 12 assertions explicites, 12 preuves, 13 évaluations de champs, un lien canonique et six candidats sur des versions canoniques courantes. Les six candidats ont une évaluation `decisive_distinct` et des décisions `distinct_opportunity` persistées.
+- Les 46 événements de changement de preuve avaient tous un `processed_at` renseigné (zéro en attente). L'événement de la version 4 de la publication NEA sélectionnée est lui aussi traité.
+- `smoke_matching_pipeline.sh` réussit sur PostgreSQL éphémère : scénario DISTINCT résolu et scénario INTERNAL_CONFLICT maintenu en attente sans décision contradictoire. `smoke_rabbitmq_worker.sh` réussit sur le clone isolé `eventlink_upgrade_test` (révision 0020, zéro dossier préexistant) : worker Dramatiq prêt, message publié puis confirmé traité, queues principale/différée/dead-letter présentes. Le clone a conservé ses compteurs.
+- `check_all.sh` : 1 064 tests réussis, 12 tests PostgreSQL dédiés ignorés faute d'URL. Les 12 tests PostgreSQL ont ensuite été exécutés séparément sur une nouvelle base `*_test` : 12 réussis. Total de ces deux exécutions : 1 076 tests réussis, aucun échec. Couverture du run global 87,61 %, Ruff propre, 408 fichiers formatés, Pyright strict sans erreur/avertissement/information et DDL Alembic upgrade/downgrade validé jusqu'à 0020.
+- Toutes les ressources jetables des tests ont été supprimées. Le smoke RabbitMQ a révélé que son image `eventlink-opportunity-agent:smoke` n'était pas retirée par le trap ; l'image a été supprimée manuellement après le run et le trap a été corrigé pour les exécutions futures. L'API active restait `ready`.
+- Les services applicatifs sont restés actifs pendant les diagnostics. Les compteurs persistés ont pu évoluer indépendamment du backfill ; les compteurs calculés par le dry-run ne doivent pas être confondus avec les évaluations écrites par les workers.
+
+Rapport détaillé : `docs/development/live-pipeline-validation-2026-12-27.md`.
+
+Commits : `30e5ad7` (nettoyage de l'image RabbitMQ smoke), `a19fd7a` (rapport de validation). Aucun push ni PR.
+
+
+## 27 décembre 2026 — frontière stricte du contrat public du catalogue EventLink
+
+- Les quatre schémas de réponse du catalogue Agent (preuve de classification, classification, fiche et page) refusent désormais les propriétés inconnues avec `extra="forbid"`, en cohérence avec les modèles publics stricts du consommateur EventLink.
+- La route ne sérialise plus directement l'objet métier `OpportunityClassification`. Le mapper explicite `_classification_response` expose seulement les champs de classification prévus et réduit chaque preuve publique à `field` et `explanation`. Les références internes de provenance (publication, version, assertions et preuves) restent internes au domaine.
+- La documentation `docs/integration/eventlink-current-contract.md` décrit désormais la forme observée du catalogue, les responsabilités de chaque dépôt, les limites de sécurité et les décisions à prendre avant la synchronisation asynchrone.
+- Tests ciblés : 3 réussis sur les schémas catalogue ; la suite API complète compte 67 tests réussis. Elle vérifie le rejet des propriétés inattendues à chaque niveau, l'absence de fuite des références de provenance et la fermeture du schéma JSON/OpenAPI. Ruff lint et format : succès. Pyright strict : 0 erreur, 0 avertissement, 0 information.
+- Limite runtime : cette tranche n'a pas reconstruit ni recréé le conteneur API actif. Le conteneur local peut donc encore servir l'image antérieure ; la nouvelle frontière doit être validée après une reconstruction/déploiement contrôlé et un appel HTTP réel au catalogue. Aucun service n'a été redémarré pendant ce travail.
+
+- Garde-fou OpenAPI ajouté : le JSON Schema de `OpportunityCatalogPageResponse` et chacun de ses modèles imbriqués doivent déclarer `additionalProperties: false`, avec les quatre champs de page obligatoires attendus.
+
+- Recontrôle global après ces changements : `scripts/quality/check_all.sh` termine avec **1 066 tests réussis et 12 tests PostgreSQL ignorés** faute d'URL dédiée ; couverture 87,61 %. Lock, Ruff, formatage (408 fichiers), Pyright strict (0 diagnostic) et génération DDL Alembic upgrade/downgrade jusqu'à 0020 passent.
+
+
+## 27 décembre 2026 — déploiement API-only et vérification HTTP du catalogue
+
+- Reconstruction de `eventlink-opportunity-agent:local` avec le code strict du catalogue, puis recréation du seul conteneur `api` via `docker compose up -d --no-deps --force-recreate api`. Aucun job `migrate` n'a été lancé.
+- Le conteneur API est redevenu `healthy`. `GET /health/ready` répond HTTP 200.
+- Requête réelle `GET /api/v1/opportunities?limit=2&offset=0` : HTTP 200, deux fiches. La page contient exactement `items`, `limit`, `offset`, `has_more` ; chaque fiche respecte les douze champs publics ; chaque preuve de classification ne contient que `field` et `explanation`.
+- Les IDs et heures de démarrage Docker confirment que les conteneurs PostgreSQL, RabbitMQ, worker et scheduler n'ont pas été recréés. Ils continuent à tourner sur leur image précédente ; seul le conteneur API utilise la nouvelle image.
+- Ajout de quatre tests HTTP isolés : accès avec droit de redistribution, refus sans permission, service non configuré et validation des limites de pagination. Tous réussissent ; la suite API complète compte maintenant 71 tests réussis.
+- Pyright strict : 0 erreur, 0 avertissement, 0 information. Ruff et formatage du nouveau test : succès.
+- Le déploiement n'est pas un test complet du proxy EventLink : l'authentification technique entre backends n'est toujours pas présente et le proxy EventLink exige encore un test avec un JWT utilisateur valide.
+
+- Recontrôle global après ajout des tests HTTP catalogue : `scripts/quality/check_all.sh` termine avec **1 071 tests réussis et 12 tests PostgreSQL ignorés** faute d'URL dédiée ; couverture 87,82 %. Lock, Ruff, formatage (409 fichiers), Pyright strict (0 diagnostic) et génération DDL Alembic upgrade/downgrade jusqu'à 0020 passent. Les 12 tests PostgreSQL dédiés avaient réussi séparément sur une base jetable dans le contrôle du 27 décembre.
+
+
+## 27 décembre 2026 — protection Bearer optionnelle du catalogue Agent
+
+- Ajout de `OpportunityCatalogServiceAuthSettings`, qui lit `OPPORTUNITY_CATALOG_SERVICE_TOKEN` en `SecretStr`. Les valeurs vides désactivent le contrôle ; les valeurs non vides doivent compter 32–512 caractères ASCII sans espace.
+- La route `GET /api/v1/opportunities` applique désormais `require_opportunity_catalog_service_token`. Lorsque le secret est configuré, un Bearer manquant ou incorrect reçoit HTTP 401 avant le cas d'usage et toute lecture du dépôt source. La comparaison utilise `secrets.compare_digest` sur les octets ASCII ; les entrées non ASCII sont rejetées proprement.
+- Compose transmet cette variable au seul conteneur `api` ; `.env.example` la laisse vide. Le secret n'a pas été renseigné dans l'environnement actif et le conteneur API n'a pas été recréé pour cette tranche.
+- Tests ajoutés pour le réglage désactivé, la valeur valide, les longueurs/valeurs invalides, la lecture de la variable d'environnement, la désactivation par valeur vide, le Bearer valide/manquant/incorrect, le rejet non ASCII et le refus fail-closed si le bootstrap d'authentification est absent.
+- Vérification ciblée avant le dernier cas fail-closed : **118 tests** dans les suites API et configuration ; après ajout du cas, la suite de routes catalogue compte 8 tests réussis. Ruff propre ; Pyright strict sur les modules de production touchés : 0 erreur, 0 avertissement, 0 information.
+- Limite d'intégration volontaire : les deux appels EventLink — proxy `GET /opportunities` et outil Akin `opportunity_catalog.list` — n'envoient pas encore de Bearer. Ne pas configurer `OPPORTUNITY_CATALOG_SERVICE_TOKEN` avant d'avoir implémenté et testé ces deux clients avec la même valeur secrète. Le dépôt EventLink est resté en lecture seule pendant cette tranche.
+
+- Dernier contrôle qualité global après l'ajout de l'authentification de service optionnelle : `scripts/quality/check_all.sh` a terminé avec **1 081 tests réussis, 12 tests PostgreSQL ignorés** faute d'URL dédiée, couverture **87,88 %**, Ruff propre, 412 fichiers formatés, Pyright strict à 0 diagnostic et DDL Alembic upgrade/downgrade jusqu'à 0020.
+
+
+### Déploiement du garde-fou Bearer en mode désactivé — 27 décembre 2026
+
+- Vérification de la configuration Compose effective sans divulguer le secret : `OPPORTUNITY_CATALOG_SERVICE_TOKEN` est absent/vide (longueur 0).
+- Reconstruction de l'image `eventlink-opportunity-agent:local`, puis `docker compose up -d --no-deps --force-recreate api`. Aucun job Alembic n'a été exécuté.
+- Le conteneur API est redevenu `healthy`; `GET /health/ready` retourne HTTP 200 et `GET /api/v1/opportunities?limit=1&offset=0` retourne HTTP 200 sans Bearer. Le schéma OpenAPI déclare le mécanisme `OpportunityCatalogServiceBearer`.
+- La configuration chargée dans le conteneur confirme `service_token_configured=false`, longueur 0. Le garde-fou est donc déployé mais volontairement inactif ; les consommateurs EventLink actuels restent compatibles.
+- PostgreSQL, RabbitMQ, worker et scheduler n'ont pas été recréés. Ils continuent à utiliser leur image antérieure ; seule l'API a reçu cette nouvelle version.
+
+- Durcissement supplémentaire : l'absence de la variable d'état `opportunity_catalog_service_token` (bootstrap non exécuté) ne désactive plus silencieusement l'authentification ; la route renvoie HTTP 503 avant tout accès au catalogue. Seul l'état explicitement initialisé à `None` signifie que le mode compatibilité est volontairement désactivé.
+- Test dédié : un bootstrap de sécurité absent retourne 503 sans lecture de publications ; les 8 tests de routes catalogue passent après ce changement.
+
+- Validation finale après ce durcissement : `./scripts/quality/check_all.sh` a réussi avec **1 082 tests**, 12 tests PostgreSQL dédiés ignorés faute d'URL, couverture **87,87 %**, Ruff propre, 412 fichiers formatés, Pyright strict à 0 diagnostic et DDL Alembic upgrade/downgrade jusqu'à 0020. La suite ciblée API/configuration compte 119 tests réussis ; la suite de routes catalogue compte 8 tests réussis.
+
+
+### Redéploiement final après le garde-fou fail-closed — 27 décembre 2026
+
+- Nouvelle reconstruction `docker compose build api`, puis recréation de `api` uniquement avec `docker compose up -d --no-deps --force-recreate api`. Aucun job de migration.
+- Vérification effective dans Compose et dans le conteneur : le jeton est toujours vide (non configuré, longueur 0).
+- Après redémarrage : `/health/ready` HTTP 200, catalogue sans Bearer HTTP 200 avec une fiche, schéma OpenAPI `OpportunityCatalogServiceBearer` présent ; le conteneur API est `healthy`.
+- Identifiants et heures de démarrage : PostgreSQL, RabbitMQ, worker et scheduler ont conservé leurs conteneurs et leurs dates de démarrage du contrôle précédent. Seul le conteneur API a changé.
+- Le fail-closed du bootstrap absent est couvert par les tests unitaires HTTP ; en production locale, le bootstrap est bien initialisé et le mode de compatibilité reste volontairement désactivé faute de secret partagé.
+
+
+## 27 décembre 2026 — propagation du Bearer dans les deux consommateurs EventLink
+
+- Le backend EventLink lit maintenant `OPPORTUNITY_AGENT_SERVICE_TOKEN` et centralise les en-têtes du client interne dans `app/services/opportunity_agent_client.py`.
+- Le proxy `GET /opportunities` et l'outil Akin `opportunity_catalog.list` appellent le même helper. Lorsqu'un secret est fourni, les deux envoient `Authorization: Bearer <secret>` ; lorsqu'il est vide, ils préservent le mode de compatibilité sans Bearer.
+- Tests ajoutés pour le helper et la propagation dans les deux consommateurs. Validation ciblée EventLink : 21 tests réussis, un avertissement tiers Starlette/AnyIO ; Ruff ciblé, formatage des nouveaux fichiers, compilation et `git diff --check` réussis.
+- La collecte complète des tests EventLink n'a pas pu être terminée dans l'environnement Python temporaire hors ligne, car `edge_tts` était absent du cache de dépendances. Ce blocage ne touche pas les suites ciblées exécutées.
+- Les deux paramètres de service ont été vérifiés sans divulguer leur contenu : ils restent vides dans les environnements actifs. Aucun secret réel n'a été généré ou écrit ; aucune API n'a été redémarrée pour l'activation.
+- Documentation mise à jour : contrat d'intégration, guide Docker Compose, README backend EventLink et guide d'exécution Akin.
+- Commits EventLink : `4df9707`, `67ffa86`, `ccdf91b`. Aucun push ni PR.
+
+
+### Vérification complète du backend EventLink après réutilisation de son environnement Linux
+
+- L'environnement normal `~/.venvs/eventlink-backend` contient `edge_tts`, contrairement à l'environnement temporaire hors ligne employé pour la première validation.
+- Exécution de l'ensemble `backend/tests` avec autoload des plugins pytest désactivé et plugin asyncio activé : **30 tests réussis, 40 avertissements, aucun échec**, en 12,62 secondes.
+- Les avertissements restants sont des dépréciations (Starlette/AnyIO, `datetime.utcnow()` dans python-jose et configuration de portée de boucle pytest-asyncio). Aucun de ces avertissements ne correspond à un échec de test.
+
+
+## 27 décembre 2026 — connecteur officiel EU Funding & Tenders
+
+- Reprise de la documentation des sources avant implementation. Le flux RSS européen ancien reste écarté ; le connecteur utilise désormais le Search API REST officiel de la Commission (`api.tech.ec.europa.eu/search-api/prod/rest/search?apiKey=SEDIA`). Un nouveau test réel borné depuis le PC a répondu HTTP 200 en moins de deux secondes après l'ancien constat de timeout du 24 décembre.
+- La requête cible les types portail `1` (direct grant topics) et `8` (cascade funding), les états non clos `31094501` / `31094502`, la source `DATASOURCE=SEDIA`, et une seule langue d'index (`en` ou `fr`) afin d'éviter les doublons de traduction. Les types de marchés/external-action hors périmètre ne sont pas ajoutés à ce flux Akin.
+- Le connecteur impose un endpoint HTTPS fixe, POST multipart avec chaque partie JSON typée, aucune redirection (y compris refus explicite des 3xx), 30 secondes maximum, réponse limitée à 5 Mio, pagination bornée, vérification du domaine officiel/identifiant du topic et détection de pagination bloquée. Le libellé de l'organisateur est conservé en assertion uniquement lorsque `caName` est présent. Les états 429, 401/403 et erreurs upstream sont transmis à la gouvernance opérationnelle.
+- L'extracteur déterministe ne demande/persiste qu'une liste blanche de métadonnées courtes et crée des preuves JSON-pointer liées à la version exacte du SourceItem. Les conditions d'éligibilité, les bénéficiaires étudiants, les montants, le cofinancement et l'URL de candidature restent inconnus si l'API ne les fournit pas ; les pages officielles nécessitent la procédure séparée de revue et l'allowlist `ec.europa.eu`.
+- Branchement effectué dans la configuration, le worker de projection/identité, les acteurs de réévaluation et le backfill. La variable Compose est facultative et `.env.example` laisse la source non configurée. Aucun identifiant de source ni autorisation n'a été créé ; l'API, le worker et le scheduler ne l'utilisent donc pas.
+- Gouvernance prévue avant activation : `OFFICIAL_API / DISCOVER`, `STORE_CONTENT` et `ANALYZE_CONTENT` pour `application/json` et le but `opportunity_discovery`; `CHECK_HEALTH` seulement si les contrôles périodiques sont souhaités. La politique de réutilisation de la Commission est CC BY 4.0 pour les contenus détenus par l'UE sauf mention contraire ; droits tiers à vérifier séparément et attribution conservée.
+- Tests créés pour le contrat multipart, langue FR/EN, filtres, pagination, endpoints non officiels, statuts de transport, assertions versionnées, absence d'inférences d'éligibilité, configuration fail-closed, projection canonique et branchement des workers. Les 18 premiers tests focaux ont passé ; une suite étendue de 121 tests a révélé des attentes obsolètes des mocks et la liste de types incorrecte dans un test, corrigées ensuite. Résultats finaux à inscrire après validation étendue et Pyright.
+- Aucun appel de source n'a été lancé via le scheduler, aucune donnée n'a été écrite en base, aucun secret/API token payant, aucune migration ni redémarrage de service. Aucun push ni PR.
+
+
+### Résultat final de validation EU Funding & Tenders — 27 décembre 2026
+
+- Suite ciblée du connecteur, de l'extracteur, de la gouvernance, de la projection, des workers et du scheduler : **126 tests réussis**.
+- `scripts/quality/check_all.sh` complet : **1 123 tests réussis, 12 tests PostgreSQL ignorés** faute de `EVENTLINK_TEST_DATABASE_URL` dédiée ; couverture globale **87,65 %**. Le seuil requis de 85 % est respecté.
+- Dépendances verrouillées ; Ruff lint : succès ; formatage : 434 fichiers déjà conformes ; Pyright strict : **0 erreur, 0 avertissement, 0 information** ; génération DDL Alembic upgrade/downgrade jusqu'à la tête : succès.
+- `docker compose config --quiet` et `git diff --check` : succès.
+- Aucun test n'a écrit dans une base PostgreSQL active. Pas de migration, création de source, authorization approval, ingestion réelle, lancement de scheduler, redémarrage de service, push ou PR.
+
+
+## 27 décembre 2026 — activation opérationnelle EU Funding & Tenders
+
+- Le propriétaire a enregistré puis approuvé la source `01a2b801-67ad-7476-8a49-deb5da6da4ac` (révision de gouvernance 2) avec trois scopes exacts : `OFFICIAL_API / DISCOVER`, `STORE_CONTENT` et `ANALYZE_CONTENT`, tous pour `application/json` et `opportunity_discovery`. Aucun scope de diffusion (`REDISTRIBUTE_CONTENT`) ni de récupération de page officielle n'a été accordé.
+- Le `.env` local ignoré référence la source avec 25 résultats maximum par découverte et 15 secondes de timeout. `docker compose config --quiet` réussit. L'image a été reconstruite, puis seuls `api`, `worker` et `scheduler` ont été recréés ; PostgreSQL, RabbitMQ et le service de migration n'ont pas été redémarrés.
+- Le worker charge maintenant EU Funding & Tenders et Grants.gov ; le scheduler a créé les tâches health/discovery pour les deux sources. L'API EU répond HTTP 200 et l'état opérationnel persistant de la source est `ENABLED` (`eu-funding-tenders-api-v1`, version 2).
+- Première page collectée : 25 source items et 25 versions ; 425 évaluations de champs (250 explicites, 175 manquantes, aucune conflictuelle) ; 250 assertions explicites avec 250 preuves liées ; 25 opportunités canoniques reliées, toutes en statut `CANDIDATE`. Le curseur a été avancé après le pipeline d'extraction et de récupération des candidats de rapprochement. Aucune assertion d'éligibilité, d'éligibilité étudiante, de montant ou de financement n'a été créée.
+- Limite de diffusion identifiée : `bootstrap/opportunity_catalog.py` ne câble actuellement le catalogue `GET /api/v1/opportunities` que sur `settings.grants_gov`; le cas d'usage de lecture exige en outre `REDISTRIBUTE_CONTENT`. L'approbation EU actuelle ne comprend pas ce scope. Une intégration catalogue multi-source et une décision explicite du propriétaire seront nécessaires avant toute exposition à Akin/EventLink. Le contrôle de ce endpoint sans Bearer n'est pas un test de diffusion : l'authentification de service est configurée et protège la route.
+- `ec.europa.eu` n'a pas été ajouté à une allowlist de revue officielle ; aucun GET de page Topic n'a été lancé et aucun jugement d'éligibilité ou de financement n'est inféré. Voir `docs/source-governance/2026-12-27-eu-funding-tenders-activation.md` pour le relevé opérationnel détaillé.
+
+
+## 27 décembre 2026 — catalogue multi-source (implémenté et validé localement)
+
+- Extension du contrat de lecture interne à un tuple d'identifiants de sources configurées. La configuration du catalogue inclut uniquement les connecteurs API officiels JSON Grants.gov et EU Funding & Tenders ; les flux RSS sont exclus, car leur méthode et leur MIME ne correspondent pas à la politique de lecture `OFFICIAL_API / application/json`.
+- Le cas d'usage vérifie `REDISTRIBUTE_CONTENT / application/json / opportunity_discovery` indépendamment pour chaque source. Les sources non autorisées sont exclues de la requête SQL ; une source interdite ne bloque pas les autres. Si aucune source ne possède ce droit, le comportement HTTP 403 existant est préservé et aucune ligne de publication n'est lue.
+- Le dépôt ajoute une requête multi-source avec tri global stable et pagination globale. Le contrat HTTP, les champs EventLink/Akin et la pagination publique restent inchangés.
+- L'attribution publique provient désormais de `required_attribution` dans les métadonnées propres à chaque fiche. Un avis manquant provoque un refus fermé plutôt que l'utilisation accidentelle du texte Grants.gov pour une autre source.
+- Tests ajoutés pour l'exclusion des sources sans droit de diffusion, le refus si toutes les sources sont interdites, les identifiants uniques/non vides, la provenance d'attribution et la liste des seuls connecteurs API éligibles.
+- L'EU Funding & Tenders n'a toujours pas `REDISTRIBUTE_CONTENT` ; aucune modification de gouvernance n'a été faite. Cette tranche n'active donc pas sa diffusion. L'API active n'a volontairement pas été redéployée ; la nouvelle lecture multi-source reste dans les commits locaux.
+- Validation finale : 62 tests ciblés passés ; Ruff lint/format réussis sur les fichiers modifiés ; Pyright strict backend à 0 erreur, 0 avertissement et 0 information ; `git diff --check` réussi. Aucun rebuild ni redémarrage de l'API n'a été effectué.
+- Détail de conception : `docs/integration/multi-source-catalog.md`.
+
+
+## 27 décembre 2026 — noyau du Validation Engine (assessment de preuves v1)
+
+- Ajout d'un statut de validation distinct du cycle de vie canonique et d'un résultat immuable versionné par opportunité, avec résultats par champ et références exactes aux Source Items, assertions et preuves.
+- Première politique déterministe : `UNVERIFIED` sans preuve requise, `PARTIALLY_VERIFIED` si la couverture reste incomplète, `REVIEW_REQUIRED` si un champ critique est absent/inféré/non officiel ou si un conflit non critique subsiste, `CONFLICTING` en cas de conflit critique, `VERIFIED` uniquement si chaque champ requis dispose d'une assertion explicite soutenue par un Source Item explicitement désigné comme autoritaire par l'appelant.
+- Les champs requis/critiques et les IDs de sources autoritaires restent des entrées explicites : aucune autorité n'est déduite d'un hostname ou d'un statut de gouvernance APPROVED. Le moteur ne classe pas la fraîcheur et n'arbitre pas les versions historiques.
+- Tranche limitée au domaine et aux tests unitaires ; aucune persistance, intégration worker/API, transition canonique, diffusion, migration ou redémarrage de service. L'EU reste CANDIDATE sans droit de récupération de page officielle ni de diffusion.
+- Détails et limites : `docs/development/opportunity-evidence-assessment-v1.md`.
+
+
+## 27 décembre 2026 — persistance du Validation Engine et autorité par champ
+
+- Ajout du rule set immuable OpportunityValidationRuleSet : catégorie, version, champs requis et champs critiques. Aucune liste de champs par catégorie n'est activée sans décision explicite ; les profils de production restent à approuver.
+- Correction de la notion d'autorité : elle est maintenant fournie par champ (authoritative_source_item_ids_by_field), jamais globalement. Une source désignée pour le titre n'est pas automatiquement autoritaire pour la date limite, l'éligibilité ou le financement.
+- L'assessment enregistre désormais la catégorie/version du rule set et la version de la politique. Le dépôt SQLAlchemy persiste un snapshot JSONB append-only, rattaché par clé étrangère à la version canonique exacte, avec index d'historique et de statut.
+- Ajout du port/repository, de son branchement dans le Catalog Unit of Work et du cas d'utilisation PersistOpportunityValidationAssessment. Avant écriture, celui-ci vérifie le statut de la catégorie, les liens canonique-source de la version évaluée, les versions de publications, les assertions et les preuves persistées, ainsi que la cohérence de l'autorité déclarée pour chaque champ.
+- Migration Alembic 0021_opportunity_validation_assessments ajoutée et rendue en SQL hors ligne ; elle était la tête après ce jalon. La migration n'a pas été appliquée à la base active. Aucun service n'a été redémarré.
+- Validation ciblée : 66 tests réussis dans les domaines validation, application, persistance et repository catalogue ; Ruff/formatage réussis sur les fichiers touchés. Le contrôle Pyright strict complet est à confirmer avant clôture.
+- Aucune intégration au worker/API, aucun changement de statut canonique, aucune publication ni évolution des permissions des sources. Les opportunités EU Funding & Tenders restent CANDIDATE.
+- Détail : docs/development/opportunity-evidence-assessment-v1.md.
+
+
+## 27 décembre 2026 — autorité de source déclarée par champ dans le registre
+
+- Le registre de gouvernance peut désormais stocker des grants d'autorité facultatifs et versionnés, séparés des permissions techniques d'accès et des hôtes autorisés. Chaque déclaration porte une catégorie, un chemin de champ, une base d'autorité directe (OFFICIAL_ORGANIZER_OR_PROGRAM ou RESPONSIBLE_INSTITUTION) et une référence documentaire HTTPS.
+- Les déclarations sont persistées dans source_authorization_versions.authoritative_fields, tableau JSONB vide par défaut pour toutes les anciennes révisions. Migration Alembic 0022_source_field_authority_grants, en aval de 0021 ; aucune modification rétroactive des autorisations existantes.
+- L'API admin réservée au propriétaire accepte authoritative_fields lors d'une nouvelle approbation et renvoie ces déclarations dans les réponses de registre et d'historique. La suspension/revue conserve la déclaration dans l'historique, mais la politique ne l'utilise que lorsque l'état courant est APPROVED.
+- SourceFieldAuthorityPolicy exige le statut courant APPROVED, une revue déjà effective à la date de l'assessment, une échéance de revue non dépassée et une égalité exacte catégorie/champ. L'évaluation ne transfère jamais l'autorité d'une assertion inférée vers l'assertion explicite d'une autre source.
+- PersistOpportunityValidationAssessment déduit l'autorité du registre courant et relit les révisions sous verrou au cours de la transaction d'écriture. Le flag has_authoritative_explicit_evidence doit correspondre à une déclaration valide sur un fournisseur qui a réellement apporté une assertion explicite du champ.
+- Tests ajoutés pour les grants manquants, mauvais champ/catégorie, source suspendue, revue échue ou future, sérialisation JSONB stricte, route HTTP, historique, et séparation assertion explicite/inférée. Suite consolidée de gouvernance/validation : 291 tests réussis sans avertissement.
+- Aucun grant n'a été ajouté aux sources réelles Grants.gov ou EU Funding & Tenders. Aucune permission d'accès, allowlist, REDISTRIBUTE_CONTENT, ou PUBLIC_WEB_PAGE n'a été modifiée. EU demeure CANDIDATE. Aucun worker/API branché, aucune migration active appliquée, aucun service redémarré.
+- Détail : docs/development/opportunity-evidence-assessment-v1.md.
+
+
+## 27 décembre 2026 — proposition de taxonomie pour les profils de validation
+
+- Inspection de `docs/CONCEPTION_AGENT.md` §5.11 et du flux de projection réel : `OpportunityRelevancePolicy.classify()` produit actuellement huit types ; `ProjectSourceItemOpportunity` transmet directement `opportunity_type` à `CanonicalOpportunity.category`, qui reste une chaîne libre.
+- Distinction documentée entre type détecté, catégorie canonique, facettes transversales (audience/pertinence/éligibilité/financement) et profil de validation versionné.
+- Inventaire des types actuellement émis, des catégories prévues par la conception mais non émises par le classifieur, et des chemins de faits déjà rencontrés dans le code/tests. Les exemples `grant` présents dans certaines fixtures ne sont pas présentés comme une sortie effective du classifieur.
+- Création de `docs/development/opportunity-validation-taxonomy-proposal-v1.md`, explicitement `PROPOSITION / NON APPROUVÉE / NON ACTIVÉE`. Les profils candidats, champs requis/critiques, cycle de vie de registre et critères d'approbation restent à décider. `other_funding` et `unclassified` ne reçoivent pas de profil automatique dans cette proposition.
+- `docs/development/opportunity-evidence-assessment-v1.md` renvoie maintenant vers cette proposition et précise le vocabulaire effectivement émis.
+- Tranche documentaire uniquement : aucune taxonomie imposée au domaine, aucun profil créé ou approuvé, aucun changement de données, migration, permission de source, worker, API, scheduler ou statut de publication. Pas de test applicatif requis pour ces seules modifications Markdown ; `git diff --check` est exécuté avant commit.
+- Commit de la proposition : `ede52cc`. Aucun push ni PR.
+
+
+### Cycle de vie de domaine des profils de validation — 27 décembre 2026
+
+- Ajout de `OpportunityValidationProfileRevision` et `OpportunityValidationProfileStatus` avec les états `DRAFT`, `IN_REVIEW`, `APPROVED` et `RETIRED`. La création produit uniquement un brouillon ; les transitions de soumission, approbation et retrait appendent une révision immuable. L'approbation exige un état `IN_REVIEW` et un horodatage avec fuseau ; le retrait conserve l'horodatage de l'approbation initiale.
+- Les identités de profil et les rule sets restent immuables dans cette première tranche : changer les règles nécessite une nouvelle identité/version. Les transitions interdites, les dates hors ordre, les contextes mal formés et les états d'approbation incohérents sont rejetés.
+- Tests du domaine validation : **29 réussis**. Ruff lint/format : succès. Pyright strict sur le domaine validation : **0 erreur, 0 avertissement, 0 information**.
+- Périmètre limité au domaine : aucune table/repository, migration, route API, configuration propriétaire, intégration assessment/worker ou sélection opérationnelle n'a été ajoutée. Le registre demeure inexistant et aucun profil n'est approuvé/activé.
+
+
+## 27 décembre 2026 — persistance du registre versionné des profils de validation
+
+- Ajout des modèles SQLAlchemy `OpportunityValidationProfileModel` et `OpportunityValidationProfileRevisionModel` : identité catégorie/contexte/version stable, pointeur de révision courante, historique append-only, champs requis/critiques JSONB et preuves de revue/audit.
+- Ajout de la migration `0023_opportunity_validation_profiles`, après 0022. Elle crée les deux tables sans semer de profils, ajoute une FK différée vers la révision courante, et interdit deux profils actuellement `APPROVED` pour la même catégorie/contexte via index unique partiel. Le schéma impose aussi les catégories/contextes normalisés, les tableaux de chemins et le sous-ensemble critical ⊆ required.
+- Ajout du port `OpportunityValidationProfileRepository`, du repository SQLAlchemy et de son exposition dans `CatalogUnitOfWork`. Les lectures distinguent courant/historique et ne sélectionnent que le profil courant `APPROVED` dont l'horodatage d'approbation est antérieur ou égal à l'évaluation. Les écritures initiales acceptent seulement revision 1 `DRAFT` ; les changements verrouillent l'agrégat, vérifient la révision attendue, le statut de transition et l'immuabilité des règles/contexte. Les conflits d'intégrité sont traduits en conflit de profil.
+- Tests ciblés du domaine validation, repository de profil, UOW, assessments et gouvernance source : **114 réussis**. Ruff lint/format sur les chemins modifiés : succès. Pyright strict avec la configuration du projet (`cd backend && .venv/bin/pyright`) : **0 erreur, 0 avertissement, 0 information**.
+- Génération Alembic hors ligne réussie ; `0023_opportunity_validation_profiles` est la tête unique. SQL généré inspecté dans `/tmp/eventlink-validation-profiles-0023-final.sql`. Aucune migration appliquée à la base active.
+- Aucun profil n'a été inséré ou approuvé. À la clôture du seul lot persistence, pas encore de route d'administration ni de liaison au use case d'assessment. Aucun worker, scheduler, transition canonique ou publication n'est connecté. Aucun service redémarré, aucune donnée active modifiée.
+
+
+## 27 décembre 2026 — workflows applicatifs et API propriétaire des profils
+
+- Ajout des commandes/results et du service `ManageOpportunityValidationProfiles` : création DRAFT, soumission IN_REVIEW, approbation après revue, remplacement atomique d'un ancien profil approuvé de même catégorie/contexte, et retrait. Les décisions sont auditées par l'acteur authentifié ; les droits MANAGE, APPROVE et VIEW sont séparés.
+- Ajout des cas d'utilisation de lecture du registre courant et de l'historique append-only. Ils exigent le propriétaire avant d'ouvrir la transaction.
+- Ajout des schémas HTTP stricts, dépendances fail-closed, routes admin et intégration au bootstrap source-governance : GET paginé, GET historique, POST DRAFT, POST submit-for-review, POST approve et POST retire. Les réponses contiennent la règle immuable et ses métadonnées d'audit. L'endpoint crée uniquement des brouillons ; rien n'est préchargé.
+- L'approbation remplace un éventuel profil actif dans la même transaction du Catalog Unit of Work ; l'index SQL unique partiel protège aussi contre les approbations concurrentes. Les routes traduisent les refus propriétaires en 403, les absences en 404, les conflits de versions en 409 et les invariants en 422.
+- Tests additionnels application/API/bootstrap : 18 tests au total sur les workflows et les contrats HTTP ; consolidation domaine + application + persistance + API + bootstrap : **132 tests réussis**. Ruff lint backend global : succès ; les 23 fichiers changés sont formatés. Pyright strict du backend : **0 erreur, 0 avertissement, 0 information**.
+- Migration 0023 reste la tête Alembic et n'a été générée qu'en SQL hors ligne. Aucun profil créé dans la base active. Le use case d'assessment n'est pas encore contraint à résoudre la révision approuvée du registre ; pas de worker, scheduler, endpoint de statut d'assessment, statut canonique ou publication relié. Aucune migration active, aucun service redémarré, aucune donnée active modifiée. Aucun push ni PR.
+
+
+## 27 décembre 2026 — liaison des assessments à la révision exacte d'un profil approuvé
+
+- OpportunityValidationAssessment porte désormais un lien atomique (ID, numéro de révision, contexte) vers le profil exact. Le domaine rejette les liaisons partielles, les identifiants/révisions invalides et les clés de contexte non normalisées. Les anciens snapshots sans lien restent valides à la lecture.
+- OpportunityValidationPolicy.evaluate() accepte une révision de profil approuvée, vérifie le statut, la date d'approbation et l'égalité exacte du OpportunityValidationRuleSet, puis copie le lien dans le snapshot évalué.
+- OpportunityValidationProfileRepository.get_approved_version() résout l'intervalle d'effet d'une révision historique : APPROVED, revue et enregistrement antérieurs ou égaux à l'évaluation, et aucune révision ultérieure déjà entrée en vigueur. La lecture verrouillable de l'agrégat sérialise cette vérification avec une transition concurrente de retrait.
+- PersistOpportunityValidationAssessment refuse désormais toute nouvelle persistance sans profil. Il charge l'ID/révision/contexte exacts dans la transaction finale, vérifie catégorie/version/contexte, couverture de tous les champs requis et indicateurs required/critical de chaque champ, puis continue les contrôles existants de provenance canonique, source-item, assertion, evidence et autorité par champ.
+- Les modèles SQL ajoutent les colonnes de liaison nullable pour compatibilité historique, une FK composite vers la révision exacte et une contrainte qui n'autorise que les trois colonnes toutes nulles (legacy) ou toutes renseignées avec révision positive. Le repository refuse tout nouvel append non lié. Migration 0024_bind_validation_assessments_to_profiles, après 0023.
+- Tests combinés domaine, use cases, profil, persistance, API/bootstrap et gouvernance : **154 réussis**. Ruff lint global backend : succès ; 12 fichiers Python concernés passés au format check ; Pyright strict : **0 erreur, 0 avertissement, 0 information**.
+- Génération Alembic hors ligne : 0024_bind_validation_assessments_to_profiles est la tête unique ; le DDL vérifié porte la FK composite et la contrainte legacy-compatible. La migration n'a pas été appliquée à la base active.
+- Aucun profil initial créé ou approuvé, aucun grant d'autorité ajouté aux sources, aucun worker/scheduler/endpoint de statut d'assessment/publication relié. Aucun service redémarré, aucun déploiement, aucune donnée live modifiée. Aucun push ni PR.
+
+
+## 27 décembre 2026 — analyse de la frontière d'intégration au pipeline de collecte
+
+- Vérification du flux actif dans SourceConnectorTaskService._extract_source_item_assertions(): extraction et persistance du lot d'assertions, projection canonique immédiate, puis traitement des événements ProcessMatchResolutionEvidenceChanges. Le curseur de découverte avance seulement après l'ensemble de ce post-traitement.
+- ProjectSourceItemOpportunity charge les assertions exactes de la version Source Item, classe le titre/métadonnées, puis crée ou révise CanonicalOpportunity dans une transaction. En cas de nouvelle Source Item, list_current_for_source_item() n'est pas une déduplication cross-Source-Item ; le traitement des événements de rapprochement intervient après la projection.
+- Écart avec CONCEPTION_AGENT.md §5.11 : le moteur cible doit évaluer chaque Source Item et produire une décision de validation/déduplication avant que l'Opportunity Engine crée ou révise un objet canonique. OpportunityValidationAssessment, qui porte une FK CanonicalOpportunity/version, ne peut pas être l'agrégat de validation pré-canonique ; il reste un snapshot/audit post-projection.
+- Création de docs/development/validation-engine-pipeline-integration-v1.md : séquence cible, identité proposée de SourceItemValidationAssessment, règles no-profile/retry/cursor/idempotency, transition par étapes et limites explicites.
+- Aucun code worker/projection modifié. Aucun profil seedé ou approuvé. Migrations 0023/0024 offline-only, aucune donnée live ni service touché. Le prochain lot recommandé est Stage A : agrégat de validation Source Item indépendant de CanonicalOpportunity.
+
+
+## 27 décembre 2026 — Stage A : assessment de validation indépendant par Source Item
+
+- Ajout de SourceItemValidationAssessment, un snapshot immuable pré-canonique indépendant de CanonicalOpportunity. Il référence la version Source Item exacte, son source_id, la catégorie candidate/le contexte, les versions analyzer/prompt/schema, la version de gouvernance source, le profil approuvé exact (ID/révision/version), les sorties par champ, les références d'assertions/preuves, les motifs stables, l'horodatage et une clé SHA-256 déterministe.
+- Ajout des résultats ACCEPTED_FOR_DEDUPLICATION, NEEDS_REVIEW, INSUFFICIENT_EVIDENCE et NO_APPROVED_PROFILE. Aucun état REJECTED n'est inventé tant que les rule sets ne portent pas de règles de disqualification explicites. L'acceptation exige une preuve explicite et autorisée pour chaque champ requis et l'absence de conflit ; un champ critique incomplet/non explicite/non autorisé et tout conflit déclenchent la revue.
+- Ajout de SourceItemValidationPolicy, qui réutilise publiquement l'agrégation de preuves par champ partagée avec OpportunityValidationPolicy. La clé d'évaluation inclut la source, la version de contenu, le lot d'extraction, la gouvernance, le profil et les chemins de champs effectivement autorisés ; une expiration d'autorité change donc l'identité du résultat même si le numéro de révision de gouvernance n'a pas changé.
+- Ajout de EvaluateSourceItemValidation et de sa commande/résultat. Le use case exécute dans un même Catalog Unit of Work : lecture verrouillée de la version courante du Source Item, récupération du lot d'extraction exact, lecture sous verrou de l'autorisation source et du profil approuvé effectif, calcul de l'autorité explicite par champ, puis append-or-get du résultat idempotent.
+- En l'absence de profil approuvé, le use case persiste NO_APPROVED_PROFILE comme état durable non accepté ; il ne fabrique ni résultats par champ ni autorité. Un lot d'extraction absent reste une erreur d'ordre/persistance et n'est pas transformé en décision artificielle. La même clé de retry renvoie le résultat existant ; une différence de payload sous la même clé provoque un conflit.
+- Ajout du repository SQLAlchemy append-only et du port : verrou advisory PostgreSQL par clé, index unique, historique par Source Item/version et mapping JSONB strict. Ajout de la lecture list_source_field_assessments() dans le repository d'assertions, qui restitue les statuts et leurs horodatages pour le triplet exact analyzer/prompt/schema.
+- Ajout des repositories source assertions et Source Item assessments à la même Catalog Unit of Work. Les écritures d'évaluation partagent donc la transaction avec la lecture des assertions, de la gouvernance et du profil.
+- La table source_item_validation_assessments référence l'exact (source_item_id, source_item_version), le source_id + révision d'autorisation exacts, et le profil ID/révision exacts ; elle n'a aucune FK vers CanonicalOpportunity. Migration 0025_source_item_validation_assessments, après 0024, générée en SQL hors ligne uniquement.
+- Tests ciblés combinés : **218 réussis**. La suite unitaire complète du backend : **1 290 réussis**. Elle couvre le domaine, le use case, la persistance Source Item, la lecture des assertions, le repository catalogue, le profil approuvé, les assessments canoniques et la gouvernance source.
+- Ruff global backend : succès ; 35 fichiers Python touchés passés au format check ; Pyright strict : **0 erreur, 0 avertissement, 0 information**. Alembic hors ligne : 0025_source_item_validation_assessments est la tête unique et le DDL confirme les clés étrangères source/version/autorisation/profil sans lien canonique.
+- Aucun worker ou projection modifié. Le flux reste extraction → projection canonique → traitement des événements de rapprochement ; le use case Stage A n'est pas encore invoqué automatiquement. Aucun profil approuvé, aucune migration appliquée à la base active, aucune source modifiée, aucun service redémarré, aucun déploiement, aucun push ni PR.
+- Prochaine tranche : Stage B, décision de déduplication pré-canonique CREATE_NEW / LINK_TO_EXISTING / AMBIGUOUS / REVIEW_REQUIRED ; Stage C seulement ensuite pour l'intégration du worker, la gestion du curseur et les retries de bout en bout.
+
+
+## 27 décembre 2026 — reprise de l'élargissement des sources de recherche
+
+- Reprise du chantier sources après vérification de l'historique : aucune nouvelle brique de Validation Engine n'a été commencée. Les sources actives restent Grants.gov, EU Funding & Tenders et le fournisseur Web Tavily ; le connecteur RSS générique existant reste disponible sans activer de flux tiers non autorisé.
+- Vérification PostgreSQL : Tavily est déjà enregistré et `APPROVED` (révision 2) pour le seul scope `SEARCH_PROVIDER / DISCOVER / application/json / opportunity_discovery`. Le conteneur API charge sa configuration keyless et le source id ; le premier smoke live renvoie cinq pistes avec HTTP 200, `persisted=false` et `results_are_verified_opportunities=false`.
+- Raccordement local EventLink/Akin : le `.env` privé d'EventLink contient désormais le base URL Agent, le Bearer de service partagé, l'identifiant de source Tavily et le timeout de 20 s. Le `.env` dans le dépôt EventLink est un symlink ignoré vers `/home/richnel/.config/eventlink/eventlink-backend.env` (fichier `0600`, répertoire `0700`) car le disque externe `fuseblk` ne respecte pas le mode `0600`. Aucun secret n'a été imprimé ou commité.
+- L'appel HTTP réel depuis `_fetch_web_search_leads()` d'Akin a atteint l'API Agent, mais Tavily keyless a ensuite renvoyé HTTP 429. L'état opérationnel courant est donc `RATE_LIMITED` version 7 ; la gouvernance reste `APPROVED`. La politique de gouvernance permet une nouvelle sonde de récupération sur une source `RATE_LIMITED` avec le scope `DISCOVER` approuvé.
+- Orchestration Akin avec simulation contrôlée d'une réponse 429 et appel réel du catalogue : **803** publications Grants.gov chargées, **7** résultats classés, avertissement Tavily conservé et réponse Akin produite. La recherche complémentaire indisponible ne bloque donc pas le catalogue.
+- Correction Akin : `result_summary.source` n'annonce plus la recherche Web comme source de résultats lorsqu'elle a été tentée mais a renvoyé zéro piste. Une fixture isole les tests du binding local de développeur, et un test vérifie le comportement 429.
+- Vérification backend EventLink : **55 tests réussis**, 40 avertissements de dépréciation tiers existants. Commit EventLink `84e30ad fix(akin): report only sources that returned results`.
+- Études de sources : DBAU RSS/WordPress est techniquement accessible mais ses mentions légales interdisent toute reproduction/réutilisation sans accord écrit ; EURAXESS documente un XML d'import vers son propre portail, pas une API publique de lecture ; l'Union africaine et UNESCO demandent une revue spécifique des droits ; NSF possède un RSS officiel mais à portée majoritairement institutionnelle ; NIH NOFO est couvert par Grants.gov à partir de FY2026.
+- Exa offre un palier Starter annoncé à 10 USD de crédits mensuels sans carte, mais ses Conditions (section 4.2(a)) limitent la copie, l'affichage et la redistribution des informations obtenues via ses services sans permission écrite ; non intégré. Serper offre 2 500 requêtes sans carte, mais décrit un usage B2B, des contenus tiers et ne clarifie pas suffisamment le droit d'afficher les résultats dans l'application Akin ; non intégré en attendant une réponse écrite.
+- Dossier de suivi détaillé : `docs/source-governance/2026-12-27-next-source-expansion-assessment.md`. Actualisation de `docs/source-governance/2026-12-27-tavily-search-provider.md`.
+- Commits Opportunity Agent de cette reprise : `b28c3df`, `1e85a93`, `051c73c`, `126ceec`, `74adadf`. Dépôt propre, 208 commits locaux en avance sur `origin/main`. Aucun push/PR, aucune source nouvelle enregistrée ou approuvée, aucune migration, aucun redémarrage ou déploiement.
+
+
+## 28 décembre 2026 — audit consolidé de l’état d’implémentation
+
+- Création de `docs/development/implementation-status-matrix-2026-12-28.md`, matrice de suivi reliant les exigences de `CONCEPTION_AGENT.md` aux modules, tests, états runtime et tâches restantes. Les anciennes étapes de conception restent historiques ; l’étape 5 est bien en cours.
+- Opportunity Agent : arbre de travail propre avant cette tranche documentaire ; 216 commits locaux en avance sur `origin/main`. EventLink : branche `main` à 22 commits locaux en avance, avec 11 fichiers modifiés préexistants ; aucun de ces changements applicatifs n’a été commité dans cette tranche.
+- Vérification runtime locale : PostgreSQL au niveau Alembic `0025_source_item_validation_assessments` ; API, PostgreSQL et RabbitMQ healthy ; worker et scheduler en exécution ; `/health/ready` retourne `ready`.
+- Les statuts courants du registre sont : Grants.gov `APPROVED/ENABLED` ; EU Funding & Tenders `APPROVED/ENABLED` ; Tavily `APPROVED/ENABLED` ; X Recent Search `APPROVED/UNSET` ; Brave `APPROVED/UNSET`. L’approbation ne confère pas automatiquement un droit de redistribution.
+- Tavily : clé API présente dans l’environnement privé et le conteneur API ; l’identifiant de source Akin correspond à celui du registre. Le jeton de service EventLink correspond au jeton catalogue Agent. L’état opérationnel Tavily actuel est `ENABLED` (version 8) ; le `RATE_LIMITED` version 7 est une observation historique. Aucun nouvel appel de recherche Tavily n’a été effectué durant cet audit.
+- EU Funding & Tenders reste exclu du catalogue public faute de `REDISTRIBUTE_CONTENT`. Une lecture catalogue authentifiée locale HTTP 200 a renvoyé 10 fiches sur la page interrogée, toutes issues de Grants.gov.
+- X : le propriétaire a approuvé la source en révision 2 pour le seul scope `SEARCH_PROVIDER / DISCOVER / application/json / opportunity_discovery`. L’état opérationnel reste `UNSET`. EventLink ne configure pas de source X directe et son toggle demeure `false` par défaut. Aucun appel X payant n’a été envoyé.
+- Validation : tests Stage A 9 réussis ; tests offline X provider/configuration/routes 24 réussis ; backend EventLink 60 réussis (40 avertissements tiers) ; Flutter 28 réussis. Le journal précédent mentionne 1 290 tests unitaires Opportunity Agent réussis le 27 décembre ; la suite complète n’a pas été relancée pendant cet audit.
+- L’inventaire confirme que le Stage A est une capacité locale testée mais pas encore appelée automatiquement par le worker. Stage B reste la prochaine tranche ; Stage C raccordera les décisions au pipeline avant projection canonique. Aucun profil de validation catégorie/contexte n’est actuellement approuvé.
+- Le package AI général de l’Opportunity Agent, le moteur de recommandations personnalisées, le RAG et les workflows complets de knowledge assistance ne sont pas encore implémentés. Le chat Akin et son planner côté EventLink sont des composants distincts.
+- Actualisation de `CONCEPTION_AGENT.md`, du plan d’intégration Validation Engine, de la note de statut X et de la note Tavily afin de corriger les états devenus obsolètes.
+- Tranche documentaire uniquement : aucun code applicatif modifié, aucun profil créé/approuvé, aucune autorisation de source étendue, aucun service redémarré, aucun appel X/Tavily lancé durant l’audit, aucun push ni PR.
+
+
+## 28 décembre 2026 — Stage B : décision de déduplication pré-canonique
+
+- Ajout de `SourceItemDeduplicationDecision` et de `SourceItemDeduplicationCandidateEvaluation`, snapshots immuables indépendants de `CanonicalOpportunity`, liés à la version exacte du Source Item et à l'assessment Stage A exact.
+- Ajout des outcomes `CREATE_NEW`, `LINK_TO_EXISTING`, `AMBIGUOUS` et `REVIEW_REQUIRED`, avec raisons stables, version de stratégie et clé d'évaluation SHA-256 déterministe.
+- Le nouveau use case refuse toute recherche de candidats si Stage A n'a pas retourné `ACCEPTED_FOR_DEDUPLICATION`. Les états `NO_APPROVED_PROFILE`, `NEEDS_REVIEW` et `INSUFFICIENT_EVIDENCE` deviennent des décisions durables `REVIEW_REQUIRED`.
+- Recherche pré-canonique de candidats ajoutée au repository de matching. Elle combine les identifiants explicites déclarés fiables par le connecteur avec les signaux de titre/organisateur pour récupérer des candidats. Les signaux de similarité restent non décisionnels : un lien exige un identifiant fiable explicite commun à un seul canonique courant ; un candidat incertain entraîne `AMBIGUOUS` ; une création nouvelle exige l'absence de candidat ou la preuve décisive que chaque candidat est distinct.
+- Lecture des snapshots sources liés au canonique et verrouillage `FOR UPDATE` des opportunités candidates dans un ordre stable. Le use case n'effectue aucune mutation canonique et ne modifie pas le résultat Stage A.
+- Ajout du repository append-only, des snapshots JSONB candidats/preuves, d'un verrou advisory PostgreSQL et de l'idempotence par clé déterministe. Migration `0026_source_item_deduplication_decisions` appliquée à la base Docker Compose locale ; Alembic local à `0026_source_item_deduplication_decisions`. La nouvelle table reste vide à ce stade.
+- La capacité Stage B est implémentée et testée au niveau domaine/application/persistance, mais elle n'est pas encore appelée par `SourceConnectorTaskService`. Aucun profil de validation n'est approuvé dans la base locale (registre des profils vide) ; les évaluations sans profil restent donc non acceptées. L'intégration worker, les règles de curseur/reprise et l'activation par catégorie sont réservées au Stage C.
+- Tests ciblés Stage A/Stage B/matching/domaine/persistance/migrations : **240 réussis** lors du premier regroupement ; après ajout de deux tests directs sur le retry et le conflit d’idempotence du repository Stage B, le sous-ensemble Stage B domaine/use case/persistance compte **18 tests réussis**. Contrôle qualité backend complet `scripts/quality/check_all.sh` : **1 325 tests réussis, 12 tests PostgreSQL dédiés ignorés** faute de `EVENTLINK_TEST_DATABASE_URL` vers une base réservée `_test` ; couverture **86,73 %** (seuil 85 %). `uv lock --check`, Ruff lint, formatage (504 fichiers), Pyright strict (0 erreur/avertissement/information), génération DDL Alembic upgrade/downgrade jusqu'à 0026 : succès.
+- Correction d'un export `XRecentSearchProviderSettings` manquant détecté par Pyright global ; aucun appel au fournisseur X n'a été envoyé. Aucun appel Tavily n'a été déclenché.
+- API, PostgreSQL, RabbitMQ, worker et scheduler sont restés en exécution ; seule la migration one-shot locale a été exécutée. Aucun worker/API/scheduler n'a été redéployé. Aucun profil créé/approuvé, aucune permission source étendue, aucune donnée d'opportunité modifiée, aucun push/PR.
+- Prochaine tranche : Stage C, intégration ordonnée Stage A → Stage B avant `ProjectSourceItemOpportunity`, avec états durables no-profile/review, retries/idempotence, contrôle des curseurs et observabilité. Garder le gate désactivé par défaut et l'activer seulement pour une catégorie possédant un profil approuvé.
+
+
+## 28 décembre 2026 — Stage C : orchestration pré-canonique dans le worker
+
+- Raccordement de `SourceConnectorTaskService` : après l'extraction du lot d'assertions exact, le worker calcule la catégorie candidate avec la même politique et le même lot que le projecteur, puis appelle Stage A et Stage B avant toute projection pour les catégories explicitement activées.
+- Ajout de `ValidationEngineRolloutSettings`. L'allowlist `VALIDATION_ENGINE_ENFORCED_CATEGORIES` est une liste CSV à six catégories (`scholarship`, `fellowship`, `internship`, `training`, `business_support`, `research_funding`) ; vide par défaut. `VALIDATION_ENGINE_CONTEXT_KEY` vaut `general` par défaut. Les wildcards et catégories inconnues sont refusées. Compose transmet les deux paramètres au worker et `.env.example` documente la configuration.
+- Une catégorie non activée conserve le chemin historique de projection avec un log `DISABLED_FOR_CATEGORY` ; ce n'est pas présenté comme une validation réussie. Une catégorie activée sans profil approuvé produit `NO_APPROVED_PROFILE`, puis `REVIEW_REQUIRED`, et aucune projection canonique. Les cas `NEEDS_REVIEW`, `INSUFFICIENT_EVIDENCE`, `AMBIGUOUS` et `REVIEW_REQUIRED` sont durables et n'immobilisent pas le curseur de la page.
+- `CREATE_NEW` utilise le projecteur existant. `LINK_TO_EXISTING` ajoute le Source Item comme provenance via une nouvelle révision canonique, sans écraser les attributs descriptifs du canonique ; le chemin vérifie les versions du Source Item et de la cible sous verrou, et un retry d'un lien déjà commité n'ajoute pas une deuxième révision. Les erreurs techniques et conflits de concurrence continuent d'empêcher l'avancement du curseur.
+- Logs structurés ajoutés pour la catégorie, le résultat et les motifs Stage A/B, les identifiants de décisions, la cible sélectionnée, la création/réutilisation et l'issue de projection. Métriques opérationnelles et dashboard restent à compléter.
+- Tests ciblés : **66 réussis** sur les paramètres de configuration, le classifieur de routage et le worker, dont no-profile/review sans projection, `CREATE_NEW` après validation acceptée, liaison canonique et retry idempotent. Ruff lint/format et Pyright strict : succès, Pyright **0 erreur, 0 avertissement, 0 information**.
+- Contrôle qualité backend final : **1 340 tests réussis, 12 tests PostgreSQL dédiés ignorés** faute de base réservée `_test`, couverture **86,69 %** (seuil 85 %). `uv lock --check`, Ruff lint, formatage (506 fichiers), Pyright strict (0 erreur/avertissement/information), Alembic offline upgrade/downgrade et `docker compose config --quiet` : succès. Les 12 tests PostgreSQL d'intégration restent non exécutés faute de `EVENTLINK_TEST_DATABASE_URL` dédié.
+
+
+## 28 décembre 2026 — Premier profil de validation : scholarship/general (préparation DRAFT)
+
+- Lecture de la taxonomie existante, de `OpportunityValidationRuleSet`, de l'extracteur Grants.gov et de la politique d'autorité par champ. `SCHOLARSHIP` est une catégorie émise par le classifieur. La base locale montre 3 opportunités distinctes représentées par 5 snapshots `SCHOLARSHIP` (sur 1 277 opportunités et 3 006 snapshots toutes catégories confondues).
+- Les exemples réels confirment que le titre `Scholarship` ne suffit pas à établir une candidature individuelle : certaines fiches visent des établissements, d'autres utilisent `Others` et renvoient au texte d'éligibilité. Le profil ne peut pas certifier seul l'éligibilité d'un étudiant.
+- Préparation de `docs/development/validation-profiles/scholarship-general-v1-draft.md` et du payload API `scholarship-general-v1-draft-request.json`. Champs requis : `opportunity.title`, `opportunity.identifier`, `eligibility.applicant_types`, `eligibility.description`. Champs critiques : titre, identifiant officiel et types de candidats. Les dates, montants, modalités, organisateur et URL de candidature ne sont pas obligatoires universellement. Le payload est validé par le schéma Pydantic HTTP.
+- Blocage avant soumission/approbation : le rule set actuel ne vérifie que présence, statut explicite et autorité ; il ne sait pas interpréter sémantiquement `Others`/`Unrestricted`, ni distinguer une mention d'étudiants bénéficiaires d'un droit de candidature individuel. Un contrôle sémantique déterministe versionné et testé est requis.
+- Contrôle distinct des sources : l'autorisation Grants.gov courante (v3) est APPROVED mais possède 0 `authoritative_fields`; toutes les autres sources courantes examinées ont également 0 grant. Aucun grant n'a été ajouté. Le profil ne donnera aucun droit d'autorité.
+- Le profil n'a pas pu être inséré dans le registre PostgreSQL : la route `/api/v1/admin/opportunity-validation-profiles` exige un Bearer JWT vérifié et l'identité propriétaire configurée ; aucun Bearer propriétaire n'est disponible dans la session locale. Aucun contournement par écriture SQL ou création d'un acteur synthétique n'a été utilisé. Le registre demeure à 0 profil. L'URL Swagger locale est `http://127.0.0.1:8100/docs`; une authentification OAuth PKCE par le propriétaire est nécessaire pour envoyer le POST de création DRAFT préparé.
+- Aucun profil soumis/approuvé, aucun gate activé, aucune donnée de source ou d'opportunité modifiée.
+
+
+## 28 décembre 2026 — contrôle sémantique scholarship / scope demandeur
+
+- Ajout de `ScholarshipApplicantScopePolicy` (`scholarship-applicant-scope-v2`) pour distinguer portées individuelles, institutionnelles et génériques/inconnues. Les types `Others`/`Unrestricted` exigent une formulation explicite reliant les individus/étudiants à l'acte de candidature ; les mentions de bénéficiaires seules sont insuffisantes.
+- Intégration à `SourceItemValidationPolicy`, version `source-item-evidence-validation-v3-scholarship-scope`. Les portées institutionnelles et non résolues imposent `NEEDS_REVIEW` avec raisons stables.
+- Ajout de quinze scénarios unitaires (anglais/français, bénéficiaires seuls, candidatures institutionnelles, négations, types ambigus) ; module ciblé : 31 tests passés. Ruff lint/format et Pyright ciblé : succès.
+- Suite complète backend : **1 355 tests réussis, 12 tests PostgreSQL dédiés ignorés** faute de base `_test`. `ruff check .` passe, Pyright global : 0 erreur/avertissement/information, format des cinq fichiers Python touchés et `git diff --check` : succès. Le formatage global détecte une seule migration historique hors périmètre (`0006_source_discovery_cursors.py`), laissée intacte.
+- Profil DRAFT non inséré, aucune approbation/activation, aucun grant d'autorité, aucun redémarrage de service et aucun push.
+
+
+## 28 décembre 2026 — corpus FR/EN et observations Grants.gov de portée des demandeurs
+
+- Le corpus de tests synthétiques est versionné séparément : 49 cas bilingues FR/EN, chacun avec ID, entrée, statut/raison attendus et annotation. Un second corpus distingue trois observations réelles de la base locale issues de Grants.gov (26-503 CyberAI SFS, 25-514 NSF S-STEM, DE-FOA-0002265 UNLP), avec les numéros de notices, URL officielles, champs extraits et extraits d'éligibilité.
+- Les deux premières notices utilisent `Others` mais leur bloc `Who May Submit Proposals` réserve la soumission aux institutions d'enseignement supérieur ; les PI/facultés sont décrits dans une section distincte et ne sont pas les demandeurs officiels. La troisième notice identifie directement les institutions ; son eligibility_text est manquant.
+- `ScholarshipApplicantScopePolicy` reconnaît `Proposals may only be submitted by the following:` dans la section `Who May Submit` et arrête l'analyse avant les sections PI/personnel. Le module ciblé passe 71 tests, incluant les assertions d'unicité des IDs, de version de corpus et de références source.
+- Les trois observations source-dérivées restent un échantillon réduit, principalement américain ; elles ne permettent pas de généraliser aux programmes africains ni de certifier l'éligibilité d'un utilisateur. Aucun DRAFT n'a été créé en base, aucune autorité ajoutée, aucune catégorie activée et aucun push réalisé.
+
+
+## 28 décembre 2026 — rubriques structurées de demandeurs FR/EN
+
+- Ajout de la lecture des sections `Eligible Applicants`, `Who Can Apply?`, `Who May Apply?`, `Candidats admissibles`, `Demandeurs admissibles` et `Qui peut déposer une demande ?`.
+- Filtrage des termes institutionnels employés comme lieu (`enrolled at universities`) ou adjectif (`university students`) pour éviter de classer le lieu d'étude comme demandeur.
+- Extension du corpus synthétique de 39 à 49 cas ; les trois observations Grants.gov restent séparées. Module ciblé : 71 tests réussis.
+
+
+## 28 décembre 2026 — versionnement explicite de la politique scholarship
+
+- Passage de `scholarship-applicant-scope-v1` à `scholarship-applicant-scope-v2` et de `source-item-evidence-validation-v2-scholarship-scope` à `source-item-evidence-validation-v3-scholarship-scope` après les extensions de langage/sections.
+- Ajout de `scholarship_applicant_scope_policy_version` dans la charge de la `evaluation_key` pour que toute évolution de la sous-politique produise une identité d'évaluation distincte. Les assessments existants restent immuables.
+- Test de non-régression vérifiant que la clé change lorsque la version de la sous-politique change. Module ciblé : 71 tests passés.
+
+
+## 28 décembre 2026 — corpus officiel Bénin/Afrique et versionnement scope v5
+
+- Ajout de neuf observations officielles Bénin/Afrique séparées des corpus synthétique et Grants.gov : avis DBAU de bourse chinoise 2027-2028, bourse Chine/OCI, bourses BID 2027-2028, allocations UPB 2026-2027, bourse algérienne 2026-2027 historique, Mastercard Foundation Scholars Program, Erasmus Mundus via Campus France Bénin, Université panafricaine 2026-2027 historique, Mandela Rhodes 2028.
+- Les observations conservent URL/source, date de publication lorsqu'elle est explicite, deadline lorsqu'elle est publiée, disponibilité au 28 décembre 2026, preuve du demandeur et canal réel. Les appels passés sont historiques, les délais non publiés restent nuls, la fenêtre Mandela Rhodes 2028 est planifiée du 9 mars au 14 avril 2027.
+- Extension du vocabulaire aux `applicants`, `ressortissants`, `candidats`, `boursiers` et dépôt de candidature individuel. Correction d'un faux conflit lorsque l'université est seulement l'affiliation de l'étudiant (« étudiants allocataires des Universités publiques »).
+- Versionnement : `scholarship-applicant-scope-v5` / `source-item-evidence-validation-v6-scholarship-scope`. Le module ciblé passe **89 tests** : 55 synthétiques, 3 Grants.gov, 9 Bénin/Afrique et contrôles de provenance, deadline et versionnement.
+- Aucun email, aucune demande ni candidature n'a été envoyé ; aucune modification en base, aucune approbation de profil et aucune activation du gate.
+
+
+## 28 décembre 2026 — extension des observations AIMS, DAAD et AfDB
+
+- Ajout de trois observations au corpus officiel Bénin/Afrique : AIMS AI for Science 2027-2028 (ouverture annoncée 4 janvier 2027, échéance 8 mars), DAAD In-Country/In-Region pour l'Afrique subsaharienne (deadline 21 décembre 2026, historique fermé) et JADS / AfDB (le candidat demande personnellement son admission à l'université partenaire, qui l'évalue et endosse vers l'AfDB ; pas de candidature séparée à la Banque ni d'échéance de programme courant affirmée).
+- Le corpus Bénin/Afrique compte désormais **12 observations** ; les corpus combinés contiennent 55 scénarios synthétiques + 3 observations Grants.gov + 12 observations Bénin/Afrique. Le module ciblé passe **92 tests**.
+- Les références et limites sont documentées dans `scholarship-benin-africa-observations-v1.md`. Aucun profil DRAFT n'est approuvé, aucune échéance n'est inventée, aucune candidature ni demande de bourse n'est envoyée.
+
+
+## 28 décembre 2026 — outil d'audit offline des corpus scholarship
+
+- Ajout de `backend/scripts/validation/audit_scholarship_corpora.py` : vérification des versions, types, IDs uniques, statuts, formes natives applicant_types, URL source/document HTTPS, dates ISO et cohérence calendrier/availability, sans réseau ni base de données.
+- Exécution de référence : 55 scénarios synthétiques + 3 observations Grants.gov + 12 observations Bénin/Afrique, total 70 entrées.
+- Ajout de sept tests pour l'audit positif et les rejets de doublons, dates incohérentes, ouverture programmée sans date, échéance inventée, URL non qualifiée et date de publication invalide.
+
+## 28 décembre 2026 — cohérence ouverture/échéance et dates des sources
+
+- Extension de l'audit offline : ordre date d'ouverture ≤ date limite, date d'ouverture non future pour un appel déjà ouvert ou fermé, date d'ouverture obligatoire pour `scheduled_opening`, `source_date` non postérieure à `observed_at`, URLs de source/document/références secondaires HTTPS pleinement qualifiées.
+- Le module `test_scholarship_corpus_audit.py` passe **11 tests**, dont les cas négatifs sur l'ordre des échéances, la publication future et les URL secondaires mal formées.
+- L'audit des fixtures réelles passe : 55 synthétiques + 3 Grants.gov + 12 Bénin/Afrique = 70 enregistrements.
+
+## 28 décembre 2026 — audit mis à jour après ajout d'un cas multi-sections
+
+- Le corpus synthétique comprend désormais **56 scénarios** ; les corpus Grants.gov et Bénin/Afrique restent à 3 et 12 observations. Le validateur autonome affiche **71 enregistrements**.
+- La politique multi-blocs `Who May Submit` est en v6 / v7 ; module de politique ciblé : **93 tests**. Le module d'audit autonome : **11 tests**.
+- Dernier audit offline : `Scholarship corpus audit passed`, 56 synthetic, 3 grantsgov, 12 benin_africa.
+
+
+## Extension corpus scholarship à l'Afrique de l'Ouest — 28 décembre 2026
+
+Six observations officielles sont ajoutées au corpus Bénin/Afrique : MEXT Japon 2027 pour le Togo, Stipendium Hungaricum relayé par le Federal Ministry of Education Nigeria, bourse Kwara State, Stipendium Hungaricum relayé par la Ghana Scholarships Authority, bourses saoudiennes relayées par le Ghana et appel DAAD/UDS pour le MPhil Agricultural Economics. Les sources, extraits, règles d'éligibilité, canaux de candidature et états temporels sont détaillés dans `docs/development/validation-profiles/scholarship-benin-africa-observations-v1.md`.
+
+Le cas nigérian a conduit à distinguer une date limite qui tombe le jour de l'observation de l'état `open` ou `closed_historical`. Le nouvel état d'audit `deadline_on_observation_date` impose une date limite égale à `observed_at`, avec une échéance explicite ; l'outil ne déduit aucune heure de clôture. Les notices Stipendium Hungaricum gardent distinctes les dates limites des autorités nationales et celles du portail hongrois. La notice Ghana/Arabie saoudite conserve l'indication que le badge de page reste « Open » après la date limite explicite.
+
+Le corpus source-dérivé passe à 18 cas ; le total des trois corpus est 56 synthétiques + 3 Grants.gov + 18 observations officielles = 77. Le module `test_source_item_validation_policy.py` compte 103 tests et `test_scholarship_corpus_audit.py` 15 tests. Quatre commits locaux forment la première partie du lot : `9dc933f` (état d'échéance le jour de l'observation), `5526d56` (six observations source-dérivées), `a1e31bc` (tests de régression), `f8db319` (documentation des sources et dates). Aucun push n'a été effectué.
+
+Les politiques restent `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope`. Le profil `scholarship-general-v1` reste DRAFT, aucun grant d'autorité n'est ajouté, aucun profil n'est approuvé, aucun gate Stage C n'est activé, et aucune modification PostgreSQL ni démarche externe n'est exécutée.
+
+
+## Renforcement des assertions source scholarship — 28 décembre 2026
+
+Quatre tests supplémentaires verrouillent les détails de preuve qui ne doivent pas être aplatis par une mise à jour de corpus : priorité à la date limite explicite lorsque le badge d'une page est périmé (Ghana/Arabie saoudite), séparation entre la date nationale et la date générale Stipendium Hungaricum (Nigeria/Ghana), préservation des catégories et de l'heure MEXT Togo, et double démarche individuelle DAAD + admission UDS. Le module `test_source_item_validation_policy.py` passe désormais **103 tests** ; l'audit des corpus en passe **15**. Les deux modules ciblés réunis donnent **118 tests réussis**.
+
+
+## Extension du corpus officiel GETFund / PWASI — 28 décembre 2026
+
+Deux observations officielles supplémentaires ont été ajoutées au corpus scholarship. GETFund Ghana 2026/2027 documente les bourses locales undergraduate et postgraduate : l'avis du 27 novembre 2026 prolonge explicitement la date limite initiale du 27 novembre au 11 décembre 2026. Le Presidential West African Scholarship Initiative (PWASI) 2026 de la Ghana Scholarships Authority couvre les citoyens des autres États CEDEAO, dont le Bénin, le Togo et le Nigeria (trois places chacun dans l'avis). Le parcours PWASI est multi-étapes : candidature individuelle et demande d'admission au Ghana, présélection par l'autorité ghanéenne, puis nomination/endossement par l'agence nationale ; le délai national indiqué est le 30 août 2026.
+
+Les deux cas sont historiques à l'observation du 28 décembre 2026. Le corpus source-dérivé officiel compte 20 observations ; le total est de 56 cas synthétiques + 3 notices Grants.gov + 20 observations officielles = 79 cas. Le module Source Item ciblé et le validateur offline passent ensemble 120 tests ; l'audit confirme les 79 entrées. Deux commits locaux séparent les données source-dérivées et leurs tests : `5e9bc4f` et `4b9b944`. Les mises à jour documentaires sont ensuite séparées en commits dédiés. Aucun push, aucune écriture PostgreSQL, aucun contact externe, aucun redémarrage de service et aucune activation du profil DRAFT/gate Stage C.
+
+
+## Extension du corpus de bourses multi-pays — 28 décembre 2026
+
+Onze observations officielles ou institutionnelles supplémentaires ont été ajoutées au corpus source-dérivé. Le portail SIGOBS du MESFPT du Burkina Faso affiche cinq voies de candidature individuelles ouvertes pour la session 2026, chacune avec une clôture au 15 janvier 2027 : deux bourses spécifiques (post-primaire et secondaire) et trois bourses d’excellence (formation professionnelle, secondaire et post-primaire). Les formulaires correspondants sont nominatifs et recueillent les données d’identité et de scolarité de l’apprenant.
+
+Deux avis burkinabè supplémentaires du MESRI/DGCOB portent sur les bourses nationales de licence pour les bacheliers burkinabè de la session 2026 : quatre bourses à 2iE et cinq à l’ESMT de Ouagadougou. Le communiqué signé du 26 octobre 2026 fixe le dépôt individuel sur CampusFaso du 27 octobre au 1er novembre 2026 à 23 h 59. Les conditions individuelles (nationalité, premier tour, moyenne minimale, âge, non-salariat et inscription en première année) sont conservées dans les deux observations.
+
+L’avis de l’Université de Kara du 29 avril 2026 relaie les bourses indiennes AYUSH/ICCR pour les étudiants togolais en licence, master ou doctorat, avec candidature personnelle sur le portail A2A et échéance historique au 15 mai 2026. L’appel EISMV signé du 1er décembre 2026 propose douze bourses de master en santé et productions animales ; il réserve explicitement l’éligibilité aux candidats sénégalais et prévoit un dépôt individuel par courriel avant le 15 décembre 2026 à 17 h. Enfin, la page du ministère ivoirien documente deux parcours (bourses en Côte d’Ivoire et hors du pays) avec dossiers individualisés, mais sans appel 2026-2027 daté ni échéance courante ; ces deux cas sont enregistrés comme `programme_guidance_no_current_call`.
+
+Le corpus officiel passe de 20 à **31 observations**. Le total des trois corpus est maintenant **56 scénarios synthétiques + 3 observations Grants.gov + 31 observations officielles = 90 cas**. Le module `test_source_item_validation_policy.py` passe **116 tests** ; `test_scholarship_corpus_audit.py` passe **15 tests** ; les deux modules passent **131 tests** réunis. L’audit autonome confirme les 90 enregistrements et `git diff --check` est propre.
+
+Douze commits locaux ont séparé les ajouts de données, les tests, les fiches sources, les synthèses du corpus, la matrice de statut et le journal d’architecture : `f565203`, `f0dab72`, `b5d0b75`, `ac0f2e9`, `89b0327`, `5a760d3`, `6444640`, `b397bc7`, `c019c6c`, `3ad16a2`, `7af6cfb`, `f4509a2`, puis le présent enregistrement d’architecture `d0d81ee`.
+
+Aucune version de politique métier n’a été changée. Le profil `scholarship-general-v1` reste DRAFT, aucun grant d’autorité n’est attribué et le gate Stage C demeure désactivé. Aucune écriture PostgreSQL, aucun contact externe, aucun redémarrage de service et aucun push Git n’ont été effectués.
+
+
+## Extension Niger / Liberia / Sierra Leone / Guinée — 28 décembre 2026
+
+Huit nouvelles observations source-dérivées portent le corpus officiel scholarship de 31 à **39 cas**. Le Niger est représenté par les 24 concours professionnels du MFPTE pour l’année 2026-2027 : la rectification ministérielle porte le total à 218 places ; la liste des candidats autorisés a été publiée le 22 décembre 2026 ; les épreuves sont reportées au 9 janvier 2027. Le délai de candidature n’étant pas présent dans les pages officielles consultées, il reste nul. Un nouvel état de corpus `application_closed_selection_pending` distingue les candidatures closes et les épreuves/sélections à venir. Son audit exige `selection_event_date` au format ISO et strictement après `observed_at` ; quatre tests vérifient l’état valide, l’absence de date et les dates égales ou passées.
+
+Les cinq autres observations libériennes concernent : Government of Liberia Local Scholarship 2026-2027 avec prolongation du 10 au 30 novembre ; MOA-GVL Agriculture Scholarship, échéance 30 juin ; University of Geneva MEIG 2027-2028 relayé par le ministère de l’Éducation, échéance 15 novembre ; l’annonce de 140 bourses locales pour les classes 2025 et 2026, dont les modalités doivent encore être préparées et qui est donc classée en guidance sans appel ; et la Gbowee Peace Foundation Africa Scholarship, initiative de fondation répertoriée par le portail Youth Employability Zone, avec échéance du 30 novembre. La bourse de la fondation reste explicitement distinguée des programmes gouvernementaux.
+
+La Sierra Leone est couverte par la policy Grant-in-Aid du Ministry of Technical and Higher Education : elle nomme les étudiants sierra-léonais comme demandeurs individuels et décrit un formulaire en ligne et des entretiens, mais ne constitue pas un appel courant daté. La Guinée est couverte par un communiqué du MESRS du 16 novembre 2026 relatif à l’enrôlement biométrique des nouveaux étudiants ; le ministère relie cette formalité individuelle à l’accès à la bourse d’entretien, sans publier d’échéance de candidature autonome.
+
+Les corpus réunis totalisent maintenant **56 scénarios synthétiques + 3 observations Grants.gov + 39 observations officielles = 98 cas**. Le module Source Item compte **124 tests**, le module d’audit offline **19 tests**, et les deux modules passent **143 tests** combinés. L’audit autonome confirme les 98 entrées.
+
+Les commits de cette extension séparent le modèle de statut et ses tests (`47f49ae`, `d45f4de`), les données et les tests de portée (`2972dce`, `551d1ab`), la documentation des sources (`e346d97`), les synthèses de corpus et du profil DRAFT (`cc1fe55`, `a722cc7`), la matrice de statut (`8519523`) et la documentation d’architecture (`cd73fb5`). Le présent commit ajoute le journal d’exécution.
+
+Aucune politique métier de portée n’a changé : `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope` restent courantes. Le profil `scholarship-general-v1` reste DRAFT ; aucun grant d’autorité n’est ajouté ; le gate Stage C reste désactivé. Aucune écriture PostgreSQL, aucun contact externe, aucun redémarrage de service et aucun push Git.
+
+
+## Ajout de l’observation University of Tsukuba PEPP — 28 décembre 2026
+
+Une neuvième observation complète l’extension Niger/Liberia/Sierra Leone/Guinée : l’annonce du Ministry of Education Liberia du 3 novembre 2026 relative au Program in Economic and Public Policy (PEPP) de l’Université de Tsukuba, au Japon, pour la période 2027-2029. L’avis s’adresse aux professionnels libériens et fixe le 15 novembre 2026 comme échéance. La procédure demande à chaque candidat de soumettre personnellement sa demande de bourse en parallèle de sa candidature d’admission PEPP. La page officielle ministérielle ne reproduit pas la fiche détaillée ; aucune condition académique, linguistique ou d’expérience non publiée n’est ajoutée. Cette annonce reste distincte du programme MEIG de l’Université de Genève, lui aussi relayé par le ministère.
+
+Le corpus officiel passe à **40 observations** et le total des trois corpus à **56 cas synthétiques + 3 Grants.gov + 40 observations officielles = 99 cas**. Le module `test_source_item_validation_policy.py` compte **125 tests** ; le module d’audit offline compte **19 tests** ; l’exécution combinée passe **144 tests**. L’audit autonome confirme 56 + 3 + 40 = 99 entrées.
+
+Erratum sur le comptage de cette étape : à la date de rédaction de cette section, le lot comptait **18 commits locaux depuis le checkpoint réel `af11364`**. Le checkpoint `d8d5ad1` appartient à une extension antérieure et ne doit pas servir de point de départ pour ce décompte. Les ajouts de procédure, d’audit et de données sont séparés des tests de régression et des documents de source, de profil, de statut, d’architecture et du journal. Aucun push n’a été effectué.
+
+Aucune politique métier de portée n’a changé : `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope` restent courantes. Le profil `scholarship-general-v1` reste DRAFT ; aucun grant d’autorité n’est attribué et le gate Stage C demeure désactivé. Aucune écriture PostgreSQL, aucun contact externe et aucun redémarrage de service.
+
+
+## Extension Gambie — PMO et National Youth Service Scheme — 28 décembre 2026
+
+Deux observations de programme gambiennes sont ajoutées au corpus. La page Scholarships du Personnel Management Office du Gouvernement gambien donne accès au Government Scholarship Application Form, destiné aux agents publics. Le formulaire L1 recueille les renseignements personnels et de service du candidat (identité, nationalité, ministère/département, poste, numéro de paie, grade, nominations/confirmation et durée avant retraite), les renseignements du programme/université et la justification du lien avec l’emploi. La liste de pièces inclut une recommandation du Head of Department, une admission, une fiche de paie récente et le diplôme le plus élevé. Le formulaire prévoit un engagement de cautionnement gouvernemental et un titre foncier selon ses conditions. Aucune date limite ou fenêtre d’application actuelle n’est publiée sur la page ; l’observation est donc guidance sans appel courant, et vise les fonctionnaires/agents individuellement.
+
+Le National Youth Service Scheme gambien décrit un parcours TVET destiné aux jeunes de 17 à 35 ans : recrutement et sélection, orientation de trois à six semaines, puis formation certifiante de deux ans dans un établissement TVET. Une publication officielle du NYSS indique que 245 jeunes Gambiens (140 femmes et 105 hommes) sont déployés dans les établissements TVET et bénéficient de bourses complètes et d’allocations mensuelles financées par le Gouvernement via le Ministry of Youth and Sports. Les pages institutionnelles décrivent le programme mais ne publient pas de campagne de recrutement ou de deadline actuelle ; l’observation est classée `programme_guidance_no_current_call`.
+
+Le site du Ministry of Basic and Secondary Education référence un formulaire MRC-Holland Foundation Scholarship 2026. Le PDF n’a pas pu être rendu visuellement et les critères/calendrier de l’édition 2026 ne sont pas vérifiables dans les informations accessibles ; la source est explicitement exclue du corpus observé. Les conditions d’une édition antérieure ne sont pas extrapolées.
+
+Le corpus source-dérivé officiel compte désormais **42 observations**. Le total combiné est **56 synthétiques + 3 Grants.gov + 42 officielles = 101 cas**. Le module `test_source_item_validation_policy.py` passe **127 tests** ; `test_scholarship_corpus_audit.py` passe **19 tests** ; les deux ensemble passent **146 tests ciblés**. L’audit autonome confirme les 101 enregistrements.
+
+Les commits du lot depuis le checkpoint réel `af11364` comprennent maintenant **26 commits locaux**, dont le présent commit : neuf observations Niger/Liberia/Sierra Leone/Guinée, l’ajout distinct de Tsukuba, deux observations gambiennes, l’état de workflow sélection-en-attente, leurs tests et les mises à jour séparées des documents de sources, du corpus, du DRAFT, de la matrice, de l’architecture et du journal.
+
+Aucune politique métier n’a changé : `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope` restent courantes. Le profil `scholarship-general-v1` reste DRAFT ; aucun grant d’autorité n’est ajouté ; le gate Stage C reste désactivé. Aucune écriture PostgreSQL, aucun contact externe, aucun redémarrage de service et aucun push Git.
+
+
+## Vérification finale — corpus scholarship 101 cas — 28 décembre 2026
+
+La suite backend complète passe **1 470 tests** ; **12 tests PostgreSQL** sont ignorés parce que `EVENTLINK_TEST_DATABASE_URL` n’est pas configurée vers une base dédiée suffixée `_test`. Aucun test ignoré n’a été contourné par une connexion à la base locale. Les deux modules ciblés de validation scholarship passent **146 tests** ensemble : 127 tests Source Item et 19 tests de l’audit des corpus.
+
+Les contrôles statiques passent sur les fichiers Python touchés : `ruff check` et `ruff format --check` sur `audit_scholarship_corpora.py`, `test_source_item_validation_policy.py` et `test_scholarship_corpus_audit.py`. Pyright global backend rapporte **0 erreur, 0 avertissement et 0 information**. Le contrôle offline du corpus passe et confirme 56 cas synthétiques, 3 observations Grants.gov et **42 observations officielles**, soit **101 cas**. L’API locale répond `{"status":"ready"}` ; `git diff --check` ne détecte aucun problème.
+
+Le lot est constitué de **29 commits locaux depuis le checkpoint `af11364`**, en incluant le présent commit de journal. Les commits séparent le nouvel état de sélection en attente, les règles et tests d’audit, les observations Niger/Liberia/Sierra Leone/Guinée, l’observation Tsukuba, les deux observations gambiennes, les tests de régression et les documents de source, de corpus, de profil DRAFT, de statut, d’architecture et d’exécution.
+
+Le profil `scholarship-general-v1` reste DRAFT ; `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope` restent les versions métier courantes. Aucun grant d’autorité n’a été ajouté, le gate Stage C reste désactivé, aucune écriture PostgreSQL, aucun contact externe, aucun redémarrage de service et aucun push Git n’ont été réalisés.
+
+
+## Extension Mali — 7 observations officielles et campagne CENOU — 28 décembre 2026
+
+Sept observations source-dérivées officielles portent le corpus malien/africain de 42 à **49 enregistrements**. Le communiqué signé de la DGESRS du 14 juillet 2026 pour le Maroc ventile 155 places de licence, 25 de master et 10 de doctorat, soit 190 places ; la date limite était le 24 juillet à 17 h. Le résumé HTML DGESRS n’affiche que 155 bourses, ce qui ne reflète pas toute la répartition du communiqué PDF ; l’annotation du cas conserve explicitement cette divergence. L’appel India-Africa Maitri/ICCR annonce 20 bourses aux ressortissants maliens et une candidature individuelle sur A2A du 27 février au 15 avril 2026. Le communiqué chinois 2027-2028 annonce 22 bourses de master/doctorat ; le Mali propose les 30 meilleurs dossiers au partenaire chinois, qui effectue la sélection définitive ; l’échéance DGESRS est le 11 décembre 2026 à 16 h. Les 30 dossiers proposés ne sont pas comptés comme 30 bourses.
+
+Le programme MOFCOM/CSC 2026-2027 demandait au Mali de soumettre dix dossiers de candidats master/doctorat avec une moyenne générale d’au moins 13,5/20 ; le communiqué ne confirme pas un quota final de dix bourses. Le dépôt à la DGESRS était clos le 8 mai 2026 à 17 h 30. Le communiqué russe de 2025 annonce 300 bourses licence/master/doctorat pour 2026-2027, avec échéance du 26 décembre 2025 à 17 h 30. Il couvre les frais de formation, mais laisse notamment visa, logement, nourriture, traductions/légalisations et assurance médicale à la charge du boursier.
+
+Deux observations CENOU distinguent le programme national général et la campagne des néobacheliers de juin 2026. La guidance générale précise les conditions de la bourse nationale (étudiant malien régulièrement inscrit, moins de 25 ans, matricule national) et le dépôt individuel CENOU/MON CENOU. L’avis officiel du 8 septembre 2026 ouvre les comptes SAMA Money et le dépôt en ligne des demandes de bourse des bacheliers de juin 2026 via MON CENOU. Cet avis ne publie aucune date de clôture ; son état reste `published_deadline_not_stated_on_article`, sans supposer que la campagne soit encore ouverte le 28 décembre.
+
+Le total des trois corpus est **56 scénarios synthétiques + 3 observations Grants.gov + 49 observations officielles = 108 cas**. Le module `test_source_item_validation_policy.py` comprend **140 tests** ; le module d’audit offline **19 tests** ; les deux passent **159 tests ciblés** réunis. Les tests spécifiques protègent la répartition marocaine 155/25/10, la distinction Chine 22 bourses contre 30 dossiers proposés, la distinction MOFCOM dix dossiers contre quota d’attribution non publié, les critères India ICCR, les coûts Russie non couverts et l’absence de deadline CENOU non publiée.
+
+Les commits locaux depuis le checkpoint `e53cbdc` séparent les données, tests, fiches de source, en-tête du corpus, documentation globale, profil DRAFT, matrice, architecture et journal : `9036cca`, `77fe4b4`, `d6e05cc`, `7e30240`, `4006e5e`, `bddcaa3`, `39b0902`, `0890878`, puis le présent enregistrement du journal.
+
+Aucune politique métier n’est modifiée : `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope` restent courantes. Le profil `scholarship-general-v1` reste DRAFT ; aucun grant d’autorité n’est ajouté ; le gate Stage C reste désactivé. Aucune écriture PostgreSQL, aucun contact externe, aucun redémarrage de service et aucun push Git.
+
+
+## Extension Mali — contrôle final et coûts de dossier — 28 décembre 2026
+
+La suite backend complète a été relancée après les derniers changements de données et d’annotations. Résultat : **1 483 tests réussis, 12 tests PostgreSQL ignorés** faute de variable `EVENTLINK_TEST_DATABASE_URL` pointant vers une base dédiée suffixée `_test`. Les tests ciblés de la portée scholarship et de l’audit passent **159 tests** : 140 dans `test_source_item_validation_policy.py` et 19 dans `test_scholarship_corpus_audit.py`.
+
+Les trois fichiers Python touchés passent Ruff et `ruff format --check` ; Pyright backend rapporte **0 erreur, 0 avertissement, 0 information**. Le validateur offline passe et confirme 56 cas synthétiques, 3 observations Grants.gov et 49 observations officielles, soit **108 cas**. L’API locale répond `{"status":"ready"}` et `git diff --check` ne signale aucun problème.
+
+Une relecture des communiqués marocain et MOFCOM a également permis de conserver explicitement les frais de traitement non remboursables de **5 000 FCFA** dans chaque appel, en plus du timbre de 200 FCFA indiqué pour la demande manuscrite dans le communiqué marocain. Des assertions dédiées protègent ces informations, sans les confondre avec les frais d’études couverts par les bourses.
+
+Le lot depuis le checkpoint `e53cbdc` comprend **16 commits locaux, journal compris** : données officielles du Mali, tests de portée et de provenance, fiches source, correction de l’en-tête du corpus, documentation du corpus à 108 cas, mise à jour du profil DRAFT, matrice de suivi, architecture, journal d’exécution, rectification des compteurs de tests et consignation des frais de dossier. Aucun push n’a été effectué.
+
+Le total des corpus reste **56 synthétiques + 3 Grants.gov + 49 observations officielles = 108 cas**. Les versions métier restent `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope`. Le profil `scholarship-general-v1` reste DRAFT ; aucun grant d’autorité n’est ajouté et le gate Stage C reste désactivé. Aucune écriture PostgreSQL, aucun contact externe et aucun redémarrage de service.
+
+
+## Extension Afrique de l’Est — Ouganda et Tanzanie — 28 décembre 2026
+
+Cinq observations officielles supplémentaires sont intégrées au corpus scholarship source-dérivé. Trois sont relayées par le Ministry of Education and Sports de l’Ouganda : Chinese Government Scholarship 2027-2028 (huit places, huit candidats prioritaires au plus dont un seul au premier cycle, cinq dossiers de réserve postgradués ; le candidat soumet sur CampusChina avant le 29 janvier 2027 tandis que la nomination gouvernementale doit parvenir à l’ambassade au 22 janvier), Stipendium Hungaricum 2027-2028 (candidature universitaire et dossier complémentaire au ministère, échéance nationale du 15 janvier 2027) et Mauritius–Africa Scholarship Scheme 2027 (dossier individuel au Consulat mauricien de Kampala avant le 28 février 2027 ; l’avis ne détaille pas la couverture financière, qui n’est pas inventée). Deux observations proviennent du Ministry of Education, Science and Technology de Tanzanie : Stipendium Hungaricum 2027-2028 (portail en ligne exclusivement, 15 janvier 2027 à 14 h CET) et Nagoya University Global 30 2027 (second tour au 21 janvier à 6 h, heure tanzanienne, limité à certains programmes ; la sélection de bourse est distincte de l’admission).
+
+Un avis tanzanien MEIG n’est pas intégré comme appel ouvert. Sa deadline spécifique de demande de soutien financier était le 20 décembre 2026, alors que la demande académique restait ouverte jusqu’au 15 février 2027. Le modèle actuel n’ayant qu’un champ de date limite, ces deux calendriers ne sont pas fusionnés et le cas est exclu de ce lot. Les observations distinguent également les dates de candidature individuelle, les nominations nationales, les shortlists et les décisions d’admission ; les fuseaux horaires sont conservés dans les dates ISO.
+
+Le fichier `backend/tests/fixtures/validation/scholarship_benin_africa_observed_cases.json` passe de 49 à **54 observations officielles**. Les trois corpus comptent désormais **56 scénarios synthétiques + 3 observations Grants.gov + 54 observations officielles = 113 cas**. Cinq cas paramétrés supplémentaires et cinq tests de régression dédiés protègent les parcours et leurs contraintes. Les deux modules de validation passent **150 tests Source Item + 19 tests d’audit = 169 tests ciblés**.
+
+La suite backend complète a été exécutée après toutes les modifications : **1 493 tests réussis, 12 tests PostgreSQL ignorés** faute de `EVENTLINK_TEST_DATABASE_URL` pointant vers une base dédiée suffixée `_test`. Ruff `check` et `format --check` passent sur les deux modules Python modifiés ; Pyright backend indique **0 erreur, 0 avertissement et 0 information**. L’audit offline confirme 113 entrées ; l’API locale répond `{"status":"ready"}` ; `git diff --check` ne signale aucun problème.
+
+La tranche comprend **7 commits locaux depuis le checkpoint `5f6806d`, journal compris** :
+- `0972d5d` — données Ouganda/Tanzanie ;
+- `906542e` — tests des parcours de candidature ;
+- `7c5d129` — fiches de sources, corpus et profil DRAFT ;
+- `88d1872` — documentation d’architecture ;
+- `53a7be5` — matrice de statut et état courant ;
+- le commit de validation complète de la matrice ;
+- le présent commit du journal.
+
+Le profil `scholarship-general-v1` reste DRAFT et non approuvé. Les versions `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope` ne changent pas ; aucun grant d’autorité n’est créé et le gate Stage C reste désactivé. Aucune écriture PostgreSQL, aucun contact externe, aucune candidature soumise, aucun appel de source payant, aucun redémarrage de service et aucun push Git. Le dépôt demeure localement en avance sur `origin/main`.
+
+
+## Extension Kenya / Zambie — huit parcours officiels de bourses — 28 décembre 2026
+
+Huit observations source-dérivées officielles supplémentaires sont intégrées au corpus de portée des demandeurs. Le Kenya est couvert par six parcours : Stipendium Hungaricum 2027-2028 (date limite Tempus au 1er février 2027 à 14 h CET et dépôt distinct au ministère kényan à 17 h EAT), Youth of Excellence Scheme of China 2027-2028 (programme mondial de 200 bourses complètes de master, échéance au 29 mars 2027 à 23 h 59 heure de Pékin, Type A/agence 1563 et pré-admission parmi 92 sous-programmes), bourses gouvernementales chinoises 2027-2028 (15 places, appel historique clos le 18 novembre 2026), Elimu 2027 voie générale (45 points KJSEA en principe et critères de vulnérabilité, clôture du 24 décembre), Elimu 2027 voie réfugiés et communautés d'accueil (Kakuma, Kalobeyei et Dadaab ; seuils propres de 45 points pour les garçons et 36 pour les filles ; même clôture), quatre bourses de médecine à Cuba (KCSE B, âge maximal de 25 ans, passeport de six ans et billet d'avion à financer par le candidat ; clôture du 26 février 2027) et Mauritius–Africa Scholarship Scheme 2027 (15 bourses, service préalable pour postgraduate et dépôt national avant le 23 février 2027 à 17 h EAT). La Zambie est couverte par les bourses TEVET 2027, destinées aux candidats individuellement vulnérables et fermées le 25 décembre 2026.
+
+Les cas distinguent les appels actifs des appels historiques et gardent séparés les parcours généraux et réfugiés d'Elimu. La procédure kényane Stipendium Hungaricum distingue l'échéance du portail international de celle du dossier ministériel. Youth of Excellence reste une offre mondiale, non un quota réservé au Kenya. Les coûts non pris en charge ne sont pas supposés couverts : la notice Cuba demande explicitement au candidat de financer son voyage ; les aides Stipendium Hungaricum ne couvrent pas tous les coûts de vie ; TEVET documente les frais de scolarité et d'examen sans extrapolation à l'ensemble des dépenses.
+
+Le corpus officiel passe de 54 à **62 observations**. Les trois corpus totalisent **56 scénarios synthétiques + 3 observations Grants.gov + 62 observations officielles = 121 cas**. Les tests Source Item passent à **166** ; l'audit offline compte **19 tests** ; ensemble, **185 tests ciblés** passent. Huit régressions dédiées protègent les quotas, les délais, les fuseaux horaires, les conditions académique/sociales et les canaux de candidature.
+
+La suite backend complète termine avec **1 509 tests réussis et 12 tests PostgreSQL ignorés** faute de `EVENTLINK_TEST_DATABASE_URL` vers une base dédiée suffixée `_test`. Ruff `check` et `format --check` passent sur les deux modules Python modifiés. Pyright backend rapporte **0 erreur, 0 avertissement et 0 information**. L'audit offline confirme 121 cas ; l'API locale répond `{"status":"ready"}` et `git diff --check` est propre.
+
+La tranche comprend **8 commits locaux depuis le checkpoint `556d7af`, journal compris** :
+- `d0571c9` — données officielles Kenya et Zambie ;
+- `d9f5a52` — tests de portée et régressions propres aux huit cas ;
+- `82211e4` — fiches de sources, corpus et métriques du profil DRAFT ;
+- `d2882ed` — documentation d'architecture ;
+- `2b8344e` — conservation des compteurs historiques de l'extension Afrique de l'Est ;
+- `17be379` — matrice de statut de l'extension ;
+- `1a838bb` — validation finale dans la matrice ;
+- le présent commit — journal d'implémentation append-only.
+
+Les versions métier restent `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope`. Le profil `scholarship-general-v1` demeure DRAFT, non soumis et non approuvé ; aucun grant d'autorité n'est ajouté et le gate Stage C reste désactivé. Aucun appel de source payant, aucune écriture PostgreSQL, aucun contact externe, aucune demande ou candidature soumise, aucun redémarrage de service et aucun push Git. Le dépôt reste localement en avance sur `origin/main`.
+
+
+## Extension Rwanda / Afrique du Sud / E-JUST — six parcours officiels — 28 décembre 2026
+
+Six nouvelles observations officielles sont intégrées au corpus scholarship. Le Rwanda est couvert par trois appels du Higher Education Council : bourses bilatérales Chine 2027/2028 (dépôt HECMIS au 8 janvier 2027 ; filières scientifiques ; 80 % au Senior Six 2025 pour la licence, Second Class Upper pour le master, bonne mention au master pour le PhD ; les instructions jointes CSC indiquent Type A, code d'agence 6461 et pré-admission universitaire), Stipendium Hungaricum 2027/2028 (licence, master et PhD ; soumission obligatoire sur les deux portails HECMIS et Stipendium Hungaricum avant le 15 janvier ; IELTS 6,5 et recommandation d'employeur sont des avantages, non des exigences minimales), et Mauritius–Africa Scholarship Scheme 2027 (diplôme/licence, MPhil, MPhil/PhD et PhD ; seuils d'âge différenciés ; études à temps plein dans une institution publique mauricienne ; HECMIS au 22 février ; frais de scolarité, contribution aux frais de vie et billet retour économique).
+
+Le programme panafricain E-JUST TICAD9/JICA, relayé par le HEC rwandais, accueille des chercheurs/enseignants ou des personnes susceptibles de le devenir. Il annonce 20 places MSc, 22 PhD et 10 fellowships postdoctoraux distincts, avec scolarité, billet d'avion, logement, assurance médicale et allocation mensuelle ; les candidatures individuelles avec proposition de recherche se ferment le 10 janvier 2027. L'Afrique du Sud est couverte par Funza Lushaka 2027 pour les nouveaux candidats à la formation initiale d'enseignants (citoyens sud-africains de moins de 30 ans, formation et spécialités prioritaires, nouvelle candidature au 31 janvier ; les réinscriptions closes le 30 novembre ne sont pas confondues) et le DSAC Heritage Bursary 2027 (étudiants sud-africains en études patrimoniales, 65 % de résultats minimum, revenu du ménage ≤ R350 000, âge ≤ 40 ans, maximum R110 000 par étudiant, dépôt individuel en ligne avant le 31 janvier).
+
+Les annotations distinguent les dates nationales et internationales, les cursus et fellowships, les seuils par cycle, les dépenses couvertes et les contributions seulement partielles. L'appel Funza conserve séparément le calendrier des nouveaux candidats et des boursiers revenants. L'appel DSAC conserve les plafonds d'hébergement, repas, transport et appareil électronique, sans les convertir en un montant fixe versé en espèces.
+
+Le corpus source-dérivé officiel passe de 62 à **68 observations**. Les trois corpus réunis totalisent **56 scénarios synthétiques + 3 observations Grants.gov + 68 observations officielles = 127 cas**. Les tests Source Item passent à **178**, le validateur offline reste à **19**, pour **197 tests ciblés**.
+
+La suite backend complète passe avec **1 521 tests réussis et 12 tests PostgreSQL ignorés** faute de `EVENTLINK_TEST_DATABASE_URL` vers une base dédiée suffixée `_test`. Ruff `check` et `format --check` passent sur les deux fichiers de test Python modifiés. Pyright backend rapporte **0 erreur, 0 avertissement et 0 information**. L'audit offline confirme 127 cas et l'API locale répond `{"status":"ready"}`. `git diff --check` est propre.
+
+La tranche comprend **7 commits locaux depuis le checkpoint `cf89a6d`, journal compris** :
+- `ee2bbd5` — données Rwanda, Afrique du Sud et E-JUST ;
+- `506fe07` — tests dédiés aux six nouveaux parcours ;
+- `e219ceb` — fiches de sources, corpus et profil DRAFT ;
+- `97c6ed0` — documentation d'architecture ;
+- `134870d` — matrice de suivi de l'extension ;
+- `38f1ec6` — validation finale ajoutée à la matrice ;
+- le présent commit — journal d'implémentation append-only.
+
+Les versions métier demeurent `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope`. Le profil `scholarship-general-v1` reste DRAFT, aucun grant d'autorité n'est ajouté et le gate Stage C demeure désactivé. Aucune écriture PostgreSQL, aucune candidature soumise, aucun contact externe, aucun appel de source payant, aucun redémarrage de service et aucun push Git.

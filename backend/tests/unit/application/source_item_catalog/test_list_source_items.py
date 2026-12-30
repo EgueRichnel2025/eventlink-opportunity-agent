@@ -32,7 +32,7 @@ NOW = datetime.now(UTC)
 
 def authorization_for(operation: SourceOperation) -> SourceAuthorizationRevision:
     """Build one currently reviewed, exact Grants.gov permission."""
-    source = SourceAuthorization.register("Grants.gov Public Opportunities API").approve(
+    source = SourceAuthorization.register("Official public opportunities API").approve(
         scope=ApprovedScope(
             uses=frozenset(
                 {
@@ -64,9 +64,9 @@ class FakeSourceItemRepository:
         self.rows = rows
         self.calls: list[dict[str, object]] = []
 
-    async def list_current_by_source(
+    async def list_current_by_sources(
         self,
-        source_id,
+        source_ids,
         *,
         limit: int,
         offset: int,
@@ -74,7 +74,7 @@ class FakeSourceItemRepository:
     ):
         self.calls.append(
             {
-                "source_id": source_id,
+                "source_ids": source_ids,
                 "limit": limit,
                 "offset": offset,
                 "search": search,
@@ -86,20 +86,21 @@ class FakeSourceItemRepository:
 class FakeUnitOfWork:
     def __init__(
         self,
-        authorization: SourceAuthorizationRevision,
+        authorization: SourceAuthorizationRevision | tuple[SourceAuthorizationRevision, ...],
         rows: tuple[object, ...] = (),
     ) -> None:
+        revisions = authorization if isinstance(authorization, tuple) else (authorization,)
         self.source_items = FakeSourceItemRepository(rows)
+        self._authorizations = {
+            revision.authorization.source_id: revision for revision in revisions
+        }
         self.source_authorizations = SimpleNamespace(get_current=self._get_authorization)
         self.source_operational_states = SimpleNamespace(get_current=self._get_operational_state)
-        self._authorization = authorization
 
     async def _get_authorization(self, source_id):
-        assert source_id == self._authorization.authorization.source_id
-        return self._authorization
+        return self._authorizations.get(source_id)
 
     async def _get_operational_state(self, source_id):
-        assert source_id == self._authorization.authorization.source_id
         return SimpleNamespace(status=OperationalStatus.ENABLED)
 
     async def __aenter__(self):
@@ -116,7 +117,7 @@ async def test_catalog_reads_only_after_explicit_redistribution_approval() -> No
     second = object()
     unit_of_work = FakeUnitOfWork(revision, (first, second))
     query = ListSourceItemsQuery(
-        source_id=revision.authorization.source_id,
+        source_ids=(revision.authorization.source_id,),
         limit=1,
         offset=5,
         search="artificial intelligence",
@@ -130,7 +131,7 @@ async def test_catalog_reads_only_after_explicit_redistribution_approval() -> No
     assert result.has_more is True
     assert unit_of_work.source_items.calls == [
         {
-            "source_id": revision.authorization.source_id,
+            "source_ids": (revision.authorization.source_id,),
             "limit": 2,
             "offset": 5,
             "search": "artificial intelligence",
@@ -145,7 +146,7 @@ async def test_catalog_refuses_analysis_permission_without_display_permission() 
 
     with pytest.raises(SourceUsageDenied) as captured:
         await ListSourceItems(unit_of_work).execute(
-            ListSourceItemsQuery(source_id=revision.authorization.source_id)
+            ListSourceItemsQuery(source_ids=(revision.authorization.source_id,))
         )
 
     assert captured.value.reason.value == "OPERATION_OUTSIDE_SCOPE"
@@ -156,14 +157,89 @@ def test_catalog_query_bounds_pagination_and_search_length() -> None:
     source_id = new_entity_id()
 
     with pytest.raises(ValueError):
-        ListSourceItemsQuery(source_id=source_id, limit=51)
+        ListSourceItemsQuery(source_ids=(source_id,), limit=51)
     with pytest.raises(ValueError):
-        ListSourceItemsQuery(source_id=source_id, offset=10_001)
+        ListSourceItemsQuery(source_ids=(source_id,), offset=10_001)
     with pytest.raises(ValueError):
-        ListSourceItemsQuery(source_id=source_id, search="x" * 121)
+        ListSourceItemsQuery(source_ids=(source_id,), search="x" * 121)
 
     normalized = ListSourceItemsQuery(
-        source_id=source_id,
+        source_ids=(source_id,),
         search="  artificial intelligence  ",
     )
     assert normalized.search == "artificial intelligence"
+
+
+@pytest.mark.asyncio
+async def test_catalog_excludes_sources_without_redistribution_permission() -> None:
+    allowed = authorization_for(SourceOperation.REDISTRIBUTE_CONTENT)
+    denied = authorization_for(SourceOperation.ANALYZE_CONTENT)
+    unit_of_work = FakeUnitOfWork((allowed, denied), ("visible",))
+
+    result = await ListSourceItems(unit_of_work).execute(
+        ListSourceItemsQuery(
+            source_ids=(allowed.authorization.source_id, denied.authorization.source_id),
+            limit=10,
+        )
+    )
+
+    assert result.items == ("visible",)
+    assert unit_of_work.source_items.calls == [
+        {
+            "source_ids": (allowed.authorization.source_id,),
+            "limit": 11,
+            "offset": 0,
+            "search": None,
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_catalog_denies_when_no_configured_source_allows_redistribution() -> None:
+    first = authorization_for(SourceOperation.ANALYZE_CONTENT)
+    second = authorization_for(SourceOperation.STORE_CONTENT)
+    unit_of_work = FakeUnitOfWork((first, second))
+
+    with pytest.raises(SourceUsageDenied):
+        await ListSourceItems(unit_of_work).execute(
+            ListSourceItemsQuery(
+                source_ids=(first.authorization.source_id, second.authorization.source_id)
+            )
+        )
+
+    assert unit_of_work.source_items.calls == []
+
+
+def test_catalog_query_requires_unique_nonempty_source_ids() -> None:
+    source_id = new_entity_id()
+    with pytest.raises(ValueError):
+        ListSourceItemsQuery(source_ids=())
+    with pytest.raises(ValueError):
+        ListSourceItemsQuery(source_ids=(source_id, source_id))
+
+
+@pytest.mark.asyncio
+async def test_catalog_includes_every_source_with_redistribution_approval() -> None:
+    first = authorization_for(SourceOperation.REDISTRIBUTE_CONTENT)
+    second = authorization_for(SourceOperation.REDISTRIBUTE_CONTENT)
+    unit_of_work = FakeUnitOfWork((first, second), ("first", "second"))
+
+    result = await ListSourceItems(unit_of_work).execute(
+        ListSourceItemsQuery(
+            source_ids=(first.authorization.source_id, second.authorization.source_id),
+            limit=10,
+        )
+    )
+
+    assert result.items == ("first", "second")
+    assert unit_of_work.source_items.calls == [
+        {
+            "source_ids": (
+                first.authorization.source_id,
+                second.authorization.source_id,
+            ),
+            "limit": 11,
+            "offset": 0,
+            "search": None,
+        }
+    ]

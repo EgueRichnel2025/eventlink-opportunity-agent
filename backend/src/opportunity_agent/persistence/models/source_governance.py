@@ -85,6 +85,10 @@ class SourceAuthorizationVersionModel(Base):
             name="ck_source_authorization_versions_approved_hosts_array",
         ),
         CheckConstraint(
+            "jsonb_typeof(authoritative_fields) = 'array'",
+            name="ck_source_authorization_versions_authoritative_fields_array",
+        ),
+        CheckConstraint(
             "(governance_status = 'APPROVED' AND approved_scope IS NOT NULL "
             "AND policy_reference IS NOT NULL AND policy_version IS NOT NULL "
             "AND reviewed_at IS NOT NULL) OR governance_status <> 'APPROVED'",
@@ -114,6 +118,12 @@ class SourceAuthorizationVersionModel(Base):
     approved_scope: Mapped[list[dict[str, str]] | None] = mapped_column(
         JSONB(none_as_null=True),
         nullable=True,
+    )
+    authoritative_fields: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
     )
     approved_hosts: Mapped[list[str]] = mapped_column(
         JSONB,

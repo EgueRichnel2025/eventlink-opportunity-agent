@@ -5,11 +5,19 @@ from typing import Protocol, Self
 
 from opportunity_agent.application.ports.repositories import (
     OpportunityPageVerificationRepository,
+    OpportunityValidationAssessmentRepository,
+    OpportunityValidationProfileRepository,
+    SourceAssertionRepository,
+    SourceItemDeduplicationDecisionRepository,
+    SourceItemValidationAssessmentRepository,
 )
 from opportunity_agent.application.ports.repositories.catalog_repositories import (
     CanonicalOpportunityRepository,
     SourceItemObservationRepository,
     SourceItemRepository,
+)
+from opportunity_agent.application.ports.repositories.matching_repositories import (
+    MatchCandidateRepository,
 )
 from opportunity_agent.application.ports.repositories.source_discovery_cursor_repository import (
     SourceDiscoveryCursorRepository,
@@ -33,6 +41,36 @@ class CatalogUnitOfWork(Protocol):
     @property
     def page_verifications(self) -> OpportunityPageVerificationRepository:
         """Repository for append-only application-page observations and human decisions."""
+        ...
+
+    @property
+    def opportunity_validation_assessments(self) -> OpportunityValidationAssessmentRepository:
+        """Repository for append-only, canonical-version-bound evidence assessments."""
+        ...
+
+    @property
+    def opportunity_validation_profiles(self) -> OpportunityValidationProfileRepository:
+        """Repository for owner-governed, versioned validation profiles."""
+        ...
+
+    @property
+    def source_assertions(self) -> SourceAssertionRepository:
+        """Repository for source-versioned assertion batches and their evidence."""
+        ...
+
+    @property
+    def source_item_deduplication_decisions(self) -> SourceItemDeduplicationDecisionRepository:
+        """Repository for immutable pre-canonical Source Item identity decisions."""
+        ...
+
+    @property
+    def match_candidates(self) -> MatchCandidateRepository:
+        """Repository for version-scoped canonical candidates of an unprojected Source Item."""
+        ...
+
+    @property
+    def source_item_validation_assessments(self) -> SourceItemValidationAssessmentRepository:
+        """Repository for immutable pre-canonical Source Item validation decisions."""
         ...
 
     @property

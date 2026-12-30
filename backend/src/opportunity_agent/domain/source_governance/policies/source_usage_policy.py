@@ -40,12 +40,18 @@ class UsageDecision:
 
     allowed: bool
     denial_reason: UsageDenialReason | None = None
+    operational_status: OperationalStatus | None = None
 
     def __post_init__(self) -> None:
-        if self.allowed and self.denial_reason is not None:
-            raise ValueError("An allowed usage decision cannot contain a denial reason.")
+        if self.allowed and (self.denial_reason is not None or self.operational_status is not None):
+            raise ValueError("An allowed usage decision cannot contain denial metadata.")
         if not self.allowed and self.denial_reason is None:
             raise ValueError("A denied usage decision must contain a reason.")
+        if (
+            self.operational_status is not None
+            and self.denial_reason is not UsageDenialReason.SOURCE_NOT_OPERATIONAL
+        ):
+            raise ValueError("Operational status is only valid for an operational denial.")
 
 
 class SourceUsagePolicy:
@@ -92,11 +98,16 @@ class SourceUsagePolicy:
                 in {
                     None,
                     OperationalStatus.DEGRADED,
+                    OperationalStatus.RATE_LIMITED,
                     OperationalStatus.UNAVAILABLE,
                 }
             )
             if not permitted_initial_probe:
-                return UsageDecision(False, UsageDenialReason.SOURCE_NOT_OPERATIONAL)
+                return UsageDecision(
+                    False,
+                    UsageDenialReason.SOURCE_NOT_OPERATIONAL,
+                    operational_status,
+                )
         scope = authorization.approved_scope
         if scope is None:
             return UsageDecision(False, UsageDenialReason.APPROVED_SCOPE_MISSING)

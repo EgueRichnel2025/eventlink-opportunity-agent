@@ -1,9 +1,15 @@
 """Compose governed source connector workflows for background task execution."""
 
+import hashlib
 import logging
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
+from sqlalchemy.exc import (
+    InterfaceError,
+    OperationalError,
+)
+from sqlalchemy.exc import TimeoutError as SqlAlchemyTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from opportunity_agent.application.contracts.commands import (
@@ -18,6 +24,12 @@ from opportunity_agent.application.contracts.commands.discover_source_items impo
 )
 from opportunity_agent.application.contracts.commands.evaluate_opportunity_match_candidate import (
     EvaluateOpportunityMatchCandidateCommand,
+)
+from opportunity_agent.application.contracts.commands.evaluate_source_item_deduplication import (
+    EvaluateSourceItemDeduplicationCommand,
+)
+from opportunity_agent.application.contracts.commands.evaluate_source_item_validation import (
+    EvaluateSourceItemValidationCommand,
 )
 from opportunity_agent.application.contracts.commands.extract_source_item_assertions import (
     ExtractSourceItemAssertionsCommand,
@@ -48,6 +60,7 @@ from opportunity_agent.application.contracts.connectors.source_connector import 
 )
 from opportunity_agent.application.contracts.results import (
     OpportunityProjectionOutcome,
+    ProjectSourceItemOpportunityResult,
 )
 from opportunity_agent.application.contracts.results.source_connector_results import (
     CheckSourceConnectorHealthResult,
@@ -55,6 +68,7 @@ from opportunity_agent.application.contracts.results.source_connector_results im
 )
 from opportunity_agent.application.contracts.source_discovery_cursor import SourceDiscoveryCursor
 from opportunity_agent.application.errors import SourceUsageDenied
+from opportunity_agent.application.errors.source_connector_failure import SourceConnectorFailure
 from opportunity_agent.application.ports.connectors.source_connector import SourceConnector
 from opportunity_agent.application.ports.connectors.source_connector_registry import (
     SourceConnectorRegistry,
@@ -74,6 +88,9 @@ from opportunity_agent.application.use_cases.source_governance import (
     EvaluateSourceUsage,
     RecordSourceOperationalStatus,
 )
+from opportunity_agent.application.use_cases.source_item_deduplication import (
+    EvaluateSourceItemDeduplication,
+)
 from opportunity_agent.application.use_cases.source_item_extraction import (
     ExtractSourceItemAssertions,
 )
@@ -89,12 +106,41 @@ from opportunity_agent.application.use_cases.source_item_matching import (
     ReevaluateReadyMatchResolutionCases,
     SynchronizeOpportunityMatchResolutionCase,
 )
+from opportunity_agent.application.use_cases.source_item_validation import (
+    EvaluateSourceItemValidation,
+)
+from opportunity_agent.configuration import ValidationEngineRolloutSettings
+from opportunity_agent.domain.matching.entities.match_resolution_acquisition_attempt import (
+    MatchResolutionAcquisitionOutcome,
+)
+from opportunity_agent.domain.matching.entities.source_item_deduplication_decision import (
+    SourceItemDeduplicationDecision,
+)
+from opportunity_agent.domain.matching.policies.match_resolution_acquisition_budget import (
+    MatchResolutionAcquisitionBudget,
+)
 from opportunity_agent.domain.matching.value_objects.decision_authority import DecisionAuthority
 from opportunity_agent.domain.matching.value_objects.match_outcome import MatchOutcome
+from opportunity_agent.domain.matching.value_objects.source_item_deduplication_outcome import (
+    SourceItemDeduplicationOutcome,
+)
+from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
+    CanonicalOpportunity,
+)
 from opportunity_agent.domain.opportunities.entities.page_verification import PageInspectionStatus
 from opportunity_agent.domain.shared.errors import InvalidValueObject, InvariantViolation
-from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
+from opportunity_agent.domain.source_governance.policies.source_usage_policy import (
+    UsageDenialReason,
+)
 from opportunity_agent.domain.source_governance.value_objects import normalize_approved_host
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    OperationalStatus,
+)
+from opportunity_agent.domain.source_items.entities.source_item import SourceItem
+from opportunity_agent.integrations.eu_funding_tenders_metadata_extractor import (
+    EUFundingTendersMetadataExtractor,
+)
 from opportunity_agent.integrations.grants_gov_metadata_extractor import (
     GrantsGovMetadataExtractor,
 )
@@ -118,6 +164,45 @@ from opportunity_agent.persistence.transactions.source_assertion_unit_of_work im
 logger = logging.getLogger(__name__)
 
 
+def _is_transient_acquisition_status(status: OperationalStatus) -> bool:
+    """Retry only connector failures that are plausibly temporary."""
+    return status in {OperationalStatus.RATE_LIMITED, OperationalStatus.UNAVAILABLE}
+
+
+def _is_transient_acquisition_denial(
+    reason: UsageDenialReason,
+    status: OperationalStatus | None,
+) -> bool:
+    """Retry initial health-check gaps, rate limiting, and temporary unavailability."""
+    return reason is UsageDenialReason.SOURCE_NOT_OPERATIONAL and status in {
+        None,
+        OperationalStatus.DEGRADED,
+        OperationalStatus.RATE_LIMITED,
+        OperationalStatus.UNAVAILABLE,
+    }
+
+
+def _is_transient_acquisition_workflow_error(error: Exception) -> bool:
+    """Recognize database connection/availability failures safe for bounded retry."""
+    return isinstance(error, (OperationalError, InterfaceError, SqlAlchemyTimeoutError))
+
+
+def _acquisition_usage_denial_error_code(
+    reason: UsageDenialReason,
+    status: OperationalStatus | None,
+) -> str:
+    """Keep the operational state visible in the bounded attempt audit code."""
+    if reason is UsageDenialReason.SOURCE_NOT_OPERATIONAL:
+        status_label = status.value if status is not None else "UNKNOWN"
+        return f"{reason.value}_{status_label}"
+    return reason.value
+
+
+IDENTITY_RESOLUTION_EVIDENCE_ACQUISITION_PURPOSE = "identity_resolution_evidence_acquisition"
+IDENTITY_RESOLUTION_DISCOVERY_LIMIT = 10
+IDENTITY_RESOLUTION_MAX_EMPTY_PAGES_PER_ATTEMPT = 3
+
+
 class SourceConnectorTaskService:
     """Build one short-lived application workflow per queued source task."""
 
@@ -125,12 +210,96 @@ class SourceConnectorTaskService:
         self,
         registry: SourceConnectorRegistry,
         session_factory: async_sessionmaker[AsyncSession],
+        *,
+        validation_engine_settings: ValidationEngineRolloutSettings | None = None,
     ) -> None:
         self._registry = registry
         self._session_factory = session_factory
+        self._validation_engine_settings = (
+            validation_engine_settings or ValidationEngineRolloutSettings()
+        )
 
     def _unit_of_work(self) -> SqlAlchemyCatalogUnitOfWork:
         return SqlAlchemyCatalogUnitOfWork(self._session_factory)
+
+    async def _link_source_item_to_canonical(
+        self,
+        *,
+        source_item: SourceItem,
+        decision: SourceItemDeduplicationDecision,
+    ) -> CanonicalOpportunity:
+        """Attach validated provenance to the exact canonical target selected by Stage B."""
+        target_id = decision.selected_opportunity_id
+        target_version = decision.selected_opportunity_version
+        if target_id is None or target_version is None:
+            raise InvariantViolation(
+                "PRECANONICAL_LINK_TARGET_REQUIRED",
+                "A LINK_TO_EXISTING decision must include an exact canonical target.",
+            )
+
+        at = datetime.now(UTC)
+        async with self._unit_of_work() as transaction:
+            current_source = await transaction.source_items.get_current(
+                source_item.source_item_id,
+                for_update=True,
+            )
+            if current_source is None or current_source.version != source_item.version:
+                raise PersistenceConcurrencyConflict(
+                    "The Source Item changed before its validated canonical link was applied."
+                )
+
+            existing_links = await transaction.opportunities.list_current_for_source_item(
+                source_item.source_item_id
+            )
+            if len(existing_links) > 1:
+                raise InvariantViolation(
+                    "SOURCE_ITEM_HAS_MULTIPLE_CANONICAL_LINKS",
+                    "A Source Item cannot be attached to multiple current canonical opportunities.",
+                )
+            if existing_links and existing_links[0].opportunity_id != target_id:
+                raise InvariantViolation(
+                    "SOURCE_ITEM_ALREADY_LINKED_TO_DIFFERENT_CANONICAL",
+                    "Stage B selected a target different from the Source Item's existing link.",
+                )
+
+            current = await transaction.opportunities.get_current(target_id, for_update=True)
+            if current is None:
+                raise InvariantViolation(
+                    "PRECANONICAL_LINK_TARGET_MISSING",
+                    "The canonical target selected by Stage B no longer exists.",
+                )
+
+            linked_source_version = await transaction.opportunities.get_linked_source_item_version(
+                target_id,
+                source_item.source_item_id,
+            )
+            if linked_source_version == source_item.version:
+                # A previous attempt may have committed the link before the worker retried.
+                await transaction.commit()
+                return current
+            if linked_source_version is not None:
+                if linked_source_version > source_item.version:
+                    raise PersistenceConcurrencyConflict(
+                        "The canonical link already contains a newer Source Item version."
+                    )
+                revised = current.refresh_source_item_revision(
+                    source_item.source_item_id,
+                    at=at,
+                )
+            else:
+                if current.version.value != target_version.value:
+                    raise PersistenceConcurrencyConflict(
+                        "The selected canonical target changed after the Stage B decision."
+                    )
+                revised = current.attach_source_item(source_item.source_item_id, at=at)
+
+            if revised is not current:
+                await transaction.opportunities.add_revision(
+                    revised,
+                    expected_previous_version=current.version.value,
+                )
+            await transaction.commit()
+            return revised
 
     async def _extract_source_item_assertions(
         self,
@@ -142,6 +311,7 @@ class SourceConnectorTaskService:
         """Extract governed assertions for source adapters with a deterministic extractor."""
         extractor_types = {
             "grants-gov-api-v1": GrantsGovMetadataExtractor,
+            "eu-funding-tenders-api-v1": EUFundingTendersMetadataExtractor,
             "rss-atom-feed-v1": RssOpportunityMetadataExtractor,
         }
         extractor_type = extractor_types.get(connector.connector_id)
@@ -163,6 +333,10 @@ class SourceConnectorTaskService:
             prompt_version=extractor.prompt_version,
             schema_version=extractor.schema_version,
         )
+        assertion_extractors = {
+            connector_id: extractor_class()
+            for connector_id, extractor_class in extractor_types.items()
+        }
         for persisted in result.persisted_items:
             extraction = await workflow.execute(
                 ExtractSourceItemAssertionsCommand(
@@ -183,11 +357,121 @@ class SourceConnectorTaskService:
                     "assertion_batch_created": extraction.persisted,
                 },
             )
-            projection_result = await projection.execute(
-                ProjectSourceItemOpportunityCommand(source_item=persisted.source_item)
-            )
+            candidate_category: str | None = None
+            if self._validation_engine_settings.enforced_category_keys:
+                candidate_category = await projection.classify_candidate_category(
+                    persisted.source_item
+                )
+
+            if not self._validation_engine_settings.enforces(candidate_category or ""):
+                logger.info(
+                    "Pre-canonical validation gate is disabled for this category; "
+                    "continuing through the explicit legacy projection path.",
+                    extra={
+                        "source_id": str(persisted.source_item.identity.source_id),
+                        "source_item_id": str(persisted.source_item.source_item_id),
+                        "source_item_version": persisted.source_item.version,
+                        "candidate_category": candidate_category,
+                        "validation_gate": "DISABLED_FOR_CATEGORY",
+                    },
+                )
+                projection_result = await projection.execute(
+                    ProjectSourceItemOpportunityCommand(source_item=persisted.source_item)
+                )
+            else:
+                assert candidate_category is not None
+                validation_result = await EvaluateSourceItemValidation(
+                    self._unit_of_work()
+                ).execute(
+                    EvaluateSourceItemValidationCommand(
+                        source_item_id=persisted.source_item.source_item_id,
+                        source_item_version=persisted.source_item.version,
+                        candidate_category=candidate_category.casefold(),
+                        context_key=self._validation_engine_settings.context_key,
+                        analyzer_version=extractor.analyzer_version,
+                        prompt_version=extractor.prompt_version,
+                        schema_version=extractor.schema_version,
+                    )
+                )
+                assessment = validation_result.assessment
+                logger.info(
+                    "Completed pre-canonical Source Item validation.",
+                    extra={
+                        "source_id": str(persisted.source_item.identity.source_id),
+                        "source_item_id": str(persisted.source_item.source_item_id),
+                        "source_item_version": persisted.source_item.version,
+                        "candidate_category": assessment.candidate_category,
+                        "validation_context": assessment.context_key,
+                        "validation_status": assessment.status.value,
+                        "validation_reason_codes": assessment.reasons,
+                        "validation_assessment_id": str(assessment.assessment_id),
+                        "validation_assessment_created": validation_result.created,
+                    },
+                )
+
+                deduplication_result = await EvaluateSourceItemDeduplication(
+                    self._unit_of_work(),
+                    assertion_extractors=assertion_extractors,
+                ).execute(
+                    EvaluateSourceItemDeduplicationCommand(
+                        source_item_id=persisted.source_item.source_item_id,
+                        source_item_version=persisted.source_item.version,
+                        validation_evaluation_key=assessment.evaluation_key,
+                    )
+                )
+                decision = deduplication_result.decision
+                logger.info(
+                    "Completed pre-canonical Source Item deduplication decision.",
+                    extra={
+                        "source_id": str(persisted.source_item.identity.source_id),
+                        "source_item_id": str(persisted.source_item.source_item_id),
+                        "source_item_version": persisted.source_item.version,
+                        "deduplication_outcome": decision.outcome.value,
+                        "deduplication_reason_codes": decision.reasons,
+                        "deduplication_decision_id": str(decision.decision_id),
+                        "deduplication_decision_created": deduplication_result.created,
+                        "selected_canonical_opportunity_id": (
+                            str(decision.selected_opportunity_id)
+                            if decision.selected_opportunity_id is not None
+                            else None
+                        ),
+                    },
+                )
+
+                if decision.outcome is SourceItemDeduplicationOutcome.CREATE_NEW:
+                    projection_result = await projection.execute(
+                        ProjectSourceItemOpportunityCommand(source_item=persisted.source_item)
+                    )
+                elif decision.outcome is SourceItemDeduplicationOutcome.LINK_TO_EXISTING:
+                    linked_opportunity = await self._link_source_item_to_canonical(
+                        source_item=persisted.source_item,
+                        decision=decision,
+                    )
+                    projection_result = ProjectSourceItemOpportunityResult(
+                        outcome=OpportunityProjectionOutcome.UPDATED,
+                        opportunity=linked_opportunity,
+                        reason="source_item_linked_by_precanonical_deduplication",
+                    )
+                else:
+                    logger.warning(
+                        "Source Item was durably held before canonical projection.",
+                        extra={
+                            "source_id": str(persisted.source_item.identity.source_id),
+                            "source_item_id": str(persisted.source_item.source_item_id),
+                            "source_item_version": persisted.source_item.version,
+                            "candidate_category": assessment.candidate_category,
+                            "validation_status": assessment.status.value,
+                            "deduplication_outcome": decision.outcome.value,
+                            "deduplication_reason_codes": decision.reasons,
+                            "canonical_projection_skipped": True,
+                        },
+                    )
+                    # Both immutable decisions are persisted. Advancing the discovery cursor
+                    # is safe; this durable review case must not trap the same page forever.
+                    continue
+
             logger.info(
-                "Completed canonical opportunity projection.",
+                "Completed canonical Opportunity Engine operation.",
                 extra={
                     "source_id": str(persisted.source_item.identity.source_id),
                     "source_item_id": str(persisted.source_item.source_item_id),
@@ -230,6 +514,7 @@ class SourceConnectorTaskService:
                         ),
                         assertion_extractors={
                             "grants-gov-api-v1": GrantsGovMetadataExtractor(),
+                            "eu-funding-tenders-api-v1": EUFundingTendersMetadataExtractor(),
                             "rss-atom-feed-v1": RssOpportunityMetadataExtractor(),
                         },
                     ),
@@ -286,6 +571,7 @@ class SourceConnectorTaskService:
                     ),
                     assertion_extractors={
                         "grants-gov-api-v1": GrantsGovMetadataExtractor(),
+                        "eu-funding-tenders-api-v1": EUFundingTendersMetadataExtractor(),
                         "rss-atom-feed-v1": RssOpportunityMetadataExtractor(),
                     },
                 )
@@ -353,6 +639,8 @@ class SourceConnectorTaskService:
                                 requested_by=(
                                     "grants-gov-identity-policy-v1"
                                     if connector.connector_id == "grants-gov-api-v1"
+                                    else "eu-funding-tenders-identity-policy-v1"
+                                    if connector.connector_id == "eu-funding-tenders-api-v1"
                                     else "rss-opportunity-identity-policy-v1"
                                 ),
                                 authority=DecisionAuthority.DETERMINISTIC_POLICY,
@@ -583,6 +871,238 @@ class SourceConnectorTaskService:
             },
         )
 
+    async def acquire_waiting_match_resolution_evidence(
+        self,
+        *,
+        limit: int = 10,
+        budget: MatchResolutionAcquisitionBudget | None = None,
+    ) -> dict[str, int]:
+        """Search permitted independent keyword sources for unresolved identity cases.
+
+        A budget reservation is committed before the connector workflow starts. The
+        latter performs the normal governance preflight, bounded fetch, source-item
+        persistence and downstream assertion/projection pipeline. No arbitrary URL or
+        source endpoint can enter this workflow through a case or task payload.
+        """
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Evidence acquisition batch size must be between 1 and 100.")
+        effective_budget = budget or MatchResolutionAcquisitionBudget()
+        counters = {
+            "waiting_cases": 0,
+            "stale_cases_skipped": 0,
+            "cases_with_new_results": 0,
+            "attempts_reserved": 0,
+            "completed": 0,
+            "no_results": 0,
+            "denied": 0,
+            "transient_failures": 0,
+            "permanent_failures": 0,
+            "unsupported_connectors_skipped": 0,
+        }
+
+        async with SqlAlchemyMatchingUnitOfWork(self._session_factory) as transaction:
+            cases = await transaction.match_resolution_cases.list_waiting_for_evidence(limit=limit)
+            if cases:
+                await transaction.match_resolution_cases.mark_acquisition_checked(
+                    tuple(case.case_id for case in cases),
+                    at=datetime.now(UTC),
+                )
+                await transaction.commit()
+        counters["waiting_cases"] = len(cases)
+
+        for case in cases:
+            candidate = case.current_evaluation.candidate
+            async with self._unit_of_work() as transaction:
+                source_item = await transaction.source_items.get_current(candidate.source_item_id)
+                opportunity = await transaction.opportunities.get_current(candidate.opportunity_id)
+                linked_source_ids: set[EntityId] = set()
+                if source_item is not None:
+                    linked_source_ids.add(source_item.identity.source_id)
+                if opportunity is not None:
+                    for linked_item_id in opportunity.source_item_ids:
+                        linked_item = await transaction.source_items.get_current(linked_item_id)
+                        if linked_item is not None:
+                            linked_source_ids.add(linked_item.identity.source_id)
+
+            # Never search from a stale case snapshot or against a source already
+            # represented in the canonical opportunity's provenance.
+            if (
+                source_item is None
+                or opportunity is None
+                or source_item.version != candidate.source_item_version
+                or opportunity.version != candidate.opportunity_version
+            ):
+                counters["stale_cases_skipped"] += 1
+                continue
+
+            keyword = (opportunity.title or source_item.title or "").strip()[:500]
+            if not keyword:
+                counters["stale_cases_skipped"] += 1
+                continue
+            keyword_fingerprint = hashlib.sha256(keyword.encode("utf-8")).hexdigest()
+            acquired_results = False
+
+            for acquisition_source_id in self._registry.source_ids:
+                if acquisition_source_id in linked_source_ids:
+                    continue
+                connector = self._registry.get(acquisition_source_id)
+                if not connector.supports_keyword_discovery:
+                    counters["unsupported_connectors_skipped"] += 1
+                    continue
+
+                reserved_at = datetime.now(UTC)
+                async with SqlAlchemyMatchingUnitOfWork(self._session_factory) as transaction:
+                    attempt = await (
+                        transaction.match_resolution_acquisition_attempts.reserve_attempt(
+                            case_id=case.case_id,
+                            case_revision=case.revision,
+                            source_id=acquisition_source_id,
+                            connector_id=connector.connector_id,
+                            keyword_fingerprint=keyword_fingerprint,
+                            at=reserved_at,
+                            budget=effective_budget,
+                        )
+                    )
+                    # reserve_attempt may also close an expired worker lease even
+                    # when it cannot reserve a new call (for example, during backoff).
+                    # Commit every reservation transaction so that recovery is durable.
+                    await transaction.commit()
+                if attempt is None:
+                    continue
+
+                counters["attempts_reserved"] += 1
+                outcome: MatchResolutionAcquisitionOutcome
+                result_count = 0
+                error_code: str | None = None
+                retry_at = None
+                try:
+                    empty_pages_scanned = 0
+                    while True:
+                        discovery_result = await self.discover(
+                            source_id=acquisition_source_id,
+                            purpose=IDENTITY_RESOLUTION_EVIDENCE_ACQUISITION_PURPOSE,
+                            job_id=new_entity_id(),
+                            limit=IDENTITY_RESOLUTION_DISCOVERY_LIMIT,
+                            keyword=keyword,
+                            cursor_scope_id=case.case_id,
+                        )
+                        result_count += len(discovery_result.discovery.items)
+                        if result_count:
+                            outcome = MatchResolutionAcquisitionOutcome.COMPLETED
+                            break
+
+                        pagination = discovery_result.discovery.pagination
+                        if pagination is None or pagination.next_start_record_num == 0:
+                            outcome = MatchResolutionAcquisitionOutcome.NO_RESULTS
+                            break
+
+                        # A provider page can contain raw rows but no usable SourceItems
+                        # (for example, malformed publication identifiers). Its durable
+                        # cursor has advanced, so continue instead of terminally declaring
+                        # that this source has no evidence for the case.
+                        empty_pages_scanned += 1
+                        if empty_pages_scanned >= IDENTITY_RESOLUTION_MAX_EMPTY_PAGES_PER_ATTEMPT:
+                            outcome = MatchResolutionAcquisitionOutcome.TRANSIENT_FAILURE
+                            error_code = "ACQUISITION_EMPTY_PAGE_LIMIT_REACHED"
+                            retry_at = effective_budget.retry_at(
+                                failed_attempt_number=attempt.attempt_number,
+                                at=datetime.now(UTC),
+                            )
+                            logger.warning(
+                                "Deferred identity-evidence acquisition after empty pages.",
+                                extra={
+                                    "case_id": str(case.case_id),
+                                    "source_id": str(acquisition_source_id),
+                                    "empty_pages_scanned": empty_pages_scanned,
+                                    "retry_at": retry_at.isoformat()
+                                    if retry_at is not None
+                                    else None,
+                                },
+                            )
+                            break
+                except SourceUsageDenied as error:
+                    error_code = _acquisition_usage_denial_error_code(
+                        error.reason, error.operational_status
+                    )
+                    if _is_transient_acquisition_denial(error.reason, error.operational_status):
+                        outcome = MatchResolutionAcquisitionOutcome.TRANSIENT_FAILURE
+                        retry_at = effective_budget.retry_at(
+                            failed_attempt_number=attempt.attempt_number,
+                            at=datetime.now(UTC),
+                        )
+                    else:
+                        outcome = MatchResolutionAcquisitionOutcome.DENIED
+                except SourceConnectorFailure as error:
+                    error_code = error.code
+                    if _is_transient_acquisition_status(error.operational_status):
+                        outcome = MatchResolutionAcquisitionOutcome.TRANSIENT_FAILURE
+                        retry_at = effective_budget.retry_at(
+                            failed_attempt_number=attempt.attempt_number,
+                            at=datetime.now(UTC),
+                        )
+                    else:
+                        outcome = MatchResolutionAcquisitionOutcome.PERMANENT_FAILURE
+                except Exception as error:
+                    error_context = {
+                        "case_id": str(case.case_id),
+                        "source_id": str(acquisition_source_id),
+                        "connector_id": connector.connector_id,
+                    }
+                    if _is_transient_acquisition_workflow_error(error):
+                        logger.exception(
+                            "Temporary persistence failure during identity-evidence acquisition.",
+                            extra=error_context,
+                        )
+                        outcome = MatchResolutionAcquisitionOutcome.TRANSIENT_FAILURE
+                        error_code = "PERSISTENCE_TEMPORARILY_UNAVAILABLE"
+                        retry_at = effective_budget.retry_at(
+                            failed_attempt_number=attempt.attempt_number,
+                            at=datetime.now(UTC),
+                        )
+                    else:
+                        logger.exception(
+                            "Unexpected failure during governed identity-evidence acquisition.",
+                            extra=error_context,
+                        )
+                        outcome = MatchResolutionAcquisitionOutcome.PERMANENT_FAILURE
+                        error_code = "ACQUISITION_WORKFLOW_FAILED"
+
+                finished = attempt.finish(
+                    outcome=outcome,
+                    at=datetime.now(UTC),
+                    result_count=result_count,
+                    error_code=error_code,
+                    retry_at=retry_at,
+                )
+                async with SqlAlchemyMatchingUnitOfWork(self._session_factory) as transaction:
+                    await transaction.match_resolution_acquisition_attempts.finish_attempt(finished)
+                    await transaction.commit()
+
+                if outcome is MatchResolutionAcquisitionOutcome.COMPLETED:
+                    counters["completed"] += 1
+                    acquired_results = True
+                    # The next reservation rechecks the case revision/status. If this
+                    # source woke the case, no further connector call can be reserved.
+                    continue
+                if outcome is MatchResolutionAcquisitionOutcome.NO_RESULTS:
+                    counters["no_results"] += 1
+                elif outcome is MatchResolutionAcquisitionOutcome.DENIED:
+                    counters["denied"] += 1
+                elif outcome is MatchResolutionAcquisitionOutcome.TRANSIENT_FAILURE:
+                    counters["transient_failures"] += 1
+                else:
+                    counters["permanent_failures"] += 1
+
+            if acquired_results:
+                counters["cases_with_new_results"] += 1
+                logger.info(
+                    "Complementary identity evidence was acquired for a waiting case.",
+                    extra={"case_id": str(case.case_id)},
+                )
+
+        logger.info("Completed bounded identity-evidence acquisition pass.", extra=counters)
+        return counters
+
     async def check_health(self, source_id: EntityId) -> CheckSourceConnectorHealthResult:
         """Run a governance-preflighted health probe for one configured source."""
         unit_of_work = self._unit_of_work()
@@ -601,14 +1121,17 @@ class SourceConnectorTaskService:
         job_id: EntityId,
         limit: int,
         keyword: str | None = None,
+        query_id: EntityId | None = None,
+        cursor_scope_id: EntityId | None = None,
     ) -> DiscoverSourceItemsResult:
         """Resume a governed discovery page and persist cursor progress after ingestion."""
         connector = self._registry.get(source_id)
         request = ConnectorDiscoveryRequest(
-            query_id=None,
+            query_id=query_id,
             job_id=job_id,
             limit=limit,
             keyword=keyword,
+            cursor_scope_id=cursor_scope_id,
         )
         cursor_key = connector.discovery_cursor_key(request)
         start_record_num = 0
@@ -621,7 +1144,8 @@ class SourceConnectorTaskService:
                 )
             if cursor is not None:
                 start_record_num = cursor.next_start_record_num
-                previous_page_fingerprint = cursor.last_page_fingerprint
+                if start_record_num > 0:
+                    previous_page_fingerprint = cursor.last_page_fingerprint
 
         workflow_uow = self._unit_of_work()
         workflow = DiscoverSourceItems(
@@ -634,11 +1158,13 @@ class SourceConnectorTaskService:
             DiscoverSourceItemsCommand(
                 source_id=source_id,
                 purpose=purpose,
+                query_id=query_id,
                 job_id=job_id,
                 limit=limit,
                 keyword=keyword,
                 start_record_num=start_record_num,
                 previous_page_fingerprint=previous_page_fingerprint,
+                cursor_scope_id=cursor_scope_id,
             )
         )
 

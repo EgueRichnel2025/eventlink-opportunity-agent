@@ -317,6 +317,7 @@ async def test_complete_owner_lifecycle_through_http_routes() -> None:
     assert registered_body["governance_status"] == GovernanceStatus.REVIEW_REQUIRED.value
     assert registered_body["version"] == 1
     assert registered_body["approved_uses"] is None
+    assert registered_body["authoritative_fields"] == []
     source_id = UUID(registered_body["source_id"])
 
     approval = await request(
@@ -345,6 +346,14 @@ async def test_complete_owner_lifecycle_through_http_routes() -> None:
                 },
             ],
             "approved_hosts": ["OFFICIAL.EXAMPLE.TEST."],
+            "authoritative_fields": [
+                {
+                    "category": "fellowship",
+                    "field_path": "opportunity.title",
+                    "basis": "OFFICIAL_ORGANIZER_OR_PROGRAM",
+                    "basis_reference": "https://official.example.test/organizer",
+                }
+            ],
             "policy_reference": "https://official.example.test/terms",
             "policy_version": "2026-12",
             "review_due_at": (datetime.now(UTC) + timedelta(days=90)).isoformat(),
@@ -357,6 +366,14 @@ async def test_complete_owner_lifecycle_through_http_routes() -> None:
     assert approval_body["version"] == 2
     assert len(approval_body["approved_uses"]) == 3
     assert approval_body["approved_hosts"] == ["official.example.test"]
+    assert approval_body["authoritative_fields"] == [
+        {
+            "category": "fellowship",
+            "field_path": "opportunity.title",
+            "basis": "OFFICIAL_ORGANIZER_OR_PROGRAM",
+            "basis_reference": "https://official.example.test/organizer",
+        }
+    ]
     assert approval_body["decided_by"] == make_actor().audit_reference
 
     suspended = await request(
@@ -369,6 +386,7 @@ async def test_complete_owner_lifecycle_through_http_routes() -> None:
     assert suspended.json()["governance_status"] == GovernanceStatus.SUSPENDED.value
     assert suspended.json()["version"] == 3
     assert len(suspended.json()["approved_uses"]) == 3
+    assert len(suspended.json()["authoritative_fields"]) == 1
 
     review = await request(
         app,
@@ -485,6 +503,47 @@ async def test_malformed_approval_scope_is_rejected_at_http_boundary() -> None:
             "policy_reference": "https://official.example.test/terms",
             "policy_version": "2026-12",
             "change_reason": "Invalid scope enum should be rejected.",
+        },
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_invalid_authority_reference_is_rejected_at_http_boundary() -> None:
+    app, _ = make_app()
+    registered = await request(
+        app,
+        "POST",
+        "/api/v1/admin/sources",
+        body={"source_name": "Source", "change_reason": "Register."},
+    )
+    source_id = registered.json()["source_id"]
+
+    response = await request(
+        app,
+        "POST",
+        f"/api/v1/admin/sources/{source_id}/approve",
+        body={
+            "approved_uses": [
+                {
+                    "access_method": "OFFICIAL_API",
+                    "operation": "ANALYZE_CONTENT",
+                    "content_type": "application/json",
+                    "purpose": "opportunity_discovery",
+                }
+            ],
+            "authoritative_fields": [
+                {
+                    "category": "fellowship",
+                    "field_path": "opportunity.title",
+                    "basis": "RESPONSIBLE_INSTITUTION",
+                    "basis_reference": "http://issuer.example/authority",
+                }
+            ],
+            "policy_reference": "https://issuer.example/terms",
+            "policy_version": "2026-12",
+            "change_reason": "A non-HTTPS authority basis must fail closed.",
         },
     )
 

@@ -194,10 +194,16 @@ def test_catalog_tables_compile_with_versioned_parent_pointers_and_source_links(
         "opportunity_match_resolution_cases",
         "opportunity_match_resolution_case_revisions",
         "match_resolution_evidence_changes",
+        "match_resolution_acquisition_attempts",
         "cannot_link_constraints",
         "cannot_link_constraint_revisions",
         "opportunity_page_verifications",
         "opportunity_page_review_decisions",
+        "opportunity_validation_assessments",
+        "opportunity_validation_profiles",
+        "opportunity_validation_profile_revisions",
+        "source_item_validation_assessments",
+        "source_item_deduplication_decisions",
     }
     assert set(Base.metadata.tables) == expected
 
@@ -236,6 +242,16 @@ def test_catalog_tables_compile_with_versioned_parent_pointers_and_source_links(
         "FOREIGN KEY(source_item_id, source_item_version)"
         in (ddl["canonical_opportunity_source_links"])
     )
+    assert (
+        "FOREIGN KEY(source_item_id, source_item_version)"
+        in ddl["source_item_deduplication_decisions"]
+    )
+    assert "FOREIGN KEY(validation_assessment_id)" in ddl["source_item_deduplication_decisions"]
+    assert (
+        "FOREIGN KEY(selected_opportunity_id, selected_opportunity_version)"
+        in ddl["source_item_deduplication_decisions"]
+    )
+    assert "UNIQUE (evaluation_key)" in ddl["source_item_deduplication_decisions"]
 
 
 def test_source_item_snapshot_round_trip_preserves_identity_and_provenance() -> None:
@@ -321,6 +337,22 @@ def test_source_item_mapping_rejects_identity_or_completeness_corruption() -> No
     version.completeness = {"missing_fields": "not-a-list"}
     with pytest.raises(PersistenceMappingError, match="invalid shape"):
         source_item_from_models(parent, version)
+
+
+@pytest.mark.asyncio
+async def test_source_item_current_read_can_lock_the_stable_identity_row() -> None:
+    item = make_source_item()
+    parent, version = source_models(item)
+    result = SimpleNamespace(one_or_none=Mock(return_value=(parent, version)))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+    repository = SqlAlchemySourceItemRepository(session)
+
+    restored = await repository.get_current(item.source_item_id, for_update=True)
+
+    assert restored == item
+    statement = session.execute.await_args.args[0]
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    assert "FOR UPDATE OF source_items" in sql
 
 
 @pytest.mark.asyncio
@@ -809,6 +841,48 @@ def test_canonical_classification_snapshot_reads_legacy_explanation_only_evidenc
 
 
 @pytest.mark.asyncio
+async def test_get_source_item_versions_restores_requested_order_without_n_plus_one() -> None:
+    first = make_source_item(version=1)
+    second = make_source_item(source_id=first.identity.source_id, version=2)
+    rows = [source_models(second), source_models(first)]
+    result = SimpleNamespace(all=Mock(return_value=rows))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+    repository = SqlAlchemySourceItemRepository(session)
+
+    restored = await repository.get_versions(
+        ((first.source_item_id, 1), (second.source_item_id, 2), (first.source_item_id, 1))
+    )
+
+    assert restored == (first, second)
+    session.execute.assert_awaited_once()
+    statement = session.execute.await_args.args[0]
+    compiled = str(statement.compile(dialect=postgresql.dialect()))
+    assert "source_item_versions.source_item_id" in compiled
+    assert "source_item_versions.version" in compiled
+
+
+@pytest.mark.asyncio
+async def test_get_source_item_versions_rejects_missing_immutable_reference() -> None:
+    result = SimpleNamespace(all=Mock(return_value=[]))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+    repository = SqlAlchemySourceItemRepository(session)
+
+    with pytest.raises(PersistenceMappingError, match="missing source-item version"):
+        await repository.get_versions(((new_entity_id(), 1),))
+
+    session.execute.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_get_source_item_versions_skips_database_for_empty_request() -> None:
+    session = SimpleNamespace(execute=AsyncMock())
+    repository = SqlAlchemySourceItemRepository(session)
+
+    assert await repository.get_versions(()) == ()
+    session.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_get_version_returns_exact_historical_canonical_snapshot() -> None:
     source_item_id = new_entity_id()
     opportunity = make_opportunity({source_item_id})
@@ -902,3 +976,43 @@ async def test_get_linked_source_item_version_reads_exact_historical_snapshot() 
     sql = str(statement.compile(dialect=postgresql.dialect()))
     assert "canonical_opportunity_source_links.attached_in_version" in sql
     assert "canonical_opportunities" not in sql
+
+
+@pytest.mark.asyncio
+async def test_list_current_source_items_across_sources_uses_one_global_page() -> None:
+    first_source_id = new_entity_id()
+    second_source_id = new_entity_id()
+    first_item = make_source_item(source_id=first_source_id, external_item_id="source-a-1")
+    second_item = make_source_item(source_id=second_source_id, external_item_id="source-b-1")
+    rows = [source_models(first_item), source_models(second_item)]
+    result = SimpleNamespace(all=Mock(return_value=rows))
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+    repository = SqlAlchemySourceItemRepository(session)
+
+    items = await repository.list_current_by_sources(
+        (first_source_id, second_source_id),
+        limit=11,
+        offset=7,
+        search="fellowship",
+    )
+
+    assert items == (first_item, second_item)
+    session.execute.assert_awaited_once()
+    statement = session.execute.call_args.args[0]
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    assert "source_items.source_id IN" in sql
+    assert "source_item_versions.retrieved_at DESC" in sql
+    assert "source_items.source_id ASC" in sql
+    assert "source_items.source_item_id ASC" in sql
+    assert "ILIKE" in sql
+
+
+@pytest.mark.asyncio
+async def test_list_current_source_items_across_no_sources_does_not_query_database() -> None:
+    session = SimpleNamespace(execute=AsyncMock())
+    repository = SqlAlchemySourceItemRepository(session)
+
+    items = await repository.list_current_by_sources((), limit=11, offset=0)
+
+    assert items == ()
+    session.execute.assert_not_awaited()

@@ -184,7 +184,11 @@ class OpportunityRelevancePolicy:
         has_explicit_applicant_list = bool(
             re.search(
                 r"who may submit proposals|proposals may only be submitted by the following|"
-                r"eligible applicants include",
+                r"eligible applicants include|"
+                r"applications? will only be accepted from the following|"
+                r"(?:invites?|accepts?|seeks?) applications? from|"
+                r"only the organizations? (?:specified|listed|identified)|"
+                r"eligible applicants? (?:are|include)",
                 eligibility,
                 re.IGNORECASE,
             )
@@ -259,12 +263,40 @@ class OpportunityRelevancePolicy:
 
         category_text = " ".join((title_lower, " ".join(funding_categories).casefold()))
         if re.search(r"\bscholarships?\b", title_lower):
-            opportunity_type = "SCHOLARSHIP"
+            # Institutional grants mentioning scholarships are not individual scholarships.
+            opportunity_type = (
+                "INSTITUTIONAL_FUNDING"
+                if organization_applicant and not individual_applicant
+                else "SCHOLARSHIP"
+            )
         elif re.search(r"\bfellowships?\b", title_lower):
             opportunity_type = "FELLOWSHIP"
         elif re.search(r"\binternships?\b", title_lower):
             opportunity_type = "INTERNSHIP"
-        elif re.search(r"\b(?:training|trainings|workshops?|bootcamps?|courses?)\b", title_lower):
+        elif funding_instruments and (
+            _text(metadata.get("award_floor"))
+            or _text(metadata.get("award_ceiling"))
+            or isinstance(metadata.get("cost_sharing"), bool)
+        ):
+            # On Grants.gov, "training" in a title often describes the funded project,
+            # not a course or a place a student can enroll in. A grant mechanism plus
+            # an award range/cost-share field is stronger evidence of a funding call.
+            if organization_applicant and not individual_applicant:
+                opportunity_type = "INSTITUTIONAL_FUNDING"
+            elif re.search(r"\b(?:research|clinical trial|laborator|science and technology)\b", category_text):
+                opportunity_type = "RESEARCH_FUNDING"
+            else:
+                opportunity_type = "OTHER_FUNDING"
+        elif re.search(
+            r"\b(?:moocs?|online courses?|courses?|certifications?|certificate programs?|"
+            r"learning paths?|university programs?|academic programs?|cours en ligne|"
+            r"formations certifiantes|certifications professionnelles|parcours de formation)\b",
+            title_lower,
+        ):
+            opportunity_type = "LEARNING_RESOURCE"
+        elif re.search(
+            r"\b(?:training|trainings|workshops?|bootcamps?|formations?)\b", title_lower
+        ):
             opportunity_type = "TRAINING"
         elif re.search(r"\b(?:small business|startup|start-up|entrepreneur)\b", category_text):
             opportunity_type = "BUSINESS_SUPPORT"
@@ -341,7 +373,11 @@ class OpportunityRelevancePolicy:
         else:
             funding_coverage = "NOT_SPECIFIED"
 
-        if applicant_types and eligibility:
+        if applicant_types and eligibility and (
+            not applicant_types_are_generic
+            or has_explicit_applicant_list
+            or explicit_individual_submission
+        ):
             confidence = "HIGH"
         elif applicant_types or eligibility:
             confidence = "MEDIUM"
@@ -349,7 +385,21 @@ class OpportunityRelevancePolicy:
             confidence = "LOW"
 
         evidence: list[ClassificationEvidence] = []
-        if applicant_types:
+        if applicant_types_are_generic and (
+            has_explicit_applicant_list or explicit_individual_submission
+        ):
+            evidence.append(
+                ClassificationEvidence(
+                    field="eligibility_text",
+                    explanation=(
+                        "Le texte indique que la candidature doit être déposée par l'individu."
+                        if explicit_individual_submission
+                        else "Le texte d'éligibilité précise les demandeurs autorisés ; "
+                        f"public classé : {target_audience.lower().replace('_', ' ')}."
+                    ),
+                )
+            )
+        elif applicant_types:
             evidence.append(
                 ClassificationEvidence(
                     field="applicant_types",

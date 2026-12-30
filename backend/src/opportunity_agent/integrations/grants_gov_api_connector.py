@@ -100,6 +100,7 @@ class GrantsGovApiConnector:
     connector_id = "grants-gov-api-v1"
     access_method = SourceAccessMethod.OFFICIAL_API
     content_type = _JSON_CONTENT_TYPE
+    supports_keyword_discovery = True
     discovery_required_operations = (SourceOperation.FETCH_DETAILS,)
     health_operation = SourceOperation.DISCOVER
     health_purpose = "opportunity_discovery"
@@ -159,13 +160,17 @@ class GrantsGovApiConnector:
         )
 
     def discovery_cursor_key(self, request: ConnectorDiscoveryRequest) -> str:
-        """Fingerprint the stable search filters, excluding per-run execution IDs."""
+        """Fingerprint filters and an optional durable query scope, excluding job IDs."""
         query = {
             "connector": self.connector_id,
             "query_version": 1,
             "opp_statuses": "posted",
             "keyword": request.keyword,
         }
+        if request.query_id is not None:
+            query["query_id"] = str(request.query_id)
+        if request.cursor_scope_id is not None:
+            query["cursor_scope_id"] = str(request.cursor_scope_id)
         return hashlib.sha256(
             json.dumps(query, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
@@ -193,9 +198,14 @@ class GrantsGovApiConnector:
                 raise self._invalid_response("GRANTS_GOV_START_RECORD_MISMATCH")
             if not isinstance(raw_page, list):
                 raise self._invalid_response("GRANTS_GOV_SEARCH_SHAPE_INVALID")
+            if len(raw_page) > result_limit:
+                raise self._invalid_response("GRANTS_GOV_PAGE_SIZE_EXCEEDED")
+            if raw_page and start_record_num + len(raw_page) > hit_count:
+                raise self._invalid_response("GRANTS_GOV_PAGE_EXCEEDS_HIT_COUNT")
             return data, byte_count
 
         effective_start = request.start_record_num
+        previous_page_fingerprint = request.previous_page_fingerprint
         search_data, total_bytes = await search_page(effective_start)
         hit_count = self._nonnegative_integer(search_data.get("hitCount"))
         assert hit_count is not None
@@ -205,11 +215,23 @@ class GrantsGovApiConnector:
         # instead of repeatedly returning an empty page at an obsolete offset.
         if not raw_hits and effective_start > 0 and hit_count > 0:
             effective_start = 0
+            # A restart begins a new traversal; the last page from the obsolete
+            # result set cannot be used to detect repetition at the new first page.
+            previous_page_fingerprint = None
             search_data, page_bytes = await search_page(effective_start)
             total_bytes += page_bytes
             hit_count = self._nonnegative_integer(search_data.get("hitCount"))
             assert hit_count is not None
             raw_hits = cast(list[object], search_data["oppHits"])
+
+        # A positive result count with no rows is not a completed empty search.
+        # Treat the provider response as temporarily inconsistent so acquisition
+        # retries instead of persisting a terminal NO_RESULTS outcome.
+        if hit_count > 0 and not raw_hits:
+            raise SourceConnectorFailure(
+                code="GRANTS_GOV_EMPTY_PAGE_WITH_RESULTS",
+                operational_status=OperationalStatus.UNAVAILABLE,
+            )
 
         page_ids: list[int] = []
         for raw_hit in raw_hits:
@@ -223,7 +245,7 @@ class GrantsGovApiConnector:
         page_fingerprint = hashlib.sha256(
             json.dumps(page_ids, separators=(",", ":")).encode("ascii")
         ).hexdigest()
-        if page_ids and page_fingerprint == request.previous_page_fingerprint:
+        if page_ids and page_fingerprint == previous_page_fingerprint:
             raise SourceConnectorFailure(
                 code="GRANTS_GOV_PAGINATION_STALLED",
                 operational_status=OperationalStatus.DEGRADED,

@@ -17,6 +17,15 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # Alembic creates version_num as VARCHAR(32), but current and future revision
+    # identifiers exceed that limit. Widen it before Alembic writes this revision ID.
+    op.alter_column(
+        "alembic_version",
+        "version_num",
+        existing_type=sa.String(length=32),
+        type_=sa.String(length=128),
+        existing_nullable=False,
+    )
     op.drop_constraint(
         "ck_match_resolution_cases_status",
         "opportunity_match_resolution_cases",

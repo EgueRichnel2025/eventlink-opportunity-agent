@@ -147,3 +147,108 @@ def test_scheduler_requires_resolution_dispatcher_when_schedule_is_enabled() -> 
             discovery_task=Mock(),
             settings=SourceAutomationSettings(match_resolution_interval_seconds=300),
         )
+
+
+def test_scheduler_adds_opt_in_match_resolution_acquisition_job() -> None:
+    acquisition_task = Mock()
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
+    settings = SourceAutomationSettings(
+        match_resolution_acquisition_interval_seconds=900,
+        match_resolution_acquisition_limit=8,
+    )
+
+    scheduler = build_source_connector_scheduler(
+        source_ids=(new_entity_id(),),
+        health_task=Mock(),
+        discovery_task=Mock(),
+        match_resolution_acquisition_task=acquisition_task,
+        settings=settings,
+        now=now,
+    )
+
+    job = scheduler.get_job("match-resolution-evidence-acquisition")
+    assert job is not None
+    assert job.next_run_time == now
+    assert job.trigger.interval.total_seconds() == 900
+    assert job.args == (8,)
+    assert job.max_instances == 1
+    assert job.coalesce is True
+
+    job.func(*job.args)
+    acquisition_task.send.assert_called_once_with(8)
+
+
+def test_scheduler_can_run_acquisition_without_regular_source_jobs() -> None:
+    acquisition_task = Mock()
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
+
+    scheduler = build_source_connector_scheduler(
+        source_ids=(),
+        health_task=Mock(),
+        discovery_task=Mock(),
+        match_resolution_acquisition_task=acquisition_task,
+        settings=SourceAutomationSettings(match_resolution_acquisition_interval_seconds=600),
+        now=now,
+    )
+
+    jobs = scheduler.get_jobs()
+    assert len(jobs) == 1
+    assert jobs[0].id == "match-resolution-evidence-acquisition"
+    assert jobs[0].args == (10,)
+
+
+def test_scheduler_requires_acquisition_dispatcher_when_schedule_is_enabled() -> None:
+    with pytest.raises(ValueError, match="acquisition dispatcher is required"):
+        build_source_connector_scheduler(
+            source_ids=(new_entity_id(),),
+            health_task=Mock(),
+            discovery_task=Mock(),
+            settings=SourceAutomationSettings(match_resolution_acquisition_interval_seconds=300),
+        )
+
+
+@pytest.mark.parametrize("empty_value", ["", "   "])
+def test_empty_optional_schedule_environment_values_disable_the_jobs(
+    monkeypatch: pytest.MonkeyPatch,
+    empty_value: str,
+) -> None:
+    monkeypatch.setenv("SOURCE_AUTOMATION_MATCH_RESOLUTION_INTERVAL_SECONDS", empty_value)
+    monkeypatch.setenv(
+        "SOURCE_AUTOMATION_MATCH_RESOLUTION_ACQUISITION_INTERVAL_SECONDS", empty_value
+    )
+
+    settings = SourceAutomationSettings()
+
+    assert settings.match_resolution_interval_seconds is None
+    assert settings.match_resolution_acquisition_interval_seconds is None
+
+
+def test_scheduler_can_enable_both_identity_jobs_from_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SOURCE_AUTOMATION_MATCH_RESOLUTION_INTERVAL_SECONDS", "600")
+    monkeypatch.setenv("SOURCE_AUTOMATION_MATCH_RESOLUTION_LIMIT", "40")
+    monkeypatch.setenv("SOURCE_AUTOMATION_MATCH_RESOLUTION_ACQUISITION_INTERVAL_SECONDS", "900")
+    monkeypatch.setenv("SOURCE_AUTOMATION_MATCH_RESOLUTION_ACQUISITION_LIMIT", "7")
+
+    settings = SourceAutomationSettings()
+    resolution_task = Mock()
+    acquisition_task = Mock()
+    scheduler = build_source_connector_scheduler(
+        source_ids=(),
+        health_task=Mock(),
+        discovery_task=Mock(),
+        match_resolution_task=resolution_task,
+        match_resolution_acquisition_task=acquisition_task,
+        settings=settings,
+        now=datetime(2026, 12, 27, 12, 0, tzinfo=UTC),
+    )
+
+    resolution_job = scheduler.get_job("match-resolution-reevaluation")
+    acquisition_job = scheduler.get_job("match-resolution-evidence-acquisition")
+    assert resolution_job is not None
+    assert acquisition_job is not None
+    assert resolution_job.trigger.interval.total_seconds() == 600
+    assert resolution_job.args == (40,)
+    assert acquisition_job.trigger.interval.total_seconds() == 900
+    assert acquisition_job.args == (7,)

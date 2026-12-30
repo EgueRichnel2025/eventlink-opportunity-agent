@@ -1,6 +1,9 @@
 """Deployable FastAPI application for health checks and owner-only administration."""
 
-from fastapi import FastAPI, HTTPException, status
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Response, status
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -11,11 +14,14 @@ from opportunity_agent.bootstrap.official_opportunity_page_reviews import (
 )
 from opportunity_agent.bootstrap.opportunity_catalog import install_opportunity_catalog_api
 from opportunity_agent.bootstrap.source_governance import install_source_governance_api
+from opportunity_agent.bootstrap.web_search import install_web_search_api
 from opportunity_agent.configuration import (
     AccessTokenSettings,
     OfficialOpportunityReviewSettings,
+    OpportunityCatalogServiceAuthSettings,
     SourceConnectorSettings,
     SourceGovernanceSettings,
+    WebSearchSettings,
     WorkerRuntimeSettings,
 )
 from opportunity_agent.persistence.database import (
@@ -55,12 +61,21 @@ def create_app() -> FastAPI:
         swagger_ui_init_oauth=oauth_ui,
     )
     app.state.database_engine = engine
+    admin_ui_directory = Path(__file__).parent / "static" / "match-resolution-cases"
+    if admin_ui_directory.is_dir():
+        app.mount(
+            "/admin/match-resolution-cases",
+            StaticFiles(directory=admin_ui_directory, html=True),
+            name="match-resolution-cases-admin",
+        )
 
     install_access_token_verifier(app, token_settings)
     session_factory = create_async_session_factory(engine)
     governance_settings = SourceGovernanceSettings()
     connector_settings = SourceConnectorSettings()
+    catalog_service_auth_settings = OpportunityCatalogServiceAuthSettings()
     provider_settings = OfficialOpportunityReviewSettings()
+    web_search_settings = WebSearchSettings()
     install_source_governance_api(
         app,
         session_factory=session_factory,
@@ -70,6 +85,12 @@ def create_app() -> FastAPI:
         app,
         session_factory=session_factory,
         settings=connector_settings,
+        service_auth_settings=catalog_service_auth_settings,
+    )
+    install_web_search_api(
+        app,
+        session_factory=session_factory,
+        settings=web_search_settings,
     )
     install_official_opportunity_page_review_api(
         app,
@@ -79,6 +100,22 @@ def create_app() -> FastAPI:
         governance_settings=governance_settings,
     )
     app.router.on_shutdown.append(engine.dispose)
+
+    @app.get("/api/v1/auth/owner-console-config", tags=["authentication"])
+    async def owner_console_auth_config(response: Response) -> dict[str, object]:
+        """Expose only public OIDC client coordinates needed by the browser PKCE flow."""
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        enabled = token_settings.is_oauth_ui_configured
+        return {
+            "enabled": enabled,
+            "authorization_url": token_settings.authorization_url if enabled else None,
+            "token_url": token_settings.token_url if enabled else None,
+            "client_id": token_settings.client_id if enabled else None,
+            "scopes": (
+                ["openid", "profile", "email", *token_settings.required_scopes] if enabled else []
+            ),
+        }
 
     @app.get("/health/live", tags=["health"])
     async def live() -> dict[str, str]:

@@ -276,6 +276,38 @@ async def test_postgres_assertions_round_trip_evidence_and_are_idempotent() -> N
                 schema_version=SCHEMA,
             )
             assert stored == assessments
+            referenced_assertions = tuple(
+                assertion for assessment in assessments for assertion in assessment.assertions
+            )
+            requested_ids = tuple(item.assertion_id for item in reversed(referenced_assertions))
+            traced_assertions = await repository.list_assertions_by_ids(requested_ids)
+            assert traced_assertions == tuple(reversed(referenced_assertions))
+            assert await repository.list_assertions_by_ids(()) == ()
+            versioned_assessments = await repository.list_field_assessments_by_assertion_ids(
+                requested_ids
+            )
+            assert tuple(item.assessment for item in versioned_assessments) == assessments
+            assert all(
+                record.source_item_id == item.source_item_id
+                and record.source_item_version == item.version
+                for record in versioned_assessments
+            )
+            conflicting = next(
+                item.assessment
+                for item in versioned_assessments
+                if item.assessment.field_path == "organizer.name"
+            )
+            assert conflicting.status is AssertionStatus.CONFLICTING
+            assert len(conflicting.assertions) == 2
+            missing = next(
+                item.assessment
+                for item in versioned_assessments
+                if item.assessment.field_path == "funding.award_floor"
+            )
+            assert missing.status is AssertionStatus.MISSING
+            assert missing.reason == "not_present_in_provider_metadata"
+            assert missing.assertions == ()
+            assert await repository.list_field_assessments_by_assertion_ids(()) == ()
             retried_at = now + timedelta(seconds=30)
             retried_assessments = tuple(
                 replace(

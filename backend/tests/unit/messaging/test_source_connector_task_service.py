@@ -5,10 +5,20 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from sqlalchemy.exc import (
+    IntegrityError,
+    InterfaceError,
+    OperationalError,
+)
+from sqlalchemy.exc import TimeoutError as SqlAlchemyTimeoutError
 
 from opportunity_agent.application.contracts.results import OpportunityProjectionOutcome
 from opportunity_agent.domain.shared.identifiers import new_entity_id
+from opportunity_agent.domain.source_governance.policies.source_usage_policy import (
+    UsageDenialReason,
+)
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    OperationalStatus,
     SourceAccessMethod,
 )
 from opportunity_agent.domain.source_items.entities.source_item import SourceItem
@@ -38,6 +48,89 @@ def stub_evidence_change_processing_for_unrelated_tests(
     )
 
 
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        (OperationalStatus.RATE_LIMITED, True),
+        (OperationalStatus.UNAVAILABLE, True),
+        (OperationalStatus.DEGRADED, False),
+        (OperationalStatus.AUTH_REQUIRED, False),
+        (OperationalStatus.DISABLED, False),
+        (OperationalStatus.ENABLED, False),
+    ],
+)
+def test_acquisition_retries_only_transient_connector_statuses(
+    status: OperationalStatus,
+    expected: bool,
+) -> None:
+    assert task_module._is_transient_acquisition_status(status) is expected
+
+
+@pytest.mark.parametrize(
+    ("reason", "status", "expected"),
+    [
+        (UsageDenialReason.SOURCE_NOT_OPERATIONAL, OperationalStatus.RATE_LIMITED, True),
+        (UsageDenialReason.SOURCE_NOT_OPERATIONAL, OperationalStatus.UNAVAILABLE, True),
+        (UsageDenialReason.SOURCE_NOT_OPERATIONAL, OperationalStatus.DEGRADED, True),
+        (UsageDenialReason.SOURCE_NOT_OPERATIONAL, OperationalStatus.AUTH_REQUIRED, False),
+        (UsageDenialReason.SOURCE_NOT_OPERATIONAL, OperationalStatus.DISABLED, False),
+        (UsageDenialReason.SOURCE_NOT_OPERATIONAL, None, True),
+        (UsageDenialReason.GOVERNANCE_NOT_APPROVED, None, False),
+        (UsageDenialReason.APPROVED_SCOPE_MISSING, None, False),
+        (UsageDenialReason.OPERATION_OUTSIDE_SCOPE, None, False),
+    ],
+)
+def test_acquisition_retries_only_known_recoverable_operational_denials(
+    reason: UsageDenialReason,
+    status: OperationalStatus | None,
+    expected: bool,
+) -> None:
+    assert task_module._is_transient_acquisition_denial(reason, status) is expected
+
+
+@pytest.mark.parametrize(
+    ("reason", "status", "expected"),
+    [
+        (
+            UsageDenialReason.SOURCE_NOT_OPERATIONAL,
+            OperationalStatus.RATE_LIMITED,
+            "SOURCE_NOT_OPERATIONAL_RATE_LIMITED",
+        ),
+        (UsageDenialReason.SOURCE_NOT_OPERATIONAL, None, "SOURCE_NOT_OPERATIONAL_UNKNOWN"),
+        (
+            UsageDenialReason.GOVERNANCE_NOT_APPROVED,
+            None,
+            "GOVERNANCE_NOT_APPROVED",
+        ),
+    ],
+)
+def test_acquisition_usage_denial_audit_code_preserves_operational_state(
+    reason: UsageDenialReason,
+    status: OperationalStatus | None,
+    expected: str,
+) -> None:
+    assert task_module._acquisition_usage_denial_error_code(reason, status) == expected
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        OperationalError("query", {}, RuntimeError("connection lost")),
+        InterfaceError("query", {}, RuntimeError("connection closed")),
+        SqlAlchemyTimeoutError("connection pool timed out"),
+    ],
+)
+def test_acquisition_retries_transient_persistence_errors(error: Exception) -> None:
+    assert task_module._is_transient_acquisition_workflow_error(error)
+
+
+def test_acquisition_does_not_retry_integrity_or_application_errors() -> None:
+    assert not task_module._is_transient_acquisition_workflow_error(
+        IntegrityError("query", {}, RuntimeError("constraint violation"))
+    )
+    assert not task_module._is_transient_acquisition_workflow_error(RuntimeError("bug"))
+
+
 def make_source_item(
     source_id,
     external_item_id: str,
@@ -47,7 +140,12 @@ def make_source_item(
     url = (
         f"https://feed.example/opportunities/{external_item_id}"
         if connector_id == "rss-atom-feed-v1"
-        else f"https://www.grants.gov/search-results-detail/{external_item_id}"
+        else (
+            "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/"
+            f"opportunities/topic-details/{external_item_id}"
+            if connector_id == "eu-funding-tenders-api-v1"
+            else f"https://www.grants.gov/search-results-detail/{external_item_id}"
+        )
     )
     now = datetime.now(UTC)
     provenance = SourceProvenance(
@@ -287,6 +385,82 @@ async def test_discovery_service_resumes_and_advances_persisted_grants_gov_curso
 
 
 @pytest.mark.asyncio
+async def test_discovery_starts_a_fresh_scan_after_terminal_cursor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from opportunity_agent.application.contracts.source_discovery_cursor import (
+        SourceDiscoveryCursor,
+    )
+
+    source_id = new_entity_id()
+    query_fingerprint = "7" * 64
+    terminal_cursor = SourceDiscoveryCursor(
+        source_id=source_id,
+        query_fingerprint=query_fingerprint,
+        next_start_record_num=0,
+        total_results=1,
+        last_page_start_record_num=0,
+        last_page_size=1,
+        last_page_fingerprint="8" * 64,
+        updated_at=datetime.now(UTC),
+    )
+    captured = {}
+
+    class Connector:
+        connector_id = "rss-atom-feed-v1"
+
+        def discovery_cursor_key(self, request):
+            return query_fingerprint
+
+    class Registry:
+        def get(self, requested_source_id):
+            assert requested_source_id == source_id
+            return Connector()
+
+    class CursorRepository:
+        async def get_current(self, requested_source_id, requested_fingerprint):
+            assert requested_source_id == source_id
+            assert requested_fingerprint == query_fingerprint
+            return terminal_cursor
+
+    class UnitOfWork:
+        source_discovery_cursors = CursorRepository()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+    class Workflow:
+        def __init__(self, *args) -> None:
+            pass
+
+        async def execute(self, command):
+            captured["command"] = command
+            return SimpleNamespace(
+                discovery=SimpleNamespace(pagination=None),
+                persisted_items=(),
+            )
+
+    monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", lambda factory: UnitOfWork())
+    monkeypatch.setattr(task_module, "DiscoverSourceItems", Workflow)
+    monkeypatch.setattr(task_module, "EvaluateSourceUsage", lambda uow: "evaluator")
+    monkeypatch.setattr(task_module, "RecordSourceOperationalStatus", lambda uow: "recorder")
+    monkeypatch.setattr(task_module, "PersistNormalizedSourceItem", lambda uow: "persistence")
+
+    await SourceConnectorTaskService(Registry(), Mock()).discover(
+        source_id=source_id,
+        purpose="opportunity_discovery",
+        job_id=new_entity_id(),
+        limit=10,
+    )
+
+    assert captured["command"].start_record_num == 0
+    assert captured["command"].previous_page_fingerprint is None
+
+
+@pytest.mark.asyncio
 async def test_discovery_extracts_assertions_for_each_persisted_grants_gov_item(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -506,6 +680,7 @@ async def test_grants_gov_cursor_is_not_advanced_when_assertion_extraction_fails
     monkeypatch.setattr(task_module, "RecordSourceOperationalStatus", lambda uow: "recorder")
     monkeypatch.setattr(task_module, "PersistNormalizedSourceItem", lambda uow: "persistence")
     monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "EUFundingTendersMetadataExtractor", Extractor)
     monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
     monkeypatch.setattr(
         task_module,
@@ -624,6 +799,7 @@ async def test_grants_gov_cursor_is_not_advanced_when_canonical_projection_fails
     monkeypatch.setattr(task_module, "RecordSourceOperationalStatus", lambda uow: "recorder")
     monkeypatch.setattr(task_module, "PersistNormalizedSourceItem", lambda uow: "persistence")
     monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "EUFundingTendersMetadataExtractor", Extractor)
     monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
     monkeypatch.setattr(task_module, "ProjectSourceItemOpportunity", ProjectionWorkflow)
     monkeypatch.setattr(
@@ -687,6 +863,22 @@ async def test_grants_gov_cursor_is_not_advanced_when_canonical_projection_fails
             SourceAccessMethod.PUBLIC_FEED,
             "application/rss+xml",
             "rss-opportunity-identity-policy-v1",
+            "internal_conflict",
+            "uncertain_match",
+        ),
+        (
+            "eu-funding-tenders-api-v1",
+            SourceAccessMethod.OFFICIAL_API,
+            "application/json",
+            "eu-funding-tenders-identity-policy-v1",
+            "decisive_same",
+            "same_opportunity",
+        ),
+        (
+            "eu-funding-tenders-api-v1",
+            SourceAccessMethod.OFFICIAL_API,
+            "application/json",
+            "eu-funding-tenders-identity-policy-v1",
             "internal_conflict",
             "uncertain_match",
         ),
@@ -830,6 +1022,7 @@ async def test_source_worker_generates_match_candidates_after_successful_project
             )
 
     monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "EUFundingTendersMetadataExtractor", Extractor)
     monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
     monkeypatch.setattr(task_module, "ProjectSourceItemOpportunity", ProjectionWorkflow)
     monkeypatch.setattr(task_module, "GenerateOpportunityMatchCandidates", CandidateWorkflow)
@@ -919,6 +1112,7 @@ async def test_source_worker_generates_match_candidates_after_successful_project
         assert "decision_command" not in captured
     assert set(captured["evaluation_workflow"]["assertion_extractors"]) == {
         "grants-gov-api-v1",
+        "eu-funding-tenders-api-v1",
         "rss-atom-feed-v1",
     }
 
@@ -1364,3 +1558,1034 @@ async def test_page_inspection_persists_fetch_failure_as_inaccessible(
     assert verification_command.status is PageInspectionStatus.INACCESSIBLE
     assert verification_command.status_reason == "PAGE_FETCH_FAILED"
     assert verification_command.operator_source_id == operator_source_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("empty_pages_before_result", "expect_success"),
+    [(1, True), (3, False), (1, False)],
+)
+async def test_identity_evidence_acquisition_bounds_empty_page_scanning_and_skips_linked_sources(
+    monkeypatch: pytest.MonkeyPatch,
+    empty_pages_before_result: int,
+    expect_success: bool,
+) -> None:
+    from opportunity_agent.domain.matching import (
+        CandidateRetrievalMethod,
+        MatchBasis,
+        MatchCandidate,
+        MatchCriterion,
+        MatchOutcome,
+        OpportunityMatchEvaluation,
+        OpportunityMatchEvaluationStatus,
+        OpportunityMatchResolutionCase,
+    )
+    from opportunity_agent.domain.matching.entities.match_resolution_acquisition_attempt import (
+        MatchResolutionAcquisitionAttempt,
+        MatchResolutionAcquisitionOutcome,
+    )
+    from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
+        CanonicalOpportunity,
+    )
+    from opportunity_agent.domain.opportunities.value_objects.opportunity_version import (
+        OpportunityVersion,
+    )
+    from opportunity_agent.domain.shared.identifiers import new_entity_id
+    from opportunity_agent.messaging.source_connector_task_service import (
+        IDENTITY_RESOLUTION_EVIDENCE_ACQUISITION_PURPOSE,
+        IDENTITY_RESOLUTION_MAX_EMPTY_PAGES_PER_ATTEMPT,
+    )
+
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
+    original_source_id = new_entity_id()
+    already_linked_source_id = new_entity_id()
+    rss_source_id = new_entity_id()
+    keyword_source_id = new_entity_id()
+    source_item = make_source_item(original_source_id, "origin-1")
+    linked_source_item = make_source_item(already_linked_source_id, "linked-1")
+    opportunity = CanonicalOpportunity.create(
+        title="Benin Climate Innovation Grant",
+        category="grant",
+        source_item_ids=frozenset({source_item.source_item_id, linked_source_item.source_item_id}),
+        organizer="Ministry of Innovation",
+        at=now,
+    )
+    candidate = MatchCandidate(
+        source_item_id=source_item.source_item_id,
+        source_item_version=source_item.version,
+        opportunity_id=opportunity.opportunity_id,
+        opportunity_version=OpportunityVersion(opportunity.version.value),
+        retrieval_methods=frozenset({CandidateRetrievalMethod.TRIGRAM_SIMILARITY}),
+        retrieval_version="candidate-v1",
+        retrieved_at=now,
+    )
+    evaluation = OpportunityMatchEvaluation.create(
+        candidate=candidate,
+        status=OpportunityMatchEvaluationStatus.INTERNAL_CONFLICT,
+        suggested_outcome=MatchOutcome.UNCERTAIN_MATCH,
+        basis=(
+            MatchBasis(
+                criterion=MatchCriterion.UNRESOLVED_IDENTITY,
+                assertion_ids=(new_entity_id(),),
+                explanation="Conflicting identity evidence requires an independent source.",
+            ),
+        ),
+        rationale="The canonical identity remains uncertain.",
+        compared_source_item_count=2,
+        evaluated_at=now,
+    )
+    case = OpportunityMatchResolutionCase.open(evaluation, at=now)
+
+    linked_items = {
+        source_item.source_item_id: source_item,
+        linked_source_item.source_item_id: linked_source_item,
+    }
+
+    class CatalogUnitOfWork:
+        def __init__(self, session_factory) -> None:
+            self.source_items = SimpleNamespace(
+                get_current=AsyncMock(side_effect=lambda item_id: linked_items.get(item_id))
+            )
+            self.opportunities = SimpleNamespace(get_current=AsyncMock(return_value=opportunity))
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+    events = []
+    attempts = []
+
+    class FakeMatchingUnitOfWork:
+        def __init__(self, session_factory) -> None:
+            self.match_resolution_cases = SimpleNamespace(
+                list_waiting_for_evidence=AsyncMock(return_value=(case,)),
+                mark_acquisition_checked=AsyncMock(),
+            )
+
+            async def reserve_attempt(**kwargs):
+                attempts.append(kwargs)
+                return MatchResolutionAcquisitionAttempt.start(
+                    case_id=kwargs["case_id"],
+                    case_revision=kwargs["case_revision"],
+                    source_id=kwargs["source_id"],
+                    connector_id=kwargs["connector_id"],
+                    attempt_number=1,
+                    keyword_fingerprint=kwargs["keyword_fingerprint"],
+                    at=kwargs["at"],
+                )
+
+            async def finish_attempt(attempt):
+                events.append(
+                    (
+                        "finished",
+                        attempt.outcome,
+                        attempt.result_count,
+                        attempt.error_code,
+                        attempt.retry_at,
+                    )
+                )
+                expected_outcome = (
+                    MatchResolutionAcquisitionOutcome.COMPLETED
+                    if expect_success
+                    else (
+                        MatchResolutionAcquisitionOutcome.TRANSIENT_FAILURE
+                        if empty_pages_before_result == 3
+                        else MatchResolutionAcquisitionOutcome.NO_RESULTS
+                    )
+                )
+                assert attempt.outcome is expected_outcome
+                assert attempt.result_count == (2 if expect_success else 0)
+
+            self.match_resolution_acquisition_attempts = SimpleNamespace(
+                reserve_attempt=reserve_attempt,
+                finish_attempt=finish_attempt,
+            )
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+        async def commit(self):
+            events.append("commit")
+
+    class Connector:
+        def __init__(self, connector_id: str, supports_keyword_discovery: bool) -> None:
+            self.connector_id = connector_id
+            self.supports_keyword_discovery = supports_keyword_discovery
+
+    connectors = {
+        original_source_id: Connector("original-v1", True),
+        already_linked_source_id: Connector("linked-v1", True),
+        rss_source_id: Connector("rss-atom-feed-v1", False),
+        keyword_source_id: Connector("grants-gov-api-v1", True),
+    }
+
+    class Registry:
+        source_ids = tuple(connectors)
+
+        def get(self, source_id):
+            return connectors[source_id]
+
+    monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", CatalogUnitOfWork)
+    monkeypatch.setattr(task_module, "SqlAlchemyMatchingUnitOfWork", FakeMatchingUnitOfWork)
+
+    service = SourceConnectorTaskService(Registry(), object())
+    discovery_calls = []
+
+    async def fake_discover(**kwargs):
+        assert "commit" in events, "The attempt reservation must commit before external I/O."
+        page_number = len(discovery_calls)
+        discovery_calls.append(kwargs)
+        if page_number < empty_pages_before_result:
+            next_start_record_num = (
+                page_number + 10 if expect_success or empty_pages_before_result == 3 else 0
+            )
+            return SimpleNamespace(
+                discovery=SimpleNamespace(
+                    items=(),
+                    pagination=SimpleNamespace(next_start_record_num=next_start_record_num),
+                )
+            )
+        if not expect_success:
+            return SimpleNamespace(
+                discovery=SimpleNamespace(
+                    items=(),
+                    pagination=SimpleNamespace(next_start_record_num=0),
+                )
+            )
+        return SimpleNamespace(
+            discovery=SimpleNamespace(
+                items=(object(), object()),
+                pagination=SimpleNamespace(next_start_record_num=page_number + 10),
+            )
+        )
+
+    monkeypatch.setattr(service, "discover", fake_discover)
+
+    result = await service.acquire_waiting_match_resolution_evidence(limit=7)
+
+    assert result["waiting_cases"] == 1
+    assert result["attempts_reserved"] == 1
+    expected_outcome = (
+        MatchResolutionAcquisitionOutcome.COMPLETED
+        if expect_success
+        else (
+            MatchResolutionAcquisitionOutcome.TRANSIENT_FAILURE
+            if empty_pages_before_result == IDENTITY_RESOLUTION_MAX_EMPTY_PAGES_PER_ATTEMPT
+            else MatchResolutionAcquisitionOutcome.NO_RESULTS
+        )
+    )
+    assert result["completed"] == int(
+        expected_outcome is MatchResolutionAcquisitionOutcome.COMPLETED
+    )
+    assert result["transient_failures"] == int(
+        expected_outcome is MatchResolutionAcquisitionOutcome.TRANSIENT_FAILURE
+    )
+    assert result["no_results"] == int(
+        expected_outcome is MatchResolutionAcquisitionOutcome.NO_RESULTS
+    )
+    assert result["cases_with_new_results"] == int(
+        expected_outcome is MatchResolutionAcquisitionOutcome.COMPLETED
+    )
+    assert result["unsupported_connectors_skipped"] == 1
+    assert len(attempts) == 1
+    assert attempts[0]["case_id"] == case.case_id
+    assert attempts[0]["source_id"] == keyword_source_id
+    expected_discovery_count = empty_pages_before_result + int(expect_success)
+    assert len(discovery_calls) == expected_discovery_count
+    assert all(call["source_id"] == keyword_source_id for call in discovery_calls)
+    assert all(
+        call["purpose"] == IDENTITY_RESOLUTION_EVIDENCE_ACQUISITION_PURPOSE
+        for call in discovery_calls
+    )
+    assert all(call["limit"] == 10 for call in discovery_calls)
+    assert all(call["keyword"] == "Benin Climate Innovation Grant" for call in discovery_calls)
+    assert all(call["cursor_scope_id"] == case.case_id for call in discovery_calls)
+    assert len({call["job_id"] for call in discovery_calls}) == expected_discovery_count
+    assert events[0] == "commit"
+    assert events[1] == "commit"
+    assert events[-1] == "commit"
+    finished_event = events[-2]
+    assert finished_event[:3] == (
+        "finished",
+        expected_outcome,
+        (2 if expect_success else 0),
+    )
+    if expected_outcome is MatchResolutionAcquisitionOutcome.TRANSIENT_FAILURE:
+        assert finished_event[3] == "ACQUISITION_EMPTY_PAGE_LIMIT_REACHED"
+        assert finished_event[4] is not None
+    else:
+        assert finished_event[3] is None
+        assert finished_event[4] is None
+
+
+@pytest.mark.asyncio
+async def test_acquisition_commits_expired_lease_recovery_when_no_new_attempt_is_reserved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from opportunity_agent.domain.opportunities.value_objects.opportunity_version import (
+        OpportunityVersion,
+    )
+
+    source_id = new_entity_id()
+    item = make_source_item(new_entity_id(), "lease-recovery")
+    opportunity_version = OpportunityVersion(1)
+    opportunity = SimpleNamespace(
+        title="Climate Innovation Grant",
+        version=opportunity_version,
+        source_item_ids=frozenset({item.source_item_id}),
+    )
+    candidate = SimpleNamespace(
+        source_item_id=item.source_item_id,
+        source_item_version=item.version,
+        opportunity_id=new_entity_id(),
+        opportunity_version=opportunity_version,
+    )
+    case = SimpleNamespace(
+        current_evaluation=SimpleNamespace(candidate=candidate),
+        case_id=new_entity_id(),
+        revision=1,
+    )
+    events = []
+
+    class CatalogUnitOfWork:
+        def __init__(self, session_factory) -> None:
+            self.source_items = SimpleNamespace(get_current=AsyncMock(return_value=item))
+            self.opportunities = SimpleNamespace(get_current=AsyncMock(return_value=opportunity))
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+    class MatchingUnitOfWork:
+        def __init__(self, session_factory) -> None:
+            self.match_resolution_cases = SimpleNamespace(
+                list_waiting_for_evidence=AsyncMock(return_value=(case,)),
+                mark_acquisition_checked=AsyncMock(),
+            )
+
+            async def reserve_attempt(**kwargs):
+                events.append("expired-lease-closed")
+                return None
+
+            self.match_resolution_acquisition_attempts = SimpleNamespace(
+                reserve_attempt=reserve_attempt
+            )
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+        async def commit(self):
+            events.append("commit")
+
+    class Connector:
+        connector_id = "grants-gov-api-v1"
+        supports_keyword_discovery = True
+
+    class Registry:
+        source_ids = (source_id,)
+
+        def get(self, requested_source_id):
+            assert requested_source_id == source_id
+            return Connector()
+
+    monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", CatalogUnitOfWork)
+    monkeypatch.setattr(task_module, "SqlAlchemyMatchingUnitOfWork", MatchingUnitOfWork)
+
+    service = SourceConnectorTaskService(Registry(), object())
+    result = await service.acquire_waiting_match_resolution_evidence()
+
+    assert result["waiting_cases"] == 1
+    assert result["attempts_reserved"] == 0
+    assert events == ["commit", "expired-lease-closed", "commit"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "expected_outcome", "expected_error_code", "retryable"),
+    [
+        pytest.param(
+            OperationalError("query", {}, RuntimeError("connection lost")),
+            "transient_failure",
+            "PERSISTENCE_TEMPORARILY_UNAVAILABLE",
+            True,
+            id="database-operational-error",
+        ),
+        pytest.param(
+            InterfaceError("query", {}, RuntimeError("connection closed")),
+            "transient_failure",
+            "PERSISTENCE_TEMPORARILY_UNAVAILABLE",
+            True,
+            id="database-interface-error",
+        ),
+        pytest.param(
+            SqlAlchemyTimeoutError("connection pool timed out"),
+            "transient_failure",
+            "PERSISTENCE_TEMPORARILY_UNAVAILABLE",
+            True,
+            id="database-pool-timeout",
+        ),
+        pytest.param(
+            IntegrityError("query", {}, RuntimeError("constraint violation")),
+            "permanent_failure",
+            "ACQUISITION_WORKFLOW_FAILED",
+            False,
+            id="integrity-error-is-not-retried",
+        ),
+        pytest.param(
+            RuntimeError("unexpected application bug"),
+            "permanent_failure",
+            "ACQUISITION_WORKFLOW_FAILED",
+            False,
+            id="application-error-is-not-retried",
+        ),
+    ],
+)
+async def test_identity_evidence_acquisition_records_failure_and_retry_policy(
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    expected_outcome: str,
+    expected_error_code: str,
+    retryable: bool,
+) -> None:
+    """Exercise failure classification through reservation, worker and audit persistence."""
+    from datetime import timedelta
+
+    from opportunity_agent.domain.matching.entities.match_resolution_acquisition_attempt import (
+        MatchResolutionAcquisitionAttempt,
+    )
+
+    source_id = new_entity_id()
+    acquisition_source_id = new_entity_id()
+    source_item = make_source_item(source_id, "acquisition-failure")
+    opportunity = SimpleNamespace(
+        title="Benin Climate Innovation Grant",
+        version=1,
+        source_item_ids=frozenset({source_item.source_item_id}),
+    )
+    candidate = SimpleNamespace(
+        source_item_id=source_item.source_item_id,
+        source_item_version=source_item.version,
+        opportunity_id=new_entity_id(),
+        opportunity_version=opportunity.version,
+    )
+    case = SimpleNamespace(
+        current_evaluation=SimpleNamespace(candidate=candidate),
+        case_id=new_entity_id(),
+        revision=3,
+    )
+    reserved_attempts = []
+    finished_attempts = []
+    commits = []
+
+    class CatalogUnitOfWork:
+        def __init__(self, session_factory) -> None:
+            self.source_items = SimpleNamespace(get_current=AsyncMock(return_value=source_item))
+            self.opportunities = SimpleNamespace(get_current=AsyncMock(return_value=opportunity))
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+    class MatchingUnitOfWork:
+        def __init__(self, session_factory) -> None:
+            self.match_resolution_cases = SimpleNamespace(
+                list_waiting_for_evidence=AsyncMock(return_value=(case,)),
+                mark_acquisition_checked=AsyncMock(),
+            )
+            self.match_resolution_acquisition_attempts = SimpleNamespace(
+                reserve_attempt=self.reserve_attempt,
+                finish_attempt=self.finish_attempt,
+            )
+
+        async def reserve_attempt(self, **kwargs):
+            reserved_attempts.append(kwargs)
+            return MatchResolutionAcquisitionAttempt.start(
+                case_id=kwargs["case_id"],
+                case_revision=kwargs["case_revision"],
+                source_id=kwargs["source_id"],
+                connector_id=kwargs["connector_id"],
+                attempt_number=1,
+                keyword_fingerprint=kwargs["keyword_fingerprint"],
+                at=kwargs["at"],
+            )
+
+        async def finish_attempt(self, attempt):
+            finished_attempts.append(attempt)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+        async def commit(self):
+            commits.append("commit")
+
+    class Connector:
+        connector_id = "grants-gov-api-v1"
+        supports_keyword_discovery = True
+
+    class Registry:
+        source_ids = (acquisition_source_id,)
+
+        def get(self, requested_source_id):
+            assert requested_source_id == acquisition_source_id
+            return Connector()
+
+    monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", CatalogUnitOfWork)
+    monkeypatch.setattr(task_module, "SqlAlchemyMatchingUnitOfWork", MatchingUnitOfWork)
+
+    service = SourceConnectorTaskService(Registry(), Mock())
+
+    async def fail_discovery(**kwargs):
+        raise error
+
+    monkeypatch.setattr(service, "discover", fail_discovery)
+    result = await service.acquire_waiting_match_resolution_evidence()
+
+    assert result["attempts_reserved"] == 1
+    assert result["transient_failures"] == int(retryable)
+    assert result["permanent_failures"] == int(not retryable)
+    assert len(reserved_attempts) == 1
+    assert len(finished_attempts) == 1
+    finished = finished_attempts[0]
+    assert finished.outcome.value == expected_outcome
+    assert finished.error_code == expected_error_code
+    assert len(commits) == 3  # Queue rotation, reservation, and outcome audit.
+
+    if retryable:
+        assert finished.retry_at is not None
+        retry_delay = finished.retry_at - reserved_attempts[0]["at"]
+        assert timedelta(seconds=60) <= retry_delay < timedelta(seconds=61)
+    else:
+        assert finished.retry_at is None
+
+
+@pytest.mark.asyncio
+async def test_grants_gov_cursor_is_not_advanced_when_match_candidate_generation_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep the page retryable when downstream identity matching fails after projection."""
+    source_id = new_entity_id()
+    job_id = new_entity_id()
+    query_fingerprint = "9" * 64
+    item = make_source_item(source_id, "candidate-generation-retry-required")
+    pagination = SimpleNamespace(
+        query_fingerprint=query_fingerprint,
+        expected_start_record_num=0,
+        page_start_record_num=0,
+        next_start_record_num=10,
+        total_results=10,
+        page_size=10,
+        page_fingerprint="8" * 64,
+    )
+    expected = SimpleNamespace(
+        discovery=SimpleNamespace(pagination=pagination),
+        persisted_items=(SimpleNamespace(source_item=item),),
+    )
+    created_uows = []
+    opportunity = SimpleNamespace(
+        opportunity_id=new_entity_id(),
+        version=SimpleNamespace(value=1),
+        application_url=None,
+    )
+
+    class Connector:
+        connector_id = "grants-gov-api-v1"
+        access_method = SourceAccessMethod.OFFICIAL_API
+        content_type = "application/json"
+
+        def discovery_cursor_key(self, request):
+            return query_fingerprint
+
+    class Registry:
+        def get(self, requested_source_id):
+            assert requested_source_id == source_id
+            return Connector()
+
+    class CursorRepository:
+        def __init__(self) -> None:
+            self.advance = AsyncMock()
+
+        async def get_current(self, requested_source_id, requested_key):
+            assert requested_source_id == source_id
+            assert requested_key == query_fingerprint
+            return None
+
+    class UnitOfWork:
+        def __init__(self) -> None:
+            self.source_discovery_cursors = CursorRepository()
+            self.commit = AsyncMock()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+    def make_uow(session_factory):
+        uow = UnitOfWork()
+        created_uows.append(uow)
+        return uow
+
+    class DiscoveryWorkflow:
+        def __init__(self, *args) -> None:
+            pass
+
+        async def execute(self, command):
+            assert command.start_record_num == 0
+            return expected
+
+    class Extractor:
+        analyzer_version = "grants-gov-structured-metadata-v1"
+        prompt_version = "not_applicable_deterministic_extractor"
+        schema_version = "grants-gov-assertions-v1"
+
+    class ExtractionWorkflow:
+        def __init__(self, **kwargs) -> None:
+            pass
+
+        async def execute(self, command):
+            assert command.source_item is item
+            return SimpleNamespace(
+                assessments=(),
+                persisted=True,
+                analyzer_version=Extractor.analyzer_version,
+            )
+
+    class ProjectionWorkflow:
+        def __init__(self, **kwargs) -> None:
+            pass
+
+        async def execute(self, command):
+            assert command.source_item is item
+            return SimpleNamespace(
+                outcome=OpportunityProjectionOutcome.CREATED,
+                opportunity=opportunity,
+                candidates=(),
+                reason=None,
+            )
+
+    class ReadyCaseReevaluationWorkflow:
+        def __init__(self, **kwargs) -> None:
+            pass
+
+        async def execute(self, command):
+            return SimpleNamespace(
+                ready_case_count=0,
+                processed_case_count=0,
+                resolved_case_count=0,
+                superseded_case_count=0,
+                waiting_case_count=0,
+                blocked_decision_count=0,
+                ambiguous_source_case_count=0,
+            )
+
+    class CandidateWorkflow:
+        def __init__(self, unit_of_work) -> None:
+            pass
+
+        async def execute(self, command):
+            assert command.source_opportunity is opportunity
+            raise RuntimeError("simulated candidate generation failure")
+
+    monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", make_uow)
+    monkeypatch.setattr(task_module, "SqlAlchemyMatchingUnitOfWork", lambda factory: object())
+    monkeypatch.setattr(task_module, "DiscoverSourceItems", DiscoveryWorkflow)
+    monkeypatch.setattr(task_module, "EvaluateSourceUsage", lambda uow: "evaluator")
+    monkeypatch.setattr(task_module, "RecordSourceOperationalStatus", lambda uow: "recorder")
+    monkeypatch.setattr(task_module, "PersistNormalizedSourceItem", lambda uow: "persistence")
+    monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "EUFundingTendersMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
+    monkeypatch.setattr(task_module, "ProjectSourceItemOpportunity", ProjectionWorkflow)
+    monkeypatch.setattr(
+        task_module, "ReevaluateReadyMatchResolutionCases", ReadyCaseReevaluationWorkflow
+    )
+    monkeypatch.setattr(task_module, "GenerateOpportunityMatchCandidates", CandidateWorkflow)
+    monkeypatch.setattr(
+        task_module,
+        "SqlAlchemySourceAssertionUnitOfWork",
+        lambda session_factory: "assertion-uow",
+    )
+
+    with pytest.raises(RuntimeError, match="simulated candidate generation failure"):
+        await SourceConnectorTaskService(Registry(), Mock()).discover(
+            source_id=source_id,
+            purpose="opportunity_discovery",
+            job_id=job_id,
+            limit=10,
+        )
+
+    assert created_uows
+    for uow in created_uows:
+        uow.source_discovery_cursors.advance.assert_not_awaited()
+        uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_validation_gate_persists_review_decisions_and_skips_canonical_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A category-scoped rollout holds a no-profile Source Item before projection."""
+    from opportunity_agent.configuration import ValidationEngineRolloutSettings
+    from opportunity_agent.domain.matching.value_objects.source_item_deduplication_outcome import (
+        SourceItemDeduplicationOutcome,
+    )
+    from opportunity_agent.domain.validation.value_objects.source_item_validation_status import (
+        SourceItemValidationStatus,
+    )
+
+    source_id = new_entity_id()
+    item = make_source_item(source_id, "scholarship-review")
+    captured: dict[str, object] = {}
+    assessment = SimpleNamespace(
+        assessment_id=new_entity_id(),
+        evaluation_key="e" * 64,
+        candidate_category="scholarship",
+        context_key="general",
+        status=SourceItemValidationStatus.NO_APPROVED_PROFILE,
+        reasons=("no_approved_validation_profile",),
+    )
+    decision = SimpleNamespace(
+        decision_id=new_entity_id(),
+        outcome=SourceItemDeduplicationOutcome.REVIEW_REQUIRED,
+        reasons=("no_approved_validation_profile",),
+        selected_opportunity_id=None,
+    )
+
+    class Extractor:
+        analyzer_version = "grants-gov-structured-metadata-v1"
+        prompt_version = "not_applicable_deterministic_extractor"
+        schema_version = "grants-gov-assertions-v1"
+
+    class ExtractionWorkflow:
+        def __init__(self, **kwargs) -> None:
+            captured["extractor"] = kwargs["extractor"]
+
+        async def execute(self, command):
+            captured["extraction_command"] = command
+            return SimpleNamespace(
+                assessments=(),
+                persisted=True,
+                analyzer_version=Extractor.analyzer_version,
+            )
+
+    class ProjectionWorkflow:
+        def __init__(self, **kwargs) -> None:
+            pass
+
+        async def classify_candidate_category(self, source_item):
+            assert source_item is item
+            return "SCHOLARSHIP"
+
+        async def execute(self, command):
+            raise AssertionError("A review decision must not reach canonical projection.")
+
+    class ValidationWorkflow:
+        def __init__(self, unit_of_work) -> None:
+            captured["validation_uow"] = unit_of_work
+
+        async def execute(self, command):
+            captured["validation_command"] = command
+            return SimpleNamespace(assessment=assessment, created=True)
+
+    class DeduplicationWorkflow:
+        def __init__(self, unit_of_work, *, assertion_extractors) -> None:
+            captured["deduplication_uow"] = unit_of_work
+            captured["assertion_extractors"] = assertion_extractors
+
+        async def execute(self, command):
+            captured["deduplication_command"] = command
+            return SimpleNamespace(decision=decision, created=True)
+
+    monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", lambda factory: "catalog-uow")
+    monkeypatch.setattr(
+        task_module,
+        "SqlAlchemySourceAssertionUnitOfWork",
+        lambda factory: "assertion-uow",
+    )
+    monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "EUFundingTendersMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "RssOpportunityMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
+    monkeypatch.setattr(task_module, "ProjectSourceItemOpportunity", ProjectionWorkflow)
+    monkeypatch.setattr(task_module, "EvaluateSourceItemValidation", ValidationWorkflow)
+    monkeypatch.setattr(task_module, "EvaluateSourceItemDeduplication", DeduplicationWorkflow)
+
+    service = SourceConnectorTaskService(
+        Mock(),
+        Mock(),
+        validation_engine_settings=ValidationEngineRolloutSettings(
+            enforced_categories="scholarship"
+        ),
+    )
+    await service._extract_source_item_assertions(
+        connector=SimpleNamespace(
+            connector_id="grants-gov-api-v1",
+            access_method=SourceAccessMethod.OFFICIAL_API,
+            content_type="application/json",
+        ),
+        result=SimpleNamespace(persisted_items=(SimpleNamespace(source_item=item),)),
+        purpose="opportunity_discovery",
+    )
+
+    validation_command = captured["validation_command"]
+    assert validation_command.source_item_id == item.source_item_id
+    assert validation_command.source_item_version == item.version
+    assert validation_command.candidate_category == "scholarship"
+    assert validation_command.context_key == "general"
+    assert validation_command.analyzer_version == Extractor.analyzer_version
+    assert captured["deduplication_command"].validation_evaluation_key == assessment.evaluation_key
+    assert set(captured["assertion_extractors"]) == {
+        "grants-gov-api-v1",
+        "eu-funding-tenders-api-v1",
+        "rss-atom-feed-v1",
+    }
+
+
+@pytest.mark.asyncio
+async def test_stage_c_link_to_existing_appends_canonical_source_link_idempotently(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A decisive Stage B link attaches provenance without replacing canonical facts."""
+    from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
+        CanonicalOpportunity,
+    )
+
+    source_id = new_entity_id()
+    existing_source_item = make_source_item(source_id, "already-canonical")
+    new_source_item = make_source_item(source_id, "new-source-record")
+    now = datetime.now(UTC)
+    canonical = CanonicalOpportunity.create(
+        title="Existing scholarship call",
+        category="SCHOLARSHIP",
+        source_item_ids=frozenset({existing_source_item.source_item_id}),
+        at=now,
+        organizer="Original organizer",
+        description="Original verified description",
+    )
+
+    class UnitOfWork:
+        def __init__(self) -> None:
+            self.source_items = SimpleNamespace(get_current=AsyncMock(return_value=new_source_item))
+            self.opportunities = SimpleNamespace(
+                list_current_for_source_item=AsyncMock(return_value=()),
+                get_current=AsyncMock(return_value=canonical),
+                get_linked_source_item_version=AsyncMock(return_value=None),
+                add_revision=AsyncMock(),
+            )
+            self.commit = AsyncMock()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+    unit_of_work = UnitOfWork()
+    monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", lambda factory: unit_of_work)
+    service = SourceConnectorTaskService(Mock(), Mock())
+    decision = SimpleNamespace(
+        selected_opportunity_id=canonical.opportunity_id,
+        selected_opportunity_version=canonical.version,
+    )
+
+    linked = await service._link_source_item_to_canonical(
+        source_item=new_source_item,
+        decision=decision,
+    )
+
+    assert linked.opportunity_id == canonical.opportunity_id
+    assert linked.version.value == canonical.version.value + 1
+    assert linked.source_item_ids == frozenset(
+        {existing_source_item.source_item_id, new_source_item.source_item_id}
+    )
+    assert linked.title == canonical.title
+    assert linked.description == canonical.description
+    unit_of_work.opportunities.add_revision.assert_awaited_once()
+    revised = unit_of_work.opportunities.add_revision.await_args.args[0]
+    assert revised == linked
+    unit_of_work.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_stage_c_link_to_existing_retry_does_not_append_duplicate_revision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Replaying a committed link returns the current canonical snapshot unchanged."""
+    from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
+        CanonicalOpportunity,
+    )
+
+    source_id = new_entity_id()
+    existing_source_item = make_source_item(source_id, "already-canonical-retry")
+    new_source_item = make_source_item(source_id, "new-source-retry")
+    now = datetime.now(UTC)
+    canonical = CanonicalOpportunity.create(
+        title="Existing opportunity",
+        category="SCHOLARSHIP",
+        source_item_ids=frozenset(
+            {existing_source_item.source_item_id, new_source_item.source_item_id}
+        ),
+        at=now,
+    )
+
+    class UnitOfWork:
+        def __init__(self) -> None:
+            self.source_items = SimpleNamespace(get_current=AsyncMock(return_value=new_source_item))
+            self.opportunities = SimpleNamespace(
+                list_current_for_source_item=AsyncMock(return_value=()),
+                get_current=AsyncMock(return_value=canonical),
+                get_linked_source_item_version=AsyncMock(return_value=new_source_item.version),
+                add_revision=AsyncMock(),
+            )
+            self.commit = AsyncMock()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+    unit_of_work = UnitOfWork()
+    monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", lambda factory: unit_of_work)
+    service = SourceConnectorTaskService(Mock(), Mock())
+
+    linked = await service._link_source_item_to_canonical(
+        source_item=new_source_item,
+        decision=SimpleNamespace(
+            selected_opportunity_id=canonical.opportunity_id,
+            selected_opportunity_version=canonical.version,
+        ),
+    )
+
+    assert linked is canonical
+    unit_of_work.opportunities.add_revision.assert_not_awaited()
+    unit_of_work.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_stage_c_projects_new_canonical_only_after_accepted_validation_and_create_decision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CREATE_NEW is the only Stage B outcome that invokes a fresh projection."""
+    from opportunity_agent.configuration import ValidationEngineRolloutSettings
+    from opportunity_agent.domain.matching.value_objects.source_item_deduplication_outcome import (
+        SourceItemDeduplicationOutcome,
+    )
+    from opportunity_agent.domain.validation.value_objects.source_item_validation_status import (
+        SourceItemValidationStatus,
+    )
+
+    item = make_source_item(new_entity_id(), "approved-scholarship-new")
+    assessment = SimpleNamespace(
+        assessment_id=new_entity_id(),
+        evaluation_key="f" * 64,
+        candidate_category="scholarship",
+        context_key="general",
+        status=SourceItemValidationStatus.ACCEPTED_FOR_DEDUPLICATION,
+        reasons=(),
+    )
+    decision = SimpleNamespace(
+        decision_id=new_entity_id(),
+        outcome=SourceItemDeduplicationOutcome.CREATE_NEW,
+        reasons=("no_existing_canonical_candidate_found",),
+        selected_opportunity_id=None,
+    )
+    captured: dict[str, object] = {}
+
+    class Extractor:
+        analyzer_version = "grants-gov-structured-metadata-v1"
+        prompt_version = "not_applicable_deterministic_extractor"
+        schema_version = "grants-gov-assertions-v1"
+
+    class ExtractionWorkflow:
+        def __init__(self, **kwargs) -> None:
+            pass
+
+        async def execute(self, command):
+            return SimpleNamespace(
+                assessments=(),
+                persisted=True,
+                analyzer_version=Extractor.analyzer_version,
+            )
+
+    class ProjectionWorkflow:
+        def __init__(self, **kwargs) -> None:
+            pass
+
+        async def classify_candidate_category(self, source_item):
+            return "SCHOLARSHIP"
+
+        async def execute(self, command):
+            captured["projection_command"] = command
+            return SimpleNamespace(
+                outcome=OpportunityProjectionOutcome.INSUFFICIENT_EXPLICIT_DATA,
+                opportunity=None,
+                candidates=(),
+                reason="fixture_has_no_explicit_assertions",
+            )
+
+    class ValidationWorkflow:
+        def __init__(self, unit_of_work) -> None:
+            pass
+
+        async def execute(self, command):
+            captured["validation_command"] = command
+            return SimpleNamespace(assessment=assessment, created=True)
+
+    class DeduplicationWorkflow:
+        def __init__(self, unit_of_work, *, assertion_extractors) -> None:
+            pass
+
+        async def execute(self, command):
+            captured["deduplication_command"] = command
+            return SimpleNamespace(decision=decision, created=True)
+
+    monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", lambda factory: "catalog-uow")
+    monkeypatch.setattr(
+        task_module,
+        "SqlAlchemySourceAssertionUnitOfWork",
+        lambda factory: "assertion-uow",
+    )
+    monkeypatch.setattr(task_module, "GrantsGovMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "EUFundingTendersMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "RssOpportunityMetadataExtractor", Extractor)
+    monkeypatch.setattr(task_module, "ExtractSourceItemAssertions", ExtractionWorkflow)
+    monkeypatch.setattr(task_module, "ProjectSourceItemOpportunity", ProjectionWorkflow)
+    monkeypatch.setattr(task_module, "EvaluateSourceItemValidation", ValidationWorkflow)
+    monkeypatch.setattr(task_module, "EvaluateSourceItemDeduplication", DeduplicationWorkflow)
+
+    service = SourceConnectorTaskService(
+        Mock(),
+        Mock(),
+        validation_engine_settings=ValidationEngineRolloutSettings(
+            enforced_categories="scholarship"
+        ),
+    )
+    await service._extract_source_item_assertions(
+        connector=SimpleNamespace(
+            connector_id="grants-gov-api-v1",
+            access_method=SourceAccessMethod.OFFICIAL_API,
+            content_type="application/json",
+        ),
+        result=SimpleNamespace(persisted_items=(SimpleNamespace(source_item=item),)),
+        purpose="opportunity_discovery",
+    )
+
+    assert captured["validation_command"].candidate_category == "scholarship"
+    assert captured["deduplication_command"].validation_evaluation_key == assessment.evaluation_key
+    assert captured["projection_command"].source_item is item

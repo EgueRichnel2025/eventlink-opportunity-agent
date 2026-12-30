@@ -38,7 +38,9 @@ from opportunity_agent.domain.shared.errors import InvalidValueObject, Invariant
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_items.entities.source_item import SourceItem
 
-_SUPPORTED_CONNECTOR_IDS = frozenset({"grants-gov-api-v1", "rss-atom-feed-v1"})
+_SUPPORTED_CONNECTOR_IDS = frozenset(
+    {"grants-gov-api-v1", "rss-atom-feed-v1", "eu-funding-tenders-api-v1"}
+)
 _RSS_CONNECTOR_ID = "rss-atom-feed-v1"
 _CLASSIFICATION_INPUT_FIELDS = (
     "opportunity.title",
@@ -258,6 +260,43 @@ class ProjectSourceItemOpportunity:
         self._schema_version = schema_version
         if any(not item.strip() for item in (analyzer_version, prompt_version, schema_version)):
             raise InvalidValueObject("Projection assertion-batch versions must not be blank.")
+
+    async def classify_candidate_category(self, source_item: SourceItem) -> str:
+        """Return the exact projector classifier result for validation-profile routing.
+
+        This is only a routing signal. It does not assert that any field is verified or
+        that the opportunity is eligible for canonical projection.
+        """
+        if source_item.provenance.connector_id not in _SUPPORTED_CONNECTOR_IDS:
+            raise InvalidValueObject(
+                "Opportunity classification requires a supported source-item connector."
+            )
+
+        async with self._source_assertion_unit_of_work as transaction:
+            assessments = await transaction.source_assertions.list_assessments(
+                source_item_id=source_item.source_item_id,
+                source_item_version=source_item.version,
+                analyzer_version=self._analyzer_version,
+                prompt_version=self._prompt_version,
+                schema_version=self._schema_version,
+            )
+
+        if not assessments:
+            raise InvariantViolation(
+                "SOURCE_ITEM_CLASSIFICATION_ASSERTION_BATCH_REQUIRED",
+                "The exact Source Item extraction batch must exist before classification.",
+            )
+
+        assertions_by_path = _explicit_assertions(assessments)
+        title_value = _value_for(assertions_by_path, "opportunity.title")
+        if type(title_value) is not str:
+            return "UNCLASSIFIED"
+
+        classification = OpportunityRelevancePolicy.classify(
+            title=title_value,
+            metadata=_metadata_from_assertions(assertions_by_path),
+        )
+        return classification.opportunity_type
 
     async def execute(
         self,

@@ -33,6 +33,14 @@ class MatchResolutionTaskDispatcher(Protocol):
         ...
 
 
+class MatchResolutionAcquisitionTaskDispatcher(Protocol):
+    """Complementary evidence acquisition actor signature required by the scheduler."""
+
+    def send(self, limit: int) -> object:
+        """Publish one bounded waiting-case evidence acquisition message."""
+        ...
+
+
 def _enqueue_discovery(
     task: DiscoveryTaskDispatcher,
     source_id: str,
@@ -50,6 +58,7 @@ def build_source_connector_scheduler(
     discovery_task: DiscoveryTaskDispatcher,
     settings: SourceAutomationSettings,
     match_resolution_task: MatchResolutionTaskDispatcher | None = None,
+    match_resolution_acquisition_task: MatchResolutionAcquisitionTaskDispatcher | None = None,
     now: datetime | None = None,
 ) -> BlockingScheduler:
     """Build (but do not start) the standalone scheduler for configured source IDs.
@@ -58,14 +67,25 @@ def build_source_connector_scheduler(
     delay so that an initial health result can be recorded first. All actual I/O and
     governance checks execute in Dramatiq workers, not in the scheduler process.
     """
-    if not source_ids and settings.match_resolution_interval_seconds is None:
+    if (
+        not source_ids
+        and settings.match_resolution_interval_seconds is None
+        and settings.match_resolution_acquisition_interval_seconds is None
+    ):
         raise ValueError(
-            "At least one source connector must be configured unless the match-resolution "
+            "At least one source connector must be configured unless a match-resolution "
             "schedule is enabled."
         )
     if settings.match_resolution_interval_seconds is not None and match_resolution_task is None:
         raise ValueError(
             "A match-resolution task dispatcher is required when its schedule is enabled."
+        )
+    if (
+        settings.match_resolution_acquisition_interval_seconds is not None
+        and match_resolution_acquisition_task is None
+    ):
+        raise ValueError(
+            "A match-resolution acquisition dispatcher is required when its schedule is enabled."
         )
     scheduled_at = now or datetime.now(UTC)
     if scheduled_at.tzinfo is None or scheduled_at.utcoffset() is None:
@@ -121,12 +141,28 @@ def build_source_connector_scheduler(
             misfire_grace_time=settings.misfire_grace_seconds,
             replace_existing=True,
         )
+    if settings.match_resolution_acquisition_interval_seconds is not None:
+        assert match_resolution_acquisition_task is not None
+        scheduler.add_job(  # pyright: ignore[reportUnknownMemberType]
+            match_resolution_acquisition_task.send,
+            trigger="interval",
+            seconds=settings.match_resolution_acquisition_interval_seconds,
+            args=(settings.match_resolution_acquisition_limit,),
+            id="match-resolution-evidence-acquisition",
+            name="Acquire complementary identity evidence",
+            next_run_time=scheduled_at,
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=settings.misfire_grace_seconds,
+            replace_existing=True,
+        )
     return scheduler
 
 
 __all__ = [
     "DiscoveryTaskDispatcher",
     "HealthTaskDispatcher",
+    "MatchResolutionAcquisitionTaskDispatcher",
     "MatchResolutionTaskDispatcher",
     "build_source_connector_scheduler",
 ]

@@ -6,6 +6,9 @@ from opportunity_agent.application.contracts.security.source_governance_permissi
 from opportunity_agent.domain.source_governance.policies.source_usage_policy import (
     UsageDenialReason,
 )
+from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
+    OperationalStatus,
+)
 
 
 class ApplicationError(Exception):
@@ -32,13 +35,19 @@ class ApplicationResourceNotFound(ApplicationError):
 class SourceUsageDenied(ApplicationError):
     """Raised when governance or operational policy refuses a source operation."""
 
-    def __init__(self, source_id: str, reason: UsageDenialReason) -> None:
+    def __init__(
+        self,
+        source_id: str,
+        reason: UsageDenialReason,
+        operational_status: OperationalStatus | None = None,
+    ) -> None:
         super().__init__(
             reason.value,
             f"Source {source_id} cannot be used for this operation: {reason.value}.",
         )
         self.source_id = source_id
         self.reason = reason
+        self.operational_status = operational_status
 
 
 class SourceGovernancePermissionDenied(ApplicationError):

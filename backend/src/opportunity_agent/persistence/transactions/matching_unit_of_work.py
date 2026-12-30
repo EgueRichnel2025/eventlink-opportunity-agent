@@ -5,21 +5,33 @@ from typing import Self
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from opportunity_agent.application.ports.repositories.catalog_repositories import (
+    SourceItemRepository,
+)
 from opportunity_agent.application.ports.repositories.matching_repositories import (
     CannotLinkConstraintRepository,
     MatchCandidateRepository,
+    MatchResolutionAcquisitionAttemptRepository,
     MatchResolutionEvidenceChangeRepository,
     OpportunityMatchDecisionRepository,
     OpportunityMatchEvaluationRepository,
     OpportunityMatchResolutionCaseRepository,
 )
+from opportunity_agent.application.ports.repositories.source_assertion_repository import (
+    SourceAssertionRepository,
+)
+from opportunity_agent.persistence.repositories.catalog import SqlAlchemySourceItemRepository
 from opportunity_agent.persistence.repositories.matching import (
     SqlAlchemyCannotLinkConstraintRepository,
     SqlAlchemyMatchCandidateRepository,
+    SqlAlchemyMatchResolutionAcquisitionAttemptRepository,
     SqlAlchemyMatchResolutionEvidenceChangeRepository,
     SqlAlchemyOpportunityMatchDecisionRepository,
     SqlAlchemyOpportunityMatchEvaluationRepository,
     SqlAlchemyOpportunityMatchResolutionCaseRepository,
+)
+from opportunity_agent.persistence.repositories.source_assertions import (
+    SqlAlchemySourceAssertionRepository,
 )
 
 
@@ -32,11 +44,16 @@ class SqlAlchemyMatchingUnitOfWork:
         self._match_decisions: OpportunityMatchDecisionRepository | None = None
         self._cannot_link_constraints: CannotLinkConstraintRepository | None = None
         self._match_candidates: MatchCandidateRepository | None = None
+        self._match_resolution_acquisition_attempts: (
+            MatchResolutionAcquisitionAttemptRepository | None
+        ) = None
         self._match_resolution_evidence_changes: MatchResolutionEvidenceChangeRepository | None = (
             None
         )
         self._match_evaluations: OpportunityMatchEvaluationRepository | None = None
         self._match_resolution_cases: OpportunityMatchResolutionCaseRepository | None = None
+        self._source_assertions: SourceAssertionRepository | None = None
+        self._source_items: SourceItemRepository | None = None
         self._committed = False
 
     @property
@@ -52,6 +69,12 @@ class SqlAlchemyMatchingUnitOfWork:
         return self._cannot_link_constraints
 
     @property
+    def match_resolution_acquisition_attempts(self) -> MatchResolutionAcquisitionAttemptRepository:
+        if self._match_resolution_acquisition_attempts is None:
+            raise RuntimeError("Matching unit of work has not been entered.")
+        return self._match_resolution_acquisition_attempts
+
+    @property
     def match_resolution_evidence_changes(self) -> MatchResolutionEvidenceChangeRepository:
         if self._match_resolution_evidence_changes is None:
             raise RuntimeError("Matching unit of work has not been entered.")
@@ -62,6 +85,18 @@ class SqlAlchemyMatchingUnitOfWork:
         if self._match_candidates is None:
             raise RuntimeError("Matching unit of work has not been entered.")
         return self._match_candidates
+
+    @property
+    def source_assertions(self) -> SourceAssertionRepository:
+        if self._source_assertions is None:
+            raise RuntimeError("Matching unit of work has not been entered.")
+        return self._source_assertions
+
+    @property
+    def source_items(self) -> SourceItemRepository:
+        if self._source_items is None:
+            raise RuntimeError("Matching unit of work has not been entered.")
+        return self._source_items
 
     @property
     def match_evaluations(self) -> OpportunityMatchEvaluationRepository:
@@ -88,11 +123,16 @@ class SqlAlchemyMatchingUnitOfWork:
         self._match_decisions = SqlAlchemyOpportunityMatchDecisionRepository(session)
         self._cannot_link_constraints = SqlAlchemyCannotLinkConstraintRepository(session)
         self._match_candidates = SqlAlchemyMatchCandidateRepository(session)
+        self._match_resolution_acquisition_attempts = (
+            SqlAlchemyMatchResolutionAcquisitionAttemptRepository(session)
+        )
         self._match_resolution_evidence_changes = SqlAlchemyMatchResolutionEvidenceChangeRepository(
             session
         )
         self._match_evaluations = SqlAlchemyOpportunityMatchEvaluationRepository(session)
         self._match_resolution_cases = SqlAlchemyOpportunityMatchResolutionCaseRepository(session)
+        self._source_assertions = SqlAlchemySourceAssertionRepository(session)
+        self._source_items = SqlAlchemySourceItemRepository(session)
         self._committed = False
         return self
 
@@ -114,9 +154,12 @@ class SqlAlchemyMatchingUnitOfWork:
             self._match_decisions = None
             self._cannot_link_constraints = None
             self._match_candidates = None
+            self._match_resolution_acquisition_attempts = None
             self._match_resolution_evidence_changes = None
             self._match_evaluations = None
             self._match_resolution_cases = None
+            self._source_assertions = None
+            self._source_items = None
             self._committed = False
 
     async def commit(self) -> None:

@@ -4,8 +4,8 @@
 
 - **Projet :** EventLink Opportunity Agent
 - **Dépôt :** `EgueRichnel2025/eventlink-opportunity-agent`
-- **Version du document :** 0.8 — conception des étapes 1 à 4 validée ; état d’implémentation actualisé au 2026-12-25
-- **État :** étapes de conception 1 à 4 terminées et validées ; étape 5 en cours depuis le 2026-12-14 ; voir le bilan d’implémentation actualisé en fin de document et le journal dédié
+- **Version du document :** 0.9 — conception des étapes 1 à 4 validée ; état d’implémentation actualisé au 2026-12-28
+- **État :** étapes de conception 1 à 4 terminées et validées ; étape 5 en cours ; voir la matrice de suivi dans `docs/development/implementation-status-matrix-2026-12-28.md` et le journal d’implémentation.
 - **Langue de référence :** français
 
 ---
@@ -70,12 +70,21 @@ Depuis EventLink, l'utilisateur doit pouvoir consulter les opportunités, ouvrir
 
 EventLink reste responsable de l'expérience de notification côté utilisateur. L'agent transmet les nouvelles découvertes et les mises à jour pertinentes à EventLink. Les rappels d'échéances et le suivi des candidatures sont des extensions possibles, à spécifier séparément avant leur développement.
 
+### 3.6 Apprentissage et ressources pédagogiques
+
+Akin couvre un second domaine produit, distinct des opportunités de candidature : la découverte de ressources d'apprentissage. Il doit pouvoir rechercher des cours en ligne, MOOCs, parcours universitaires, formations professionnelles, certifications, bootcamps et ressources pédagogiques, dans tous les domaines (mathématiques, informatique, IA, robotique, électronique, médecine, agriculture, économie, langues, etc.).
+
+Chaque ressource d'apprentissage est typée séparément d'une bourse, d'un stage ou d'un emploi. Sa fiche normalisée peut inclure : domaine, compétences, niveau, langue, durée, prérequis, fournisseur, mode (asynchrone / cohortes / calendrier), accès gratuit ou payant, coût éventuel du certificat, conditions d'inscription, disponibilité géographique, date de vérification et lien officiel. Akin doit distinguer le coût d'accès au contenu du coût du certificat et ne jamais présenter une formation comme gratuite si seule l'auditabilité ou une partie du contenu l'est.
+
+Exemple de requête : « Je veux apprendre la robotique gratuitement, en français, en partant de zéro ». Akin recherche et compare les ressources pertinentes, explique les prérequis et les éventuels frais, puis fournit les liens officiels.
+
 ## 4. Sources de données envisagées
 
 L'ambition est de couvrir largement les sources pertinentes :
 
 - sites officiels d'universités, d'entreprises, d'organisations et d'institutions ;
 - plateformes spécialisées de bourses, formations, hackathons, stages et événements ;
+- plateformes d'apprentissage et de certification (notamment LeBoursier, Coursera, DataCamp et FUN MOOC), ainsi que les catalogues et pages officielles des universités et établissements ;
 - moteurs de recherche et index Web ;
 - flux RSS et calendriers publics ;
 - pages et publications publiques de réseaux sociaux (notamment Facebook, LinkedIn, Instagram et X), lorsque leur accès automatisé est techniquement disponible et autorisé ;
@@ -441,9 +450,9 @@ Fiche de recherche indicative :
 
 Si l'éligibilité « étudiants africains » reste ambiguë et change fortement les résultats, l'assistant demande si l'utilisateur vise la nationalité, la résidence ou l'inscription dans une université africaine. Il ne transforme pas silencieusement cette demande en une simple recherche de bourses situées en Afrique.
 
-#### 5.7.12 Points restant à décider
+#### 5.7.12 Décisions consolidées et points résiduels
 
-Cette conception logique devra être complétée après validation par : le vocabulaire/catégories de référence, les règles de génération et de traduction des variantes, les critères précis de routage, les limites par vague, les métriques d'évaluation, les règles de score et les mécanismes de clarification. Les choix de modèle IA, de bibliothèques et de connecteurs appartiennent à l'étape 2.
+**Réconciliation de conception — 28 décembre 2026 :** les modes et parcours de recherche, les familles de sources, les capacités de routage, les contraintes linguistiques et les mécanismes de clarification sont désormais cadrés par les sections 5.15, 5.20, 17.24–17.25, 17.77–17.81, 18.10 et 19.1/19.3. Le Search Planner existe partiellement côté EventLink ; le planificateur autonome côté Agent reste à réaliser. Les limites par vague, les seuils de suffisance, les métriques de couverture et les paramètres de classement ne doivent pas être inventés : ils seront calibrés sur un corpus représentatif pendant l'étape 5. La règle d'une fréquence globale fixe de six heures n'est pas validée.
 
 ### 5.8 Source Manager et Connector Engine — conception détaillée validée
 
@@ -627,9 +636,9 @@ Le Source Manager et le Connector Engine devront fournir au Monitoring :
 
 Ces métriques serviront à sélectionner les sources qui apportent le plus de valeur et à ajuster leur fréquence sans dépasser le budget.
 
-#### 5.8.11 Points restant à décider
+#### 5.8.11 Décisions consolidées et points résiduels
 
-Avant l'implémentation, il restera à choisir : les sources prioritaires de la première version, le registre de référence et son mode d'administration, la stratégie de configuration des connecteurs, les contrats internes exacts, les règles de quotas, le mécanisme de circuit breaker, la conservation des réponses brutes et les exigences de conformité par plateforme. Les fournisseurs et technologies seront comparés à l'étape 2.
+**Réconciliation de conception — 28 décembre 2026 :** les responsabilités du Source Manager, le registre versionné, les capacités des connecteurs, leurs états, les contrôles de gouvernance, les budgets, les limites par origine, le circuit breaker et les conditions d'activation/retrait sont définis aux sections 5.8.12, 17.24–17.25, 17.37–17.40, 17.77–17.81 et 18.10. Les sources opérationnelles et leurs permissions sont suivies dans `docs/development/implementation-status-matrix-2026-12-28.md`. Restent conditionnés à chaque source : les droits de collecte, stockage et redistribution, les quotas/coûts réels, la revue périodique, la rétention autorisée et la validation de couverture. Aucune source ne devient activable par le seul fait qu'un connecteur existe.
 
 #### 5.8.12 Gouvernance, activation et retrait des sources
 
@@ -794,9 +803,9 @@ Lorsqu'un extrait partiel reste utile, il peut être conservé avec son indicate
 
 Les valeurs chiffrées seront établies au moment des choix technologiques et des essais de charge.
 
-#### 5.9.9 Points restant à décider
+#### 5.9.9 Décisions consolidées et points résiduels
 
-Restent à décider : les bibliothèques et moteurs d'extraction par type de contenu, le stockage et la durée de conservation des contenus bruts, les limites de taille et de temps, la détection de langue, la stratégie d'empreintes/quasi-doublons et la politique de protection des données personnelles. Ces choix ne sont pas figés dans cette proposition.
+**Réconciliation de conception — 28 décembre 2026 :** les choix initiaux d'extraction et de normalisation sont précisés aux sections 17.17–17.19 et 17.64 : Docling/Trafilatura selon le contenu, Tesseract pour l'OCR, `py3langid` derrière une interface remplaçable, réparation prudente avec ftfy et normalisation NFC. Les formats de flux et leurs parseurs sont cadrés aux sections 17.82–17.85 ; la collecte Web, ses limites et ses contrôles sont cadrés en 17.25 et 17.37–17.40. Les règles de conservation/minimisation relèvent de REV-06 (16.9). Restent à mesurer et verrouiller à l'étape 5 : limites effectives par type de document, qualité par langue, empreintes et quasi-doublons, stockage brut autorisé, purge, coûts et comportement sur contenus incomplets ou malveillants.
 
 ### 5.10 AI Analyzer — conception détaillée validée
 
@@ -881,9 +890,9 @@ La confiance du modèle n'est pas une preuve de vérité. Elle sert au triage et
 
 L'AI Analyzer répond à la question « que semble contenir cette publication et quelles informations peut-on en extraire ? ». Le Validation Engine répond à « quelles informations peut-on vérifier, avec quelles preuves et quel niveau de fiabilité ? ». Le moteur de déduplication et l'Opportunity Engine déterminent ensuite si plusieurs Source Items décrivent une même opportunité canonique et comment celle-ci évolue. Ces responsabilités ne doivent pas être fusionnées dans un unique appel LLM.
 
-#### 5.10.9 Points restant à décider
+#### 5.10.9 Décisions consolidées et points résiduels
 
-Restent à décider à l'étape technologique : modèles et fournisseurs, possibilité d'inférence locale, bibliothèques et formats structurés, taxonomie initiale, schéma JSON définitif, stratégie de calibration des scores, règles de réévaluation automatique, jeux de tests, seuils de coûts et politique de conservation des prompts/résultats. Aucun fournisseur ni seuil numérique n'est choisi dans cette proposition.
+**Réconciliation de conception — 28 décembre 2026 :** l'analyseur doit rester indépendant des fournisseurs, avec intégration IA encapsulée par LiteLLM (17.16), extraction documentaire dédiée (17.17) et contrats d'assertions/preuves décrits en 5.10 et 5.11. Les extracteurs déterministes Grants.gov/EU et les évaluations versionnées existent déjà ; ils ne constituent pas encore l'AI Analyzer générique. Qwen4-35B-A3B via QwenCloud est un choix technologique documenté pour la génération RAG (17.15), mais son activation est suspendue à la vérification du coût, des conditions et d'une solution locale ou réellement gratuite compatible avec la contrainte budgétaire du projet. Restent ouverts : schéma d'analyse générique final, taxonomie transversale, calibration et seuils, jeux d'évaluation multilingues, politique de réévaluation, rétention des prompts/résultats et budget maximal. Aucun LLM ne peut inventer une preuve ou décider seul d'une validation métier.
 
 ### 5.11 Validation & Deduplication Engine — conception détaillée validée
 
@@ -1004,9 +1013,9 @@ L'Opportunity Engine reste responsable de l'application du cycle de vie métier 
 - Mettre en cache les résultats de comparaison et recalculer seulement lorsqu'un élément significatif change.
 - Prévoir une file interne de dossiers à réévaluer automatiquement, des déclencheurs événementiels ou planifiés, des reprises bornées et des états d'échec explicites ; aucune file ne doit dépendre d'un traitement humain obligatoire.
 
-#### 5.11.10 Points restant à décider
+#### 5.11.10 Décisions consolidées et points résiduels
 
-Restent à définir : la taxonomie et les règles détaillées de validation, la politique officielle de hiérarchie des sources, les seuils de rapprochement, les algorithmes de similarité, les critères de blocage, les modalités de réévaluation automatique, les mécanismes techniques transactionnels de fusion/séparation et de filiation des identifiants, ainsi que les métriques d'évaluation (précision, rappel, faux rattachements, doublons résiduels). Le parcours fonctionnel de correction d'une fusion erronée est validé sous REV-08 (section 16.11) ; les seuils, bibliothèques et détails techniques seront étudiés aux étapes 2 et 4.
+**Réconciliation de conception — 28 décembre 2026 :** les responsabilités distinctes de validation et de déduplication, la hiérarchie des preuves, les décisions possibles et les règles de prudence sont cadrées par 5.11, REV-08 (16.11), 17.20 et 19.2/19.8/19.12. Les Stages A, B et C sont implémentés localement ; le Stage C reste désactivé par défaut. Le profil `scholarship-general-v1` demeure DRAFT, non approuvé, et aucun grant d'autorité n'est attribué. La politique scholarship est versionnée et éprouvée sur des corpus annotés, sans prétendre certifier l'éligibilité personnelle ni couvrir statistiquement toutes les bourses. Restent ouverts : revue métier et approbation du profil, décision distincte sur les grants, tests PostgreSQL/RabbitMQ E2E, métriques de précision/rappel et faux rattachements, calibration des seuils sur des corpus représentatifs et procédures opérationnelles de correction. Aucun gate ne doit être activé avant ces validations.
 
 ### 5.12 Opportunity & Recommendation Engine — conception détaillée validée
 
@@ -1114,9 +1123,9 @@ Chaque message doit comporter des identifiants stables et distincts pour l'évé
 - Mettre en cache les résultats de recommandation lorsque les critères, l'opportunité et sa version n'ont pas changé.
 - Conserver les versions des règles de classement et permettre d'expliquer/reproduire un résultat.
 
-#### 5.12.10 Points restant à décider
+#### 5.12.10 Décisions consolidées et points résiduels
 
-Restent à définir : le schéma final du catalogue, le moteur de stockage et les index, les formules et poids de classement, les seuils de pertinence, la stratégie de cache, les métriques d'évaluation et la façon de mesurer la qualité des recommandations. Le contrat fonctionnel des recommandations est validé sous REV-07 (section 16.10) ; son schéma exact, son transport et ses paramètres techniques seront spécifiés aux étapes 2 et 4. Les durées de conservation sont traitées sous REV-06.
+**Réconciliation de conception — 28 décembre 2026 :** le catalogue canonique repose sur PostgreSQL ; la recherche structurée et textuelle utilise PostgreSQL Full Text Search, tandis que pgvector est réservé à la recherche documentaire/RAG (17.4, 17.10–17.14). Le contrat fonctionnel des recommandations, leur versionnement, leurs raisons, leurs événements et leur révocation sont définis par REV-07 (16.10), 19.3 et 19.4. Le cache dédié n'est pas retenu au démarrage (17.26). Restent à concevoir/valider dans l'implémentation : schéma complet des préférences et résultats persistants, poids et seuils du classement, qualité mesurée sur un jeu annoté, recalcul différentiel, métriques, index et limites de performance. Le moteur de recommandations personnalisées et les veilles persistantes ne sont pas encore réalisés de bout en bout.
 
 ### 5.13 EventLink Adapter — conception détaillée validée
 
@@ -1207,9 +1216,9 @@ Les indicateurs doivent permettre de suivre les volumes, latences, taux de succ�
 
 L'Adapter applique des délais d'expiration, limites de concurrence et quotas séparés selon les opérations. Il distingue les erreurs temporaires des erreurs définitives, protège les autres traitements contre une panne prolongée du système distant et évite les boucles de reprise. Les opérations de synchronisation sont idempotentes et peuvent reprendre après redémarrage.
 
-#### 5.13.10 Points restant à décider
+#### 5.13.10 Décisions consolidées et points résiduels
 
-Restent à préciser à l'étape technologique et lors de la conception des workflows : le choix entre webhooks, polling ou combinaison ; les endpoints et schémas JSON exacts ; le mécanisme d'authentification service-à-service, de signature et de rotation des secrets ; les versions et règles de compatibilité ; le mécanisme de file/outbox et la politique de reprise ; les délais, quotas et seuils de mise en quarantaine ; le format des erreurs ; les modalités précises de transfert des médias ; la durée de conservation des traces et messages non livrés ; ainsi que les tests de contrat et de compatibilité.
+**Réconciliation de conception — 28 décembre 2026 :** les flux, les événements immuables/versionnés, l'outbox/inbox, l'idempotence, les accusés techniques distincts des confirmations métier, la réconciliation, l'authentification Bearer, les webhooks HMAC-SHA256 et le transfert conditionnel des médias sont définis en 5.13, 16.6, 16.10, 17.22, 17.27, 19.5, 19.13 et 19.14. Le contrat actuellement connu côté EventLink est documenté dans `docs/integration/eventlink-current-contract.md` ; aucun endpoint distant non confirmé ne doit être supposé. Restent bloqués jusqu'à confirmation bilatérale : compatibilité exacte des endpoints/payloads, tests de contrat réels, rotation des secrets, limites opérationnelles et validation E2E de la livraison/reconciliation.
 
 ### 5.14 Frontières de l'architecture
 
@@ -1439,9 +1448,9 @@ Le service transversal Monitoring & Job History conserve les événements d'exé
 
 La conception cible est d'abord un orchestrateur modulaire intégré au projet, utilisant des interfaces internes explicites et des traitements asynchrones lorsque nécessaire. Elle n'impose ni moteur de workflow distribué, ni broker, ni microservices. La persistance des tâches, le mécanisme de file, les workers, la reprise après redémarrage et le niveau de parallélisme seront comparés à l'étape technologique en tenant compte des coûts et des ressources disponibles.
 
-#### 5.16.12 Points restant à décider
+#### 5.16.12 Décisions consolidées et points résiduels
 
-Restent à définir : le modèle final de tâche et les transitions précises ; les mécanismes de persistance, de file et de verrouillage ; la technologie d'exécution asynchrone ; les règles de parallélisme et d'équité ; les budgets et quotas numériques ; les délais et politiques de reprise ; le comportement exact des annulations ; les métriques, seuils d'alerte et politiques de conservation ; ainsi que les tests de reprise après panne et de cohérence entre tâches, sous-tâches et événements transmis à EventLink.
+**Réconciliation de conception — 28 décembre 2026 :** les responsabilités de l'Orchestrator, le cycle de vie durable des tâches, les dépendances, priorités, budgets, annulations et reprises sont définis en 5.16, 18.9 et 19.1/19.9/19.12. Dramatiq et RabbitMQ sont retenus pour l'exécution asynchrone, avec PostgreSQL comme source de vérité ; l'API FastAPI et le Scheduler APScheduler sont des adaptateurs d'entrée/déclenchement, pas des moteurs métier (17.5–17.7, 18.14–18.18). Restent à calibrer par mesures : concurrence/équité, budgets numériques, timeouts, retries, leases, annulation, seuils d'alerte, rétention et tests de panne/concurrence. Les paramètres ne doivent pas être fixés arbitrairement dans la conception.
 
 ### 5.17 Scheduler — conception détaillée validée
 
@@ -1580,9 +1589,9 @@ Les indicateurs utiles incluent le retard des déclenchements, le nombre d'occur
 
 La conception conserve un Scheduler logique intégré au projet modulaire, sans en faire un service métier indépendant. APScheduler est retenu à l'étape technologique comme mécanisme de déclenchement des échéances (section 17.7). Il ne remplace ni la persistance métier des planifications et occurrences dans PostgreSQL, ni les règles de rattrapage, de chevauchement et de quotas. La version exacte, le job store, la précision temporelle, le verrouillage et la reprise après redémarrage restent à préciser et à tester. Le déploiement initial prévoit un seul processus APScheduler actif.
 
-#### 5.17.12 Points restant à décider
+#### 5.17.12 Décisions consolidées et points résiduels
 
-Restent à déterminer : les fréquences et calendriers par famille de tâche et par source ; le format de règles temporelles ; le fuseau de référence ; les fenêtres de collecte et le jitter ; les politiques de chevauchement et de mutualisation ; les règles de rattrapage après panne ; le stockage des planifications et occurrences ; le mécanisme de remise fiable à l'Orchestrator ; les verrous en cas de plusieurs workers ; les indicateurs et seuils d'alerte ; ainsi que la technologie de planification adaptée aux contraintes de coût et de ressources.
+**Réconciliation de conception — 28 décembre 2026 :** APScheduler est retenu pour déclencher les échéances ; PostgreSQL conserve les planifications et occurrences métier ; un seul Scheduler actif est protégé par lease et les remises à l'Orchestrator sont idempotentes (17.7, 18.15, 19.1/19.4/19.7/19.10/19.12). La sémantique des dates et fuseaux est définie en 19.11. Aucune fréquence globale fixe de six heures n'est validée. Restent à déterminer à partir des politiques par source et des mesures : fréquences, fenêtres, jitter, rattrapage, mutualisation, limites de concurrence, seuils d'alerte et paramètres de lease. Les tâches planifiées doivent être coalescées/priorisées après indisponibilité, et non rejouées aveuglément.
 
 ### 5.18 Monitoring & Job History — conception détaillée validée
 
@@ -1708,9 +1717,9 @@ Le service de monitoring peut proposer une vue opérationnelle interne pour les 
 
 La conception ne choisit pas encore de fournisseur de logs, de métriques ou de traces, de base dédiée, de format de télémétrie ni de solution de tableau de bord. Un déploiement léger et modulaire doit être privilégié au départ.
 
-#### 5.18.11 Points restant à décider
+#### 5.18.11 Décisions consolidées et points résiduels
 
-Restent à définir : le schéma final des événements ; les niveaux et catégories de journalisation ; les métriques et seuils d'alerte ; la technologie de collecte des métriques, logs et traces ; le stockage et l'indexation de l'historique ; les niveaux de garantie de livraison des événements ; les durées de conservation et règles de purge ; les droits d'accès et la protection d'intégrité de l'audit ; les modalités de consultation opérationnelle ; les coûts et limites de stockage ; ainsi que les tests de perte d'événements, de charge et de reprise après indisponibilité.
+**Réconciliation de conception — 28 décembre 2026 :** la pile de référence est définie : logs JSON structurés, OpenTelemetry/OTLP, collecte compatible Collector, Prometheus pour les métriques, Jaeger pour les traces et PostgreSQL pour l'historique durable des jobs (17.28, 17.61, 17.65–17.76, 18.17). Les événements et liens causaux des tâches sont cadrés par 5.18, 18.14 et 19.9/19.12. Restent à préciser et valider : catalogue exact des métriques, seuils/alertes, tableaux de bord, rétention et purge, droits d'accès à l'audit, coût de stockage et tests de perte/reprise/charge. Le chantier opérationnel métriques-dashboard reste ouvert dans l'étape 5.
 
 ### 5.19 Knowledge Retrieval (RAG) — conception détaillée validée
 
@@ -1867,11 +1876,11 @@ Le RAG doit être évalué séparément sur la récupération et sur la généra
 
 Un jeu de tests représentatif devra couvrir les questions simples, les recherches exactes, les documents longs, les comparaisons, les sources contradictoires, les contenus anciens, les requêtes multilingues, les permissions et les tentatives d'injection. Les tests doivent comparer la récupération structurée/lexicale seule à l'approche hybride afin de vérifier que le RAG apporte une amélioration mesurable.
 
-#### 5.19.13 Architecture d'exécution et points restant à décider
+#### 5.19.13 Architecture d'exécution, décisions consolidées et points résiduels
 
 Le service est d'abord conçu comme un module transversal consommé par l'assistant conversationnel et les workflows qui nécessitent une récupération documentaire. Il peut être alimenté en arrière-plan après ingestion ou mise à jour. Il ne crée pas un workflow autonome de découverte externe et ne devient pas une application séparée.
 
-Restent à choisir à l'étape technologique : moteur lexical et moteur vectoriel ; stockage documentaire et stratégie d'indexation ; modèle d'embeddings et modèle génératif ; segmentation et chevauchement selon les formats ; méthode de fusion des résultats et de reclassement ; seuils de pertinence ; stratégie multilingue ; format des citations ; cache et invalidation ; droits et politique de conservation ; instrumentation et jeu d'évaluation ; coûts et limites de contexte. L'ordre de réalisation reste celui déjà approuvé en section 8 : collecte et catalogue structurés d'abord, récupération hybride et génération augmentée ensuite.
+**Réconciliation de conception — 28 décembre 2026 :** les choix initiaux sont documentés : PostgreSQL Full Text Search et pgvector pour les deux voies de récupération, `Qwen3-Embedding-0.6B` comme candidat initial d'embeddings, segmentation documentaire à évaluer, et Reciprocal Rank Fusion (RRF) pour fusionner les classements (17.10–17.14). Qwen4-35B-A3B via QwenCloud est documenté pour la génération, mais son activation reste conditionnée à une vérification budgétaire et contractuelle ; une option locale ou réellement gratuite doit être comparée avant tout usage. Les règles de citations, d'abstention, de contradictions, de permissions et d'injection sont cadrées en 5.19 et 19.6. Restent à mesurer : chunking final, seuils et reclassement, qualité multilingue, exactitude des citations, taux d'affirmations non étayées, coûts/latence, invalidation et rétention. L'ingestion structurée et le catalogue validé précèdent l'activation du RAG génératif.
 
 ### 5.20 Moteur de recherche multi-sources spécialisé — conception intégrée validée
 
@@ -2014,9 +2023,9 @@ Les URLs, redirections, formats, tailles et réponses des sources sont contrôl�
 
 Le moteur tolère les pannes partielles : circuit breaker, cache, reprise bornée et isolation par source sont appliqués au niveau des composants concernés. La recherche doit rester exploitable même si certaines sources ou le classement sémantique sont temporairement indisponibles, avec une indication claire de la réduction de couverture.
 
-#### 5.20.12 Points restant à décider
+#### 5.20.12 Décisions consolidées et points résiduels
 
-Restent à décider à l'étape technologique et lors des workflows : les fournisseurs de recherche externe et les sources prioritaires ; les connecteurs du premier périmètre ; la stratégie d'indexation interne ; les moteurs lexical et sémantique ; les algorithmes de fusion, de déduplication technique et de classement initial ; les métriques de couverture et de suffisance ; les seuils d'arrêt ; les budgets et quotas chiffrés ; la pagination et les caches par fournisseur ; la stratégie multilingue ; ainsi que les contrats de résultat et tests de qualité. Ces choix doivent être évalués par des essais comparatifs et selon le coût réel d'accès aux sources.
+**Réconciliation de conception — 28 décembre 2026 :** le moteur combine le Search Planner, le Source Manager, les connecteurs, l'ingestion, l'analyse fondée sur preuves et le catalogue canonique (5.20, 17.24–17.25, 17.77–17.85, 18.10 et 19.1–19.3). PostgreSQL assure la recherche structurée/textuelle du catalogue ; le RAG utilise séparément pgvector et RRF. Côté sources, Grants.gov, EU Funding & Tenders et Tavily ont des états opérationnels documentés ; EU reste exclu de la diffusion publique faute de `REDISTRIBUTE_CONTENT`, X direct reste désactivé et Brave n'est pas activé. Restent à réaliser/mesurer : benchmark de couverture FR/EN Bénin/Afrique, pertinence et fraîcheur, résultats manqués, doublons, coûts/quota, seuils d'arrêt, pagination, qualité par fournisseur et tests de contrat. Aucun fournisseur payant ni flux tiers ne doit être activé sans droits et budget explicites.
 
 ## 6. Répartition des responsabilités entre les deux projets
 
@@ -2190,7 +2199,7 @@ Le choix d'une base vectorielle ou d'une extension de base de données, du modè
 
 ### 9.1 Deux objets distincts : publication source et opportunité canonique
 
-- **Source Item (publication source) :** une page, un article, un post ou une annonce précise collectée depuis une plateforme. Elle conserve sa plateforme, son URL originale, son contenu brut ou extrait, ses dates connues, ses métadonnées et sa date de collecte.
+- **Source Item (publication source) :** une page, un article, un post ou une annonce précise repérée depuis une plateforme. Sa conservation dépend des autorisations propres à la source. Si la source interdit le stockage ou la réutilisation de son contenu, Akin ne crée aucun Source Item persistant pour cette publication : il traite le résultat dans un parcours temporaire, présente à l'utilisateur un résumé minimal autorisé et le lien officiel, puis élimine le contenu temporaire à la fin de ce parcours. Une référence de source ou un journal minimal ne peut être conservé que si les conditions applicables le permettent.
 - **Canonical Opportunity (opportunité canonique) :** l'opportunité réelle présentée à la communauté EventLink. Elle possède un identifiant stable, des informations structurées, un cycle de vie propre et une ou plusieurs publications sources associées.
 
 Exemple : si un hackathon est annoncé sur le site de l'organisateur, LinkedIn et Facebook, le système conserve trois publications sources mais vise une seule opportunité canonique, reliée à ces trois preuves.
@@ -2268,7 +2277,7 @@ Une information critique provenant d'une source non officielle ou contradictoire
 
 ### 9.8 Conservation et archivage
 
-Les opportunités expirées, annulées ou rejetées ne sont pas supprimées systématiquement. Elles restent disponibles pour l'historique, l'audit, la déduplication et l'explication d'anciennes recommandations, sous réserve d'une politique de conservation et de suppression à préciser. Elles ne doivent plus apparaître comme opportunités actives dans les recommandations.
+Les opportunités expirées, annulées ou rejetées ne sont pas supprimées systématiquement si leur conservation est autorisée. Pour une source qui interdit la conservation, aucun contenu ni fiche dérivée persistante ne doit entrer dans le catalogue : le résultat est communiqué ponctuellement avec son lien officiel, sans historique durable côté Akin. Les opportunités provenant de sources autorisant le stockage suivent une politique de conservation propre à cette source et à chaque catégorie de donnée. Une durée courte ne constitue jamais une autorisation implicite.
 
 ## 10. Exécution périodique et maîtrise des ressources
 
@@ -3010,7 +3019,7 @@ Les sources prioritaires et politiques de gouvernance sont définies dans les d�
 
 ### 16.9 REV-06 — Conservation, effacement et minimisation des données
 
-**ÉTAT : VALIDÉ PAR L’UTILISATEUR.** La politique de conservation est différenciée selon la catégorie de données, sa finalité, les autorisations applicables et le besoin réel. Aucune donnée personnelle n’est conservée uniquement parce qu’elle pourrait servir ultérieurement. Les durées chiffrées ne sont pas fixées arbitrairement dans la conception logique : elles devront être documentées avant la mise en production.
+**ÉTAT : DÉCISION UTILISATEUR INTÉGRÉE.** La politique de conservation est différenciée par source, catégorie de donnée, finalité et autorisation. Lorsqu'une source interdit de conserver ou réutiliser ses données, Akin ne les stocke pas : il peut seulement, si l'accès et l'affichage ponctuel sont autorisés, informer l'utilisateur qu'une opportunité a été repérée, en donner un résumé minimal conforme et fournir le lien officiel. Aucun contenu brut, extrait, résumé persistant, embedding, cache, preuve textuelle ou fiche canonique dérivée ne doit être conservé pour cette source. Les éventuelles données temporaires de traitement sont supprimées à la fin du parcours et ne sont pas réutilisées. Les durées 24 h / 7 jours évoquées précédemment ne sont pas des autorisations par défaut et ne s'appliquent pas aux sources qui interdisent le stockage.
 
 #### 16.9.1 Catégories de données et séparation des finalités
 
@@ -3062,7 +3071,7 @@ Si une donnée personnelle figure dans un contenu communautaire ou une preuve, e
 
 #### 16.9.5 Contenus collectés, preuves et données dérivées
 
-Les contenus bruts sont conservés uniquement lorsqu'ils sont nécessaires à l'analyse, à la validation ou à une finalité documentée, et dans les limites de la gouvernance de la source. Lorsque la conservation du contenu intégral n'est pas nécessaire ou n'est pas permise, l'agent privilégie les champs structurés, les références d'origine et les éléments de preuve minimaux autorisés.
+Les contenus bruts sont conservés uniquement lorsqu'ils sont nécessaires à une finalité documentée ET que la source autorise explicitement leur stockage. Si le stockage est interdit, Akin ne contourne pas cette interdiction en conservant des champs structurés, des extraits, des résumés, des embeddings ou des preuves dérivées : il effectue uniquement le traitement temporaire permis pour informer l'utilisateur et lui remettre le lien officiel, puis efface les données temporaires. Si même l'analyse ou l'affichage ponctuel est interdit, la source n'est pas utilisée.
 
 Le retrait d'une autorisation ou une restriction nouvelle déclenche l'examen des contenus concernés, des preuves, des copies, des caches et des données dérivées. Les index documentaires, embeddings, résumés et extraits ne constituent pas une échappatoire à la règle : ils sont supprimés, reconstruits ou restreints lorsque la donnée source doit l'être. Une preuve ne doit pas être conservée uniquement pour préserver un audit si cette conservation n'est pas autorisée.
 
@@ -3084,7 +3093,7 @@ Des tests devront vérifier la suppression de bout en bout, l'absence de réappa
 
 #### 16.9.9 Durées chiffrées et décisions techniques restantes
 
-Aucune durée universelle n'est adoptée à ce stade. Les délais chiffrés et règles de déclenchement seront définis avant la mise en production, catégorie par catégorie, à partir des obligations applicables, des conditions des sources, des besoins opérationnels réellement justifiés et des coûts de conservation. Les étapes 2 et 4 préciseront les solutions de stockage, les index et caches concernés, la rotation des sauvegardes, les mécanismes de purge, les délais de propagation, les exceptions et les tests. Tant qu'une durée ou une autorisation n'est pas établie, le système applique la minimisation et ne conserve pas la donnée par défaut.
+Chaque source possède une politique configurable par opération : découverte, accès, analyse, stockage, redistribution et conservation. Une interdiction de stockage entraîne un mode sans persistance, et non une rétention courte. Pour les sources qui autorisent explicitement le stockage, les durées sont définies source par source et catégorie par catégorie ; pages brutes, extraits temporaires, métadonnées, fiches structurées, médias, embeddings et journaux ont des règles distinctes. Toute purge doit être automatisée, vérifiable et couvrir les copies dérivées. Tant qu'une autorisation de stockage n'est pas établie, aucune persistance n'est permise.
 
 ### 16.10 REV-07 — Contrat des recommandations entre Opportunity Agent et EventLink
 
@@ -10067,7 +10076,7 @@ La source `Grants.gov Public Opportunities API` a été enregistrée puis approu
 - Référence de politique : `https://www.grants.gov/api/terms-conditions` ; réévaluation prévue le 20 mars 2027.
 - Le connecteur `grants-gov-api-v1` appelle uniquement les endpoints publics documentés `search2` et `fetchOpportunity`, sans identifiants, et conserve la provenance officielle.
 - Les publications stockées contiennent des métadonnées structurées (identifiants, titres, organisme, dates, éligibilités, catégories et montants lorsqu'ils existent). Le texte intégral des synopsis et les pièces jointes ne sont pas persistés. Le texte d'attribution officiel obligatoire est conservé dans `required_attribution` avec les métadonnées.
-- Avant toute requête, le workflow vérifie le droit `DISCOVER`, puis `FETCH_DETAILS` ; chaque écriture revalide `STORE_CONTENT`. Un contrôle de santé initial minimal est permis sous le périmètre `DISCOVER` déjà approuvé ; il ne lève l'exigence d'état `ENABLED` que pour cette sonde bornée.
+- Avant toute requête, le workflow vérifie le droit `DISCOVER`, puis `FETCH_DETAILS` ; chaque écriture revalide `STORE_CONTENT`. Une sonde de santé minimale est permise sous le périmètre `DISCOVER` déjà approuvé lorsque l'état est inconnu, `DEGRADED`, `UNAVAILABLE` ou `RATE_LIMITED`, afin de constater un éventuel retour du service à la normale. Cette exception ne s'applique pas à `AUTH_REQUIRED` ni à `DISABLED` et ne réautorise pas les découvertes ordinaires.
 - Une réponse HTTP 429 est classée `RATE_LIMITED` et bloque les nouvelles découvertes. Les conditions publiques réservent à HHS le droit d'imposer des limites, sans publier de quota numérique garanti pour ces endpoints ; l'exploitation reste donc bornée à 10 fiches par exécution et une découverte planifiée toutes les 30 minutes, avec contrôle de santé horaire. Ces paramètres sont conservateurs et ne constituent pas une garantie de quota fournisseur.
 
 Validation locale : contrôle de santé réel Grants.gov réussi (`search2`, HTTP 200) ; collecte pilote de trois résultats effectuée ; premier cycle planifié exécuté avec `search2` et les récupérations de détail ; 13 publications uniques présentes en base à la vérification ; statut opérationnel `ENABLED`. Le scheduler unique est actif dans le profil Compose `automation`.
@@ -10434,3 +10443,219 @@ La migration Alembic 0015_match_resolution_cases ajoute le pointeur courant et l
 La réévaluation des dossiers prêts est maintenant branchée au worker de connecteurs. Après le traitement outbox et uniquement lorsqu'une publication a produit ou actualisé une opportunité canonique, le worker dépile une page bornée de 50 dossiers `READY_FOR_REEVALUATION`. Il retrouve le rattachement canonique courant du Source Item ; zéro rattachement ou un rattachement désormais identique à la cible rend le candidat obsolète, tandis que plusieurs rattachements laissent le dossier READY sans choix arbitraire. L'évaluateur relit les assertions persistées et contrôle les versions courantes de la publication source, de ses associations et du snapshot cible exact porté par le candidat. Une version manquante ou devenue obsolète produit `STALE_CANDIDATE` et clôt le dossier en SUPERSEDED. Une évaluation encore incertaine ou insuffisante est historisée puis replace le dossier en WAITING_FOR_EVIDENCE. Une évaluation décisive ne clôt le dossier qu'après l'enregistrement réussi de la décision par la politique existante. Si une contrainte CANNOT_LINK bloque la décision, le dossier reste READY et le blocage est comptabilisé ; une ambiguïté de rattachement reste également READY. Dans les deux cas, une révision append-only reevaluation_deferred avance updated_at afin de replacer le dossier en fin de file sans modifier son évaluation ni son statut. Les évaluations et décisions continuent d'utiliser les repositories append-only et les transactions courtes existants.
 
 Cette orchestration ne collecte aucune preuve externe, ne relance aucun connecteur et n'ajoute aucun budget ou intervalle de retry. Elle peut aussi être déclenchée indépendamment par le scheduler standalone : l'intervalle SOURCE_AUTOMATION_MATCH_RESOLUTION_INTERVAL_SECONDS (60 à 86 400 secondes) est facultatif et désactivé par défaut ; la taille de page SOURCE_AUTOMATION_MATCH_RESOLUTION_LIMIT est bornée à 1–100 et vaut 50 par défaut. Le scheduler envoie uniquement un message Dramatiq ; le worker DB-only ouvre sa propre session PostgreSQL, réévalue les snapshots persistés et ferme son moteur. Aucun registre de sources ni client HTTP n'est construit par cet acteur. Le scheduler peut démarrer sans source configurée lorsque cet intervalle est explicitement activé. Sans cette configuration, le drain reste déclenché par les projections canoniques réussies du worker de connecteurs. Le journal détaillé des tentatives d'acquisition, les budgets par dossier/source/temps, l'épuisement borné et la corroboration externe restent à construire ; aucun chiffre de budget ou de délai n'est inventé.
+
+
+## Acquisition complémentaire pour les dossiers d'identité — implémentation du 26 décembre 2026
+
+La deuxième brique de résolution autonome est maintenant branchée au pipeline des connecteurs :
+
+- Le worker charge une page bornée de dossiers WAITING_FOR_EVIDENCE, puis relit les versions courantes exactes du Source Item et de l'opportunité canonique. Un dossier dont l'un des snapshots a changé est ignoré plutôt que recherché sur une identité périmée.
+- Le terme de recherche est dérivé du titre canonique. Les connecteurs sont parcourus depuis le registre statique configuré par l'opérateur ; les sources déjà représentées dans la provenance canonique sont exclues. Le connecteur doit déclarer explicitement qu'il prend en charge la recherche par mot-clé. Grants.gov expose cette capacité ; RSS/Atom ne l'expose pas, car son adaptateur ne filtre pas réellement la récupération par mot-clé.
+- Chaque tentative est réservée sous verrou de dossier puis commitée avant toute requête externe. L'appel réutilise le workflow normal DiscoverSourceItems : précontrôle de gouvernance, opérations de détail nécessaires, persistance gouvernée, extraction déterministe, projection canonique, outbox de preuves et réévaluation existante. Le worker ne construit aucune URL depuis le dossier et ne contourne jamais le registre d'allowlist.
+- Le curseur de pagination Grants.gov est isolé par dossier via un périmètre technique `cursor_scope_id`, distinct du `query_id` conservé dans la provenance ; deux dossiers portant le même titre ne partagent donc pas leur offset et un dossier n'est pas faussement présenté comme une recherche utilisateur. Le job ID reste exclu de l'empreinte pour conserver la reprise entre exécutions successives d'un même dossier. Tout curseur de continuation doit correspondre exactement à l'offset de début de la page effectivement servie plus le nombre de lignes reçues, et rester inférieur ou égal au total annoncé ; zéro reste le seul marqueur de fin. Après ce marqueur de fin, le passage planifié suivant recommence à zéro sans réutiliser l'empreinte de la dernière page comme détecteur de répétition. Le connecteur Grants.gov peut aussi redémarrer à zéro lorsqu’un jeu de résultats diminue sous l’ancien offset ; dans ce cas, le fingerprint de l’ancien parcours est abandonné avant le contrôle de répétition de la nouvelle première page. Le contrat rejette les offsets répétitifs, décroissants, sautant des lignes ou dépassant le total avant leur persistance afin d'éviter les boucles et les pertes silencieuses de publications.
+- La finalité utilisée est exactement identity_resolution_evidence_acquisition. Les permissions ne sont jamais ajoutées automatiquement : l'opérateur doit approuver la méthode, le type de contenu, cette finalité et chaque opération effectivement sollicitée (DISCOVER, FETCH_DETAILS pour les connecteurs concernés, STORE_CONTENT et ANALYZE_CONTENT lorsque des éléments sont ingérés). Les refus de gouvernance restent historisés comme DENIED, sans appel réseau après le précontrôle refusé. Le précontrôle conserve aussi le statut opérationnel précis associé à SOURCE_NOT_OPERATIONAL : un état absent (premier contrôle de santé pas encore enregistré), DEGRADED, RATE_LIMITED et UNAVAILABLE déclenchent un retry borné pour laisser la sonde de santé actualiser l'état ; AUTH_REQUIRED et DISABLED restent bloqués sans relance automatique. À l'inverse, une erreur réelle du connecteur classée DEGRADED est traitée comme permanente, car elle peut signaler une réponse mal formée ou une pagination incohérente. Le connecteur rejette notamment une page qui dépasse la limite demandée ou dont les lignes dépassent le total `hitCount`, afin de ne pas avancer le curseur en sautant implicitement des publications. Cas distinct : si Grants.gov annonce un `hitCount` positif tout en renvoyant une page vide, le connecteur renvoie `GRANTS_GOV_EMPTY_PAGE_WITH_RESULTS` avec `UNAVAILABLE` ; une réponse incohérente de ce type est donc relancée avec le backoff borné au lieu d'être enregistrée comme `NO_RESULTS`. Un total réellement nul reste terminal.
+- Les tentatives conservent l'identifiant de dossier et sa révision, la source, l'identifiant du connecteur, le numéro de tentative, l'empreinte SHA-256 du terme, les horodatages, le résultat et un code d'erreur sûr. Pour SOURCE_NOT_OPERATIONAL, le code d'audit inclut le statut observé (ou UNKNOWN) afin de distinguer l'attente du premier health check, le rate limiting et l'indisponibilité. Le terme de recherche et le contenu source brut ne sont pas dupliqués dans l'audit. Les erreurs SQLAlchemy de connexion, d'interface ou de timeout de pool sont aussi transitoires et utilisent le même backoff borné ; les erreurs d'intégrité et les conflits applicatifs ne sont pas reclassés comme pannes temporaires.
+- Les valeurs par défaut du budget sont de 12 tentatives par dossier, 4 par source et par dossier, 4 par source sur une fenêtre glissante de 24 heures, avec une réservation expirant après 5 minutes si le worker disparaît. Les échecs transitoires utilisent des délais bornés de 60, 300 puis 1 800 secondes ; les refus et échecs permanents ne sont pas relancés automatiquement. Une réponse contenant au moins un résultat termine la recherche du dossier pour ce passage et laisse l'outbox/réévaluateur traiter les nouvelles preuves avant toute autre dépense. Une page paginée sans Source Item exploitable n'est pas assimilée immédiatement à une absence de résultat : le worker suit le curseur sur au plus trois pages vides par tentative. Si la limite est atteinte alors qu'une page suivante existe, l'essai est classé transitoire et reprend plus tard depuis le curseur durable ; NO_RESULTS n'est enregistré qu'à la fin de la pagination ou en l'absence de pagination. Le backoff est attaché à la révision exacte du dossier : une nouvelle révision déclenchée par une évolution d'identité ou de preuve ne reste pas bloquée par l'attente d'une tentative transitoire appartenant à l'ancienne révision.
+- La file d'acquisition conserve un horodatage technique `acquisition_checked_at` distinct de `updated_at` et des révisions métier. Les dossiers jamais parcourus sont prioritaires, puis les dossiers dont le dernier passage est le plus ancien ; le lot sélectionné est marqué avant traitement pour que les dossiers temporairement bloqués ou déjà terminaux ne monopolisent pas les premières positions. La sélection verrouille les lignes avec SKIP LOCKED jusqu'au commit du marquage : deux workers concurrents prennent ainsi des lots disjoints sans conserver de verrou pendant les appels externes. Cette rotation ne crée aucune révision de dossier.
+- Le scheduler expose un second job facultatif indépendant de la réévaluation DB-only. SOURCE_AUTOMATION_MATCH_RESOLUTION_ACQUISITION_INTERVAL_SECONDS (60 à 86 400 secondes) reste désactivé par défaut et SOURCE_AUTOMATION_MATCH_RESOLUTION_ACQUISITION_LIMIT est borné à 1–100 (défaut 10). Le scheduler n'effectue aucun accès externe : il ne publie qu'un message Dramatiq. L'acteur ferme le registre et son moteur SQLAlchemy dans tous les cas.
+
+La capacité actuelle vise les connecteurs configurés qui appliquent réellement une recherche par mot-clé. Elle ne prétend pas résoudre un dossier lorsque la source refuse l'usage, qu'aucune source cible n'est configurée ou qu'aucun résultat indépendant n'est trouvé. Elle ne transforme pas un résultat de recherche en décision d'identité : seules les assertions persistées, l'évaluateur, la politique de décision et les contraintes CANNOT_LINK existantes peuvent faire évoluer le dossier vers RESOLVED.
+
+
+## 21. Point d’avancement de l’étape 5 — 28 décembre 2026
+
+Ce point actualise l’état d’exécution sans modifier les décisions d’architecture des étapes 1 à 4. L’audit détaillé et la matrice de correspondance entre exigences, code, tests, blocages et priorités sont conservés dans `docs/development/implementation-status-matrix-2026-12-28.md`.
+
+- L’implémentation de l’étape 5 est bien en cours ; l’ancienne mention « PRÊTE MAIS NON COMMENCÉE » de la section 20 décrit uniquement l’instantané historique du 14 décembre 2026.
+- Le backend Opportunity Agent comprend désormais les connecteurs structurés, la gouvernance des sources, les workers, la projection canonique et le rapprochement post-canonique.
+- Le Validation Engine pré-canonique Stage A a été ajouté le 27 décembre et Stage B (décision de déduplication pré-canonique) a été implémenté localement le 28 décembre. Le Stage C doit intégrer validation et décision de déduplication dans le worker avant toute projection canonique.
+- La migration locale de développement est au niveau `0026_source_item_deduplication_decisions`. Aucun profil de validation catégorie/contexte n’est actuellement approuvé ; l’activation du gate doit rester désactivée et catégorielle.
+- Grants.gov et EU Funding & Tenders sont des sources approuvées et opérationnelles. EU ne peut toutefois pas être exposé au catalogue public sans le scope `REDISTRIBUTE_CONTENT`. Tavily est approuvé et opérationnel pour la recherche Web transitoire. X est approuvé pour `DISCOVER` uniquement mais son état opérationnel reste `UNSET` et son usage payant reste désactivé.
+- Le chat Akin et la lecture du catalogue existent dans EventLink ; le moteur de recommandations personnalisé, les veilles persistantes, le RAG et l’assistant de connaissance complet côté Opportunity Agent restent à réaliser.
+- Les états runtime, tests observés et travaux restants sont détaillés dans la matrice datée du 28 décembre. Cette matrice est un relevé d’état, pas une nouvelle décision d’architecture.
+
+
+## 22. Mise à jour d’implémentation — Stage B du Validation Engine — 28 décembre 2026
+
+Le Stage B défini dans `docs/development/validation-engine-pipeline-integration-v1.md` est désormais implémenté au niveau domaine/application/persistance : la décision de déduplication est prise sur un Source Item validé avant toute projection canonique, sans encore modifier le worker.
+
+- Outcomes explicites : `CREATE_NEW`, `LINK_TO_EXISTING`, `AMBIGUOUS`, `REVIEW_REQUIRED`.
+- Un lien exige un identifiant fiable explicite commun et un seul canonique courant ; la similarité du titre ou de l’organisateur n’est qu’un signal de récupération de candidats.
+- Une validation Stage A non acceptée, un profil manquant, une contradiction ou une identité non étayée ne peuvent pas conduire à une création ou à une fusion automatique.
+- Les décisions et leurs candidats/preuves sont persistés dans une table append-only avec idempotence ; la migration locale est `0026_source_item_deduplication_decisions`.
+- Le use case Stage B n’est pas encore appelé par `SourceConnectorTaskService`. Aucun profil de catégorie/contexte n’est actuellement approuvé dans la base locale ; aucune activation de gate n’est donc autorisée.
+- Validation du 28 décembre : **1 325 tests réussis, 12 tests PostgreSQL dédiés ignorés**, couverture **86,73 %** ; Ruff, formatage, Pyright strict et génération DDL upgrade/downgrade réussis.
+
+La prochaine tranche est le Stage C : raccorder Stage A puis Stage B au worker avant `ProjectSourceItemOpportunity`, avec progression de curseur sûre, états durables de revue, retries idempotents, métriques et activation par catégorie après approbation du profil.
+
+
+## 23. Mise à jour d’implémentation — Stage C du Validation Engine — 28 décembre 2026
+
+Le raccordement du pipeline pré-canonique au worker Opportunity Agent est réalisé localement. `SourceConnectorTaskService` effectue désormais, pour toute catégorie explicitement activée, la séquence extraction → classification de routage → Stage A → Stage B → création/lien canonique ou mise en revue durable.
+
+- `CREATE_NEW` conserve le projecteur canonique existant après acceptation de la validation et décision de déduplication.
+- `LINK_TO_EXISTING` ajoute le Source Item à la provenance du canonique par une nouvelle révision versionnée ; il ne remplace pas les champs descriptifs avec ceux de la source nouvellement liée. La version source et la version canonique sélectionnée sont vérifiées avant mutation ; un retry d'un lien déjà enregistré ne crée pas une nouvelle révision.
+- `NO_APPROVED_PROFILE`, `NEEDS_REVIEW`, `INSUFFICIENT_EVIDENCE`, `AMBIGUOUS` et `REVIEW_REQUIRED` sont conservés et bloquent la projection de l'élément, sans immobiliser indéfiniment la page de découverte. Une erreur technique ou un conflit de concurrence continue de bloquer l'avancement du curseur.
+- Le worker reçoit `VALIDATION_ENGINE_ENFORCED_CATEGORIES`, liste CSV vide par défaut, et `VALIDATION_ENGINE_CONTEXT_KEY=general`. Seules les catégories `scholarship`, `fellowship`, `internship`, `training`, `business_support` et `research_funding` sont autorisées à l'activation. Les autres catégories conservent le chemin legacy avec un log explicite et ne sont jamais présentées comme ayant passé la validation.
+- Aucun profil de validation n'a été créé ou approuvé, aucune catégorie n'est activée et aucun service n'a été redémarré par ce lot. La configuration de déploiement reste donc fail-closed pour le nouveau gate.
+- Les tests ciblés de configuration et d'orchestration worker passent ; les tests PostgreSQL/RabbitMQ de bout en bout, les métriques et le dashboard restent à compléter avant une revue de rollout.
+
+
+## 24. Préparation du premier profil de validation — scholarship/general — 28 décembre 2026
+
+Une proposition `scholarship-general-v1` est préparée, sans création en base ni soumission. Elle propose les champs requis `opportunity.title`, `opportunity.identifier`, `eligibility.applicant_types` et `eligibility.description`, avec le titre, l'identifiant et les types de candidats comme champs critiques. Les dates, montants, organisateur, instruments de financement et URL ne sont pas imposés universellement. Le payload de création est validé par le schéma API et conservé dans `docs/development/validation-profiles/`.
+
+L'examen des trois opportunités SCHOLARSHIP distinctes (cinq snapshots versionnés) montre que cette catégorie peut inclure des appels institutionnels et des types génériques `Others`. Le modèle de profil actuel ne sait pas contrôler la signification de ces valeurs ; un contrôle sémantique déterministe/versionné est donc requis avant soumission ou approbation.
+
+L'autorisation actuelle de Grants.gov est approuvée mais ne porte aucun grant d'autorité métier (`authoritative_fields` vide). Aucun grant n'est accordé par le profil. Le DRAFT n'a pas été inséré dans le registre, car l'API exige une authentification propriétaire Bearer JWT vérifiée, indisponible dans la session locale. Aucun contournement SQL/acteur synthétique n'a été utilisé. Aucun profil n'est approuvé et le gate reste désactivé.
+
+
+## 25. Contrôle sémantique des candidats de bourse — 28 décembre 2026
+
+Le premier contrôle de portée des demandeurs est implémenté localement : `ScholarshipApplicantScopePolicy` (`scholarship-applicant-scope-v2`) est appelé par la validation pré-canonique lorsque le profil `scholarship` exige `eligibility.applicant_types` et `eligibility.description`. La politique reconnaît les types explicitement individuels/étudiants, identifie les types institutionnels et exige, pour les libellés génériques ou inconnus (`Others`, `Unrestricted`, etc.), que le texte d'éligibilité relie explicitement des individus/étudiants au dépôt d'une candidature. Une mention de bénéficiaires étudiants n'est pas une preuve de droit de candidature. Les cas institutionnels et non résolus sont envoyés en `NEEDS_REVIEW`, avec les raisons `scholarship_applicant_scope_institutional_only` ou `scholarship_applicant_scope_unresolved`.
+
+La version de validation Source Item est passée à `source-item-evidence-validation-v3-scholarship-scope`, de façon à distinguer les nouvelles décisions des résultats calculés par l'ancienne règle. Les références de preuves restent portées par les évaluations des champs exacts du Source Item. Les tests ciblés passent : 31 tests dans `test_source_item_validation_policy.py` ; Ruff lint/format et Pyright ciblé sont propres. La politique reste une première barrière lexicale, pas une interprétation juridique exhaustive ; un corpus annoté réel et une revue FR/EN restent nécessaires.
+
+Le profil `scholarship-general-v1` demeure un payload DRAFT non inséré dans PostgreSQL, car la création doit passer par l'API propriétaire authentifiée. Les grants d'autorité restent vides, aucun profil n'est soumis ou approuvé et le gate Stage C reste désactivé. Aucun appel externe, redémarrage de service ou push Git n'est effectué par ce lot.
+
+
+## 26. Corpus annotés et observations de portée des demandeurs — 28 décembre 2026
+
+Deux corpus maintiennent séparément les exemples synthétiques et les observations tirées des données. `scholarship_applicant_scope_cases.json` comprend 49 scénarios synthétiques FR/EN ; `scholarship_grantsgov_observed_cases.json` comprend trois observations des Source Items Grants.gov déjà liés aux opportunités `SCHOLARSHIP` locales : 26-503 CyberAI SFS, 25-514 NSF S-STEM et DE-FOA-0002265 University Nuclear Leadership Program. Les numéros et URL officielles, les champs demandeurs et les textes d'éligibilité pertinents sont conservés avec des annotations et des résultats attendus. Leur portée et leurs limites sont documentées dans `docs/development/validation-profiles/scholarship-applicant-scope-corpus-v1.md`.
+
+Les deux notices Grants.gov utilisant `Others` démontrent pourquoi le type générique ne peut pas être accepté seul : la section `Who May Submit Proposals` limite le dépôt aux établissements d'enseignement supérieur ; les sections suivantes `Who May Serve as PI` décrivent le personnel académique, pas les demandeurs officiels. Le troisième exemple nomme directement les établissements et ne possède pas de texte d'éligibilité. La politique lit maintenant la liste des demandeurs après `Proposals may only be submitted by the following:` et s'arrête avant la section PI/personnel.
+
+Le module ciblé compte 71 tests : les corpus (49 scénarios synthétiques + 3 observations source-dérivées), les assertions de provenance et les tests génériques du domaine. Cet échantillon de trois notices, largement américain, est trop limité pour conclure sur les programmes Afrique/Bénin. Aucun profil n'est approuvé et aucune éligibilité personnelle n'est certifiée.
+
+
+## 27. Rubriques structurées des demandeurs FR/EN — 28 décembre 2026
+
+`ScholarshipApplicantScopePolicy` interprète maintenant les rubriques dédiées `Eligible Applicants`, `Who Can Apply?`, `Who May Apply?`, `Candidats admissibles`, `Demandeurs admissibles` et `Qui peut déposer une demande ?` en plus de la structure Grants.gov `Who May Submit Proposals`. La lecture est bornée avant les sections de rôles PI/personnel. Les institutions mentionnées comme lieu d'inscription (`students enrolled at universities`) ou qualificatif des étudiants (`university students`) ne sont pas traitées automatiquement comme demandeurs institutionnels. Le corpus synthétique comporte 49 cas ; les 3 observations réelles Grants.gov restent dans un fichier séparé. Le module ciblé compte 71 tests.
+
+
+## 28. Versionnement de la règle de portée scholarship — 28 décembre 2026
+
+Les évolutions de reconnaissance FR/EN et de lecture des rubriques applicant/submitter constituent une nouvelle version métier : `ScholarshipApplicantScopePolicy.VERSION` vaut `scholarship-applicant-scope-v2` et `SourceItemValidationPolicy.VERSION` vaut `source-item-evidence-validation-v3-scholarship-scope`. La `evaluation_key` inclut désormais la version de la sous-politique scholarship. Une révision de celle-ci produit donc une nouvelle identité d'évaluation et ne réutilise pas par erreur une décision calculée avec l'ancienne règle. Les assessments historiques demeurent append-only et ne sont pas réécrits. Le module ciblé passe 71 tests.
+
+
+## 30. Observations officielles Bénin et Afrique — 28 décembre 2026
+
+Un troisième corpus séparé, `scholarship_benin_africa_observed_cases.json`, contient neuf observations officielles et source-dérivées : bourse chinoise DBAU 2027-2028, bourse Chine/OCI, bourses BID, allocations UPB, bourse algérienne 2026-2027 historique, Mastercard Foundation Scholars Program, Erasmus Mundus via Campus France Bénin, Université panafricaine 2026-2027 historique et Mandela Rhodes 2028. Les références, extraits, dates, états temporels et canaux de dépôt sont documentés dans `docs/development/validation-profiles/scholarship-benin-africa-observations-v1.md`. Les échéances non publiées restent nulles ; les appels fermés et futurs sont explicitement distingués.
+
+Les avis béninois illustrent que le dépôt peut être personnel même lorsqu'un dossier est réceptionné par la DBAU, et que l'envoi parallèle d'informations à la DGCI ne remplace pas la candidature en ligne sur CampusChina. La BID reçoit les demandes directement sur son portail. Pour les allocations UPB, l'université désigne l'affiliation préalable de l'étudiant, pas l'entité qui dépose à sa place. Les programmes Mastercard, Erasmus Mundus et Mandela Rhodes montrent différents modèles où le candidat dépose auprès d'un partenaire/université ou de la fondation puis peut mener une demande d'admission séparée.
+
+La règle a été versionnée à `scholarship-applicant-scope-v5` et `source-item-evidence-validation-v6-scholarship-scope`. Le vocabulaire de candidat, ressortissant, boursier et applicant est reconnu ; un nom d'université utilisé comme affiliation dans un champ étudiant n'est pas pris pour un demandeur institutionnel. Les corpus comportent maintenant 55 cas synthétiques, 3 observations Grants.gov et 9 observations Bénin/Afrique ; le module ciblé passe 89 tests. Cet ensemble demeure une base de régression, pas une certification d'éligibilité utilisateur ou une représentativité statistique des bourses africaines.
+
+
+## 31. Extension des observations AIMS, DAAD et AfDB — 28 décembre 2026
+
+Le corpus `scholarship_benin_africa_observed_cases.json` passe à douze observations avec trois parcours africains supplémentaires : AIMS AI for Science 2027-2028 (candidature individuelle, ouverture prévue en janvier 2027), DAAD In-Country/In-Region pour l'Afrique subsaharienne (cas historique fermé après échéance du 21 décembre 2026) et Japan Africa Dream Scholarship (candidat individuel auprès d'une université partenaire ; celle-ci évalue et endosse vers l'AfDB, sans demande séparée à la Banque ni échéance courante affirmée). Le guide détaillé précise les dates et les limites. Le module ciblé compte 92 tests ; les trois corpus comprennent 55 cas synthétiques, 3 observations Grants.gov et 12 observations Bénin/Afrique.
+
+
+## 32. Agrégation de toutes les sections Who May Submit — 28 décembre 2026
+
+Le contrôle de portée agrège maintenant toutes les sections `Who May Submit Proposals` d'une notice, au lieu de ne retenir que la première. Les rubriques `Who May Serve as PI` intermédiaires restent exclues des blocs de demandeurs. Une notice qui décrit plusieurs pistes, l'une ouverte aux étudiants et l'autre aux institutions, doit être dirigée vers `NEEDS_REVIEW` pour conflit. Cette extension constitue `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope`; le module ciblé compte 93 tests. Les corpus comprennent 56 scénarios synthétiques, 3 observations Grants.gov et 12 observations Bénin/Afrique.
+
+
+## 33. Extension des observations de bourses en Afrique de l'Ouest — 28 décembre 2026
+
+Le corpus source-dérivé `scholarship_benin_africa_observed_cases.json` passe à dix-huit observations. Six notices supplémentaires sont documentées : MEXT Japon 2027 pour les candidats togolais (pré-inscription via l'ambassade accréditée au Togo, échéance du 3 juin 2026), Stipendium Hungaricum relayé par le ministère fédéral nigérian (dossier national au Department of Scholarship Awards attendu le 28 décembre 2026), bourse de premier cycle du Kwara State Scholarship Board (clôture le 8 novembre 2026), Stipendium Hungaricum relayé par la Ghana Scholarships Authority (dossier national avant le 16 janvier 2027), bourses saoudiennes relayées par l'autorité ghanéenne (clôture le 28 octobre 2026 malgré un badge de statut non actualisé) et appel DAAD/UDS au Ghana pour le MPhil Agricultural Economics (clôture le 12 novembre 2026).
+
+Le programme Stipendium Hungaricum illustre des circuits en plusieurs étapes : candidature individuelle sur la plateforme du programme, puis transmission de pièces au partenaire national ou au Department of Scholarship Awards. Le délai local peut être antérieur au délai de plateforme ; les deux dates ne sont donc pas fusionnées. Pour le Nigeria, la date de dossier national est égale à la date d'observation, mais l'avis ne donne aucune heure : l'audit utilise `deadline_on_observation_date`, qui exige `application_deadline == observed_at` et ne déduit pas si la fenêtre est ouverte ou fermée à une heure donnée. L'avis ghanéen pour l'Arabie saoudite montre aussi que la date explicite prime sur un badge `Open` qui n'a pas suivi la clôture.
+
+Le lot comporte six nouveaux cas d'évaluation de la portée individuelle, une vérification de provenance et des dates, ainsi qu'un guide source-dérivé actualisé. Résultat global des corpus : 56 scénarios synthétiques, 3 notices Grants.gov et 18 observations officielles Bénin/Afrique de l'Ouest, soit 77 cas. Le module de politique compte 103 tests et l'audit autonome 15 tests. Les versions des politiques restent `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope`.
+
+Le profil `scholarship-general-v1` reste un DRAFT non approuvé et non activé. Les ajouts source-dérivés ne confèrent aucune autorité de champ aux fournisseurs, ne modifient aucune donnée PostgreSQL et n'autorisent aucune projection canonique Stage C.
+
+## 33. Extension GETFund et PWASI — 28 décembre 2026
+
+Le corpus source-dérivé officiel `scholarship_benin_africa_observed_cases.json` passe à vingt observations. Les deux ajouts sont GETFund Local Scholarships Ghana 2026/2027 (date limite initiale du 27 novembre 2026 remplacée par la prolongation officielle au 11 décembre 2026) et le Presidential West African Scholarship Initiative (PWASI) 2026. PWASI vise les citoyens des autres États CEDEAO, avec notamment trois places pour le Bénin, trois pour le Togo et trois pour le Nigeria. La procédure distingue la candidature personnelle sur le portail de la Ghana Scholarships Authority et la nomination ultérieure par l'agence nationale ; la date limite de l'endossement national est le 30 août 2026.
+
+Les deux observations sont historiques à la date d'observation du 28 décembre 2026 et classées comme demandeurs individuels. Le corpus conserve les sources officielles, les échéances explicites et les parcours de dépôt/nomination. L'audit offline valide 56 scénarios synthétiques + 3 notices Grants.gov + 20 observations officielles = 79 entrées. Le module Source Item passe 105 cas de portée (56 synthétiques + 3 Grants.gov + 20 observations officielles et contrôles transversaux) ; le module d'audit reste à 15 tests. Les tests ciblés combinés passent 120 tests.
+
+Aucune version de politique n'a été changée. Le profil `scholarship-general-v1` reste DRAFT ; aucun grant d'autorité, approbation ou activation du gate Stage C n'a été effectué. Aucun contact externe, aucune écriture PostgreSQL, aucun redémarrage de service et aucun push Git.
+
+## 34. Extension multi-pays Burkina Faso / Togo / Sénégal / Côte d’Ivoire — 28 décembre 2026
+
+Le corpus officiel `scholarship_benin_africa_observed_cases.json` compte désormais 31 observations. Onze nouvelles observations sont ajoutées : cinq parcours affichés ouverts sur SIGOBS/MESFPT Burkina Faso (bourses spécifiques post-primaire et secondaire ; bourses d’excellence en formation professionnelle, secondaire et post-primaire ; échéance commune du 15 janvier 2027) ; l’appel indien AYUSH/ICCR relayé par l’Université de Kara aux étudiants togolais (historique, 15 mai 2026) ; l’appel EISMV Dakar pour douze bourses de master en santé et productions animales, limité aux candidats sénégalais (historique, 15 décembre 2026 à 17 h) ; deux bourses nationales burkinabè de licence, 4 places à 2iE et 5 à l’ESMT, réservées aux bacheliers burkinabè de 2026 (historiques, clôture le 1er novembre 2026 à 23 h 59) ; et deux observations de procédure générale du ministère ivoirien concernant les bourses d’études en Côte d’Ivoire et hors Côte d’Ivoire.
+
+Les cinq formulaires SIGOBS et les deux parcours CampusFaso sont des demandes portées par des personnes physiques. Les établissements sont des lieux d’inscription ou de formation, pas les entités qui déposent à la place des apprenants. L’appel EISMV présente une restriction explicite de nationalité sénégalaise, conservée sans extrapolation aux autres pays membres. Pour la Côte d’Ivoire, la page ministérielle ne donne ni date d’appel 2026-2027 ni échéance courante ; les deux enregistrements sont donc classés `programme_guidance_no_current_call` et ne sont pas présentés comme des appels ouverts.
+
+Le total des corpus est de **56 cas synthétiques + 3 observations Grants.gov + 31 observations officielles = 90 cas**. Le module de portée scholarship compte **116 tests** ; le module d’audit hors ligne compte **15 tests**. Les deux modules ciblés passent **131 tests** ensemble et `audit_scholarship_corpora.py` confirme les 90 entrées. Les versions métier restent `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope`.
+
+Le lot local comprend les commits `f565203`, `f0dab72`, `b5d0b75`, `ac0f2e9`, `89b0327`, `5a760d3`, `6444640`, `b397bc7`, `c019c6c`, `3ad16a2`, `7af6cfb` et `f4509a2`, séparant les données source-dérivées, les tests et la documentation. Aucun profil n’est approuvé, aucun grant d’autorité n’est ajouté, le gate Stage C reste désactivé. Aucune écriture PostgreSQL, aucun contact externe, aucun redémarrage de service et aucun push Git.
+
+## 35. Extension Niger / Liberia / Sierra Leone / Guinée — 28 décembre 2026
+
+Le corpus source-dérivé officiel `scholarship_benin_africa_observed_cases.json` passe à **39 observations**. Huit nouvelles entrées sont intégrées : 24 concours professionnels de bourses du MFPTE Niger (218 places au total, liste des candidats autorisés publiée le 22 décembre, épreuves reportées au 9 janvier 2027) ; Government of Liberia Local Scholarship Program 2026-2027 (extension jusqu’au 30 novembre) ; MOA-GVL Agriculture Scholarship (30 juin) ; University of Geneva MEIG relayé par le Ministry of Education Liberia (15 novembre) ; annonce ministérielle de 140 bourses locales encore en préparation ; Gbowee Peace Foundation Africa Scholarship, initiative distincte d’une bourse gouvernementale (30 novembre) ; policy Grant-in-Aid du MTHE Sierra Leone sans appel courant ; et procédure d’enrôlement biométrique MESRS Guinée associée à l’accès à la bourse d’entretien.
+
+Le nouvel état `application_closed_selection_pending` permet de représenter une fenêtre de candidature close avec une épreuve ou étape de sélection future. Le validateur offline impose une date `selection_event_date` ISO strictement postérieure à `observed_at`, et n’exige ni n’invente une date de dépôt lorsque celle-ci n’est pas publiée. Des tests couvrent l’acceptation d’une étape future, l’absence de date et les dates égales ou antérieures à l’observation.
+
+Les autres nouvelles observations sont correctement séparées entre appels historiques et guidance `programme_guidance_no_current_call`. L’annonce de 140 bourses libériennes n’est pas présentée comme une candidature ouverte : le ministère indique que les modalités restent à préparer. Les deux sources de guidance (Sierra Leone et Guinée) n’ont pas de deadline artificielle.
+
+Le total des corpus est **56 synthétiques + 3 Grants.gov + 39 observations officielles = 98 cas**. Le module Source Item passe 124 tests, l’audit offline 19 tests, soit 143 tests ciblés réussis ensemble. Les versions métier sont inchangées : `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope`.
+
+Aucun profil n’est approuvé, aucun grant d’autorité n’est ajouté, le gate Stage C reste désactivé. Aucune écriture PostgreSQL, aucun contact externe, aucun redémarrage de service et aucun push Git.
+
+## 36. Observation University of Tsukuba PEPP — Liberia — 28 décembre 2026
+
+Une neuvième observation complète l’extension Niger/Liberia/Sierra Leone/Guinée : l’annonce du Ministry of Education Liberia du 3 novembre 2026 pour le Program in Economic and Public Policy (PEPP) de l’Université de Tsukuba, au Japon, session 2027-2029. Le programme s’adresse aux professionnels libériens souhaitant approfondir leur expertise en économie, politiques publiques et développement. L’échéance publiée est le 15 novembre 2026 ; le ministère recommande de déposer la demande de bourse en même temps que la demande d’admission. Les critères complets n’étant pas reproduits sur la page officielle du ministère, aucune condition additionnelle n’est inférée. Le cas est distinct de l’annonce MEIG de l’Université de Genève.
+
+Le corpus officiel compte désormais **40 observations** ; total global **56 synthétiques + 3 Grants.gov + 40 officielles = 99 cas**. Le module Source Item compte 125 tests et l’audit hors ligne 19 tests, soit 144 tests ciblés passants. Le profil scholarship reste DRAFT, sans grants d’autorité ni activation du gate Stage C.
+
+## 37. Extension Gambie — bourses PMO et parcours TVET NYSS — 28 décembre 2026
+
+Deux observations de guidance sont ajoutées au corpus officiel. Le Personnel Management Office gambien met à disposition un formulaire Government Scholarship destiné aux agents du service public. Le formulaire enregistre les informations personnelles, le poste, l’identifiant de paie, le grade, les dates de nomination/confirmation, la durée de service restante, l’établissement et le programme envisagé. Le candidat doit justifier le lien entre les études et son emploi, fournir une recommandation hiérarchique, une admission, une fiche de paie et son diplôme ; en cas d’approbation, un cautionnement gouvernemental et un titre foncier sont prévus par le formulaire. Aucun calendrier d’appel courant n’est affiché.
+
+Le National Youth Service Scheme décrit un parcours TVET recrutant individuellement des jeunes de 17 à 35 ans, avec orientation de trois à six semaines et placement dans un établissement pour une formation technique/vocationnelle certifiante de deux ans. Une publication institutionnelle indique que 245 participants (140 femmes, 105 hommes) bénéficient de bourses complètes et d’allocations mensuelles financées par le Gouvernement gambien. Aucun calendrier de recrutement courant n’est publié sur les pages consultées. Les deux observations sont classées `programme_guidance_no_current_call`.
+
+Le portail MoBSE référence aussi un formulaire MRC-Holland Foundation 2026, mais le PDF ne pouvait pas être rendu visuellement et les critères/fenêtre 2026 n’ont pas pu être vérifiés. Cette source est volontairement exclue du corpus. Les règles d’une édition antérieure ne sont pas réutilisées pour 2026.
+
+Le corpus officiel compte désormais **42 observations** ; le total global est **56 scénarios synthétiques + 3 observations Grants.gov + 42 observations officielles = 101 cas**. Le module Source Item compte **127 tests**, le module d’audit offline **19 tests**, soit **146 tests ciblés**. Les versions métier restent `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope`.
+
+Aucune approbation du profil DRAFT, aucun grant d’autorité, aucune activation du gate Stage C, aucune écriture PostgreSQL, aucun contact externe, aucun redémarrage et aucun push Git.
+
+## 38. Extension Mali — Maroc, Inde, Chine, Russie et CENOU — 28 décembre 2026
+
+Sept observations officielles du Mali élargissent le corpus source-dérivé. Le communiqué marocain signé du 14 juillet 2026 ventile **155 places de licence, 25 master et 10 doctorat**, soit 190 places ; le dépôt DGESRS était clos le 24 juillet 2026 à 17 h. Le programme India-Africa Maitri/ICCR annonce 20 bourses aux ressortissants maliens pour licence, master et doctorat ; le portail A2A était ouvert du 27 février au 15 avril 2026. Le communiqué chinois 2027-2028 annonce 22 bourses de master et doctorat ; le Mali devait présélectionner les 30 meilleurs dossiers, et les autorités chinoises réaliser la sélection finale ; date limite DGESRS : 11 décembre 2026 à 16 h. Le programme MOFCOM/CSC 2026-2027 demandait au Mali de proposer dix dossiers de candidats, mais aucun quota final de dix bourses n’est indiqué ; échéance du dépôt : 8 mai 2026 à 17 h 30. Le communiqué russe annonce 300 bourses licence/master/doctorat 2026-2027, avec clôture au 26 décembre 2025 à 17 h 30 et une couverture limitée aux frais de formation ; plusieurs coûts de mobilité et de vie restent à la charge du boursier.
+
+Deux autres observations documentent la bourse nationale du CENOU : une fiche de guidance de la procédure générale (étudiant malien régulièrement inscrit, moins de 25 ans, matricule national, dossier personnel au CENOU) et l’annonce du 8 septembre 2026 de dépôt des demandes en ligne des bacheliers de juin 2026 via MON CENOU/SAMA Money. Cette dernière annonce ne publie pas de date limite et est donc conservée sous `published_deadline_not_stated_on_article`, sans présumer que la campagne soit encore ouverte au 28 décembre.
+
+Le cas marocain note la différence entre le résumé HTML DGESRS qui mentionne 155 bourses et le communiqué signé, qui détaille les places licence/master/doctorat. Le cas MOFCOM distingue les dix dossiers que le Mali doit proposer d’un quota de bourses attribuées. Le cas Chine distingue 22 bourses des 30 candidats proposés au partenaire. Ces distinctions empêchent les nombres de candidatures présélectionnées d’être interprétés comme nombres d’attributions garanties.
+
+Le corpus officiel passe à **49 observations** ; total combiné **56 cas synthétiques + 3 Grants.gov + 49 observations officielles = 108 cas**. Le module Source Item compte **140 tests** et l’audit offline **19 tests**, soit 159 tests ciblés combinés. Les versions métier ne changent pas : `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope`.
+
+Aucune activation du profil DRAFT ni du gate Stage C, aucun grant d’autorité, aucune écriture PostgreSQL, aucun contact externe, aucun redémarrage et aucun push Git.
+
+
+## 39. Extension Afrique de l’Est — Ouganda et Tanzanie — 28 décembre 2026
+
+Le corpus source-dérivé `scholarship_benin_africa_observed_cases.json` passe de 49 à **54 observations** avec cinq appels officiels ouverts à la date de relevé : trois notices relayées par le Ministry of Education and Sports de l’Ouganda (bourses chinoises 2027-2028, Stipendium Hungaricum 2027-2028 et Mauritius–Africa Scholarship Scheme 2027) et deux notices du Ministry of Education, Science and Technology de Tanzanie (Stipendium Hungaricum 2027-2028 et Nagoya University Global 30 2027).
+
+Les annotations séparent la date limite de candidature du candidat de la nomination gouvernementale (Chine/Ouganda), du dépôt national complémentaire et de la publication de shortlist (Stipendium Hungaricum/Ouganda). Pour la Tanzanie, la clôture Stipendium Hungaricum conserve explicitement 14 h CET ; la candidature Nagoya conserve le fuseau tanzanien (UTC+3), n’est possible au second tour que pour des programmes sélectionnés et ne garantit pas la bourse G30 même en cas d’admission. La notice Mauritius est limitée à ce que dit l’annonce relayée : aucune couverture financière ou condition de nationalité non publiée n’est ajoutée.
+
+Un avis MEIG a été exclu du lot : la date de demande de soutien de bourse du 20 décembre 2026 est déjà passée alors que le dépôt académique reste ouvert jusqu’au 15 février 2027. Le modèle actuel n’ayant qu’un champ d’échéance de candidature, ces deux événements ne sont pas fusionnés artificiellement.
+
+Le total des trois corpus devient **56 scénarios synthétiques + 3 observations Grants.gov + 54 observations officielles = 113 cas**. Les tests ciblés passent **150 tests Source Item + 19 tests d’audit = 169**. Les versions métier restent `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope` ; le profil `scholarship-general-v1` reste DRAFT, aucun grant d’autorité n’est ajouté et le gate Stage C reste désactivé. Aucune écriture PostgreSQL, aucun contact externe, aucun redémarrage et aucun push Git.
+
+
+## 40. Extension Kenya et Zambie — 28 décembre 2026
+
+Le corpus source-dérivé `scholarship_benin_africa_observed_cases.json` passe de 54 à **62 observations** avec huit parcours officiels du Kenya et de la Zambie. Les avis kényans documentent Stipendium Hungaricum 2027-2028 (échéance individuelle Tempus au 1er février 2027 à 14 h CET et dépôt national séparé à 17 h EAT), Youth of Excellence Scheme of China (offre mondiale de 200 bourses de master, échéance CSC au 29 mars 2027 à 23 h 59 heure de Pékin), les 15 bourses du Gouvernement chinois 2027-2028 (appel historique, dépôt national au 18 novembre 2026), deux voies Elimu 2027 distinctes (voie générale et voie réfugiés/communautés d'accueil, toutes deux closes le 24 décembre), quatre bourses médicales à Cuba (échéance 26 février 2027 à 17 h EAT) et Mauritius–Africa Scholarship Scheme (15 bourses, échéance nationale 23 février 2027 à 17 h EAT). La Zambie est représentée par le dispositif TEVET 2027, fermé le 25 décembre 2026.
+
+Les annotations distinguent les demandes individuelles, les étapes de nomination et de présélection ministérielles, les fuseaux horaires, les quotas de bourses et les seuils propres aux publics visés. Youth of Excellence reste une offre mondiale, pas un quota kényan. Les deux voies Elimu conservent leurs critères géographiques et académiques distincts ; le seuil de 36 points pour les filles réfugiées n'est pas généralisé aux candidats de la voie générale. Le parcours TEVET distingue les frais de scolarité/examen pris en charge des autres coûts. Les statuts temporels sont datés au 28 décembre 2026.
+
+Le total consolidé des trois corpus atteint **56 scénarios synthétiques + 3 observations Grants.gov + 62 observations officielles = 121 cas**. Les modules ciblés passent **166 tests Source Item + 19 tests d'audit offline = 185 tests**. Cette extension ne change pas les versions `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope` ; elle n'approuve pas le profil `scholarship-general-v1`, ne crée aucun grant d'autorité et n'active pas le gate Stage C. Aucune écriture PostgreSQL, aucune soumission ou contact externe et aucun push Git ne sont associés à cette tranche.
+
+
+## 42. Extension Rwanda / Afrique du Sud / E-JUST — 28 décembre 2026
+
+Le corpus source-dérivé `scholarship_benin_africa_observed_cases.json` passe de 62 à **68 observations** avec six parcours officiels supplémentaires. Le Higher Education Council rwandais publie les bourses bilatérales Chine 2027/2028 (dépôt HECMIS au 8 janvier 2027, seuils scolaires par cycle, science-related background et code CSC Rwanda 6461 dans l'instruction jointe), Stipendium Hungaricum 2027/2028 (deux dépôts obligatoires, HECMIS et portail international, échéance 15 janvier) et Mauritius–Africa Scholarship Scheme 2027 (âge et cycle spécifiés, études à temps plein dans un établissement public mauricien, échéance 22 février). L'appel E-JUST TICAD9, relayé par le HEC mais ouvert à des candidats africains, sépare explicitement 20 places MSc, 22 PhD et 10 fellowships postdoctoraux ; son dépôt individuel en ligne se ferme le 10 janvier 2027.
+
+L'Afrique du Sud est couverte par Funza Lushaka 2027 pour les nouveaux candidats (citoyenneté sud-africaine, moins de 30 ans, entrée dans une qualification BEd/PGCE admissible et matières prioritaires, échéance du 31 janvier ; les réinscriptions closes le 30 novembre sont exclues de cette fenêtre) et par les DSAC Bursaries for Heritage Related Studies 2027 (étudiants individuels sud-africains, seuil de 65 %, revenu du ménage et domaines patrimoniaux encadrés, plafond total de R110 000, candidature en ligne et clôture du 31 janvier).
+
+Les annotations conservent les spécificités des parcours : pré-admission universitaire et CSC/HECMIS pour la Chine, double portail pour la Hongrie, offre partielle des frais de vie pour MASS, distinction diplôme/fellowship postdoctoral pour E-JUST, obligation de service dans une école publique pour Funza Lushaka, et plafonds de postes budgétaires pour le DSAC. Les échéances restent ouvertes à la date d'observation du 28 décembre 2026.
+
+Le total des trois corpus est désormais **56 scénarios synthétiques + 3 observations Grants.gov + 68 observations officielles = 127 cas**. Les deux modules ciblés comptent **178 tests Source Item + 19 tests d'audit offline = 197 tests**. Les versions de politique restent `scholarship-applicant-scope-v6` et `source-item-evidence-validation-v7-scholarship-scope` ; cette tranche ne modifie pas les règles de portée.
+
+Le profil `scholarship-general-v1` demeure DRAFT, aucun grant d'autorité n'est créé et le gate Stage C reste désactivé. Aucune écriture PostgreSQL, aucun contact externe, aucune candidature soumise, aucun redémarrage de service et aucun push Git.

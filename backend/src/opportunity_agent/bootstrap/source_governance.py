@@ -6,7 +6,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from opportunity_agent.api.v1.admin import (
     match_resolution_cases_router,
     opportunity_page_verification_router,
+    opportunity_validation_profiles_router,
     source_governance_router,
+)
+from opportunity_agent.application.use_cases.opportunity_validation_profiles import (
+    ListOpportunityValidationProfileHistory,
+    ListOpportunityValidationProfiles,
+    ManageOpportunityValidationProfiles,
 )
 from opportunity_agent.application.use_cases.page_verification import (
     ManageOpportunityPageVerifications,
@@ -17,6 +23,8 @@ from opportunity_agent.application.use_cases.source_governance import (
     ManageSourceGovernance,
 )
 from opportunity_agent.application.use_cases.source_item_matching import (
+    GetMatchResolutionCaseDetail,
+    ListOpenMatchResolutionCases,
     ListWaitingMatchResolutionCases,
 )
 from opportunity_agent.configuration import SourceGovernanceSettings
@@ -47,7 +55,26 @@ def install_source_governance_api(
         unit_of_work,
         authorizer,
     )
+    app.state.opportunity_validation_profile_service = ManageOpportunityValidationProfiles(
+        unit_of_work,
+        authorizer,
+    )
+    app.state.opportunity_validation_profile_list_service = ListOpportunityValidationProfiles(
+        unit_of_work,
+        authorizer,
+    )
+    app.state.opportunity_validation_profile_history_service = (
+        ListOpportunityValidationProfileHistory(unit_of_work, authorizer)
+    )
     app.state.match_resolution_case_list_service = ListWaitingMatchResolutionCases(
+        SqlAlchemyMatchingUnitOfWork(session_factory),
+        authorizer,
+    )
+    app.state.match_resolution_case_open_list_service = ListOpenMatchResolutionCases(
+        SqlAlchemyMatchingUnitOfWork(session_factory),
+        authorizer,
+    )
+    app.state.match_resolution_case_detail_service = GetMatchResolutionCaseDetail(
         SqlAlchemyMatchingUnitOfWork(session_factory),
         authorizer,
     )
@@ -64,6 +91,9 @@ def install_source_governance_api(
     if not getattr(app.state, "opportunity_page_verification_router_installed", False):
         app.include_router(opportunity_page_verification_router)
         app.state.opportunity_page_verification_router_installed = True
+    if not getattr(app.state, "opportunity_validation_profiles_router_installed", False):
+        app.include_router(opportunity_validation_profiles_router)
+        app.state.opportunity_validation_profiles_router_installed = True
     return service
 
 
