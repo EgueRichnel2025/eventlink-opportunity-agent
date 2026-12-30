@@ -11,7 +11,9 @@ from pathlib import Path
 import pytest
 from alembic import command as alembic_command
 from alembic.config import Config
+from sqlalchemy import text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 
 from opportunity_agent.application.contracts.job_history import (
     JobEventType,
@@ -135,6 +137,22 @@ async def test_job_history_is_durable_idempotent_ordered_and_concurrency_safe() 
             async with session_factory() as session, session.begin():
                 repository = SqlAlchemyJobHistoryRepository(session)
                 await repository.append(replace(succeeded, status=JobStatus.FAILED))
+
+        with pytest.raises(DBAPIError, match="job execution events are append-only"):
+            async with session_factory() as session, session.begin():
+                await session.execute(
+                    text(
+                        "UPDATE job_execution_events SET status = 'failed' "
+                        "WHERE event_id = :event_id"
+                    ),
+                    {"event_id": str(succeeded.event_id)},
+                )
+        with pytest.raises(DBAPIError, match="job execution events are append-only"):
+            async with session_factory() as session, session.begin():
+                await session.execute(
+                    text("DELETE FROM job_execution_events WHERE event_id = :event_id"),
+                    {"event_id": str(succeeded.event_id)},
+                )
 
         async with session_factory() as session, session.begin():
             repository = SqlAlchemyJobHistoryRepository(session)
