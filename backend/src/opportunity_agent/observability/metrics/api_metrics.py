@@ -22,6 +22,10 @@ class ApiMetrics:
     job_average_duration_seconds: Gauge
     job_execution_events: Gauge
     job_history_database_available: Gauge
+    process_heartbeat_active: Gauge
+    process_heartbeat_oldest_age_seconds: Gauge
+    process_heartbeat_database_available: Gauge
+    postgres_pool_connections: Gauge
 
 
 def create_api_metrics() -> ApiMetrics:
@@ -80,6 +84,29 @@ def create_api_metrics() -> ApiMetrics:
         "Whether the API can query durable Job History in PostgreSQL.",
         registry=registry,
     )
+    process_heartbeat_active = Gauge(
+        "opportunity_agent_process_heartbeats",
+        "Number of worker or scheduler processes with a fresh database heartbeat.",
+        labelnames=("role",),
+        registry=registry,
+    )
+    process_heartbeat_oldest_age_seconds = Gauge(
+        "opportunity_agent_process_heartbeat_oldest_age_seconds",
+        "Age of the oldest fresh process heartbeat grouped by process role.",
+        labelnames=("role",),
+        registry=registry,
+    )
+    process_heartbeat_database_available = Gauge(
+        "opportunity_agent_process_heartbeat_database_available",
+        "Whether the API can query worker and scheduler process heartbeats.",
+        registry=registry,
+    )
+    postgres_pool_connections = Gauge(
+        "opportunity_agent_postgres_pool_connections",
+        "Current API SQLAlchemy connection-pool counts.",
+        labelnames=("state",),
+        registry=registry,
+    )
     return ApiMetrics(
         registry=registry,
         requests_total=requests_total,
@@ -91,6 +118,10 @@ def create_api_metrics() -> ApiMetrics:
         job_average_duration_seconds=job_average_duration_seconds,
         job_execution_events=job_execution_events,
         job_history_database_available=job_history_database_available,
+        process_heartbeat_active=process_heartbeat_active,
+        process_heartbeat_oldest_age_seconds=process_heartbeat_oldest_age_seconds,
+        process_heartbeat_database_available=process_heartbeat_database_available,
+        postgres_pool_connections=postgres_pool_connections,
     )
 
 

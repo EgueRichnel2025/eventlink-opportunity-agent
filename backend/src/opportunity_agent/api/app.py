@@ -34,6 +34,7 @@ from opportunity_agent.observability.metrics import (
     http_status_class,
     normalize_http_method,
     refresh_job_history_metrics,
+    refresh_process_metrics,
     route_template,
 )
 from opportunity_agent.observability.tracing import (
@@ -163,6 +164,11 @@ def create_app() -> FastAPI:
     async def metrics() -> Response:
         """Expose HTTP and durable job aggregates to the internal Prometheus scraper."""
         await refresh_job_history_metrics(engine, api_metrics)
+        await refresh_process_metrics(
+            engine,
+            api_metrics,
+            max_overflow=runtime_settings.database_max_overflow,
+        )
         return Response(
             content=generate_latest(api_metrics.registry),
             media_type=CONTENT_TYPE_LATEST,

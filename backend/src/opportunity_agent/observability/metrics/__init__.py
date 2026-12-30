@@ -9,6 +9,7 @@ from .api_metrics import (
     route_template,
 )
 from .job_history_metrics import refresh_job_history_metrics
+from .process_metrics import refresh_process_metrics
 
 __all__ = [
     "ApiMetrics",
@@ -17,5 +18,6 @@ __all__ = [
     "normalize_http_method",
     "normalize_job_type",
     "refresh_job_history_metrics",
+    "refresh_process_metrics",
     "route_template",
 ]
