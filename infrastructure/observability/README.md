@@ -26,6 +26,9 @@ API, Dramatiq worker and Scheduler share the OTLP/HTTP endpoint setting. Blank e
 - Prometheus: `http://127.0.0.1:9090` (15-second scrape interval, 15-day / 2-GB TSDB retention).
 - Jaeger: `http://127.0.0.1:16686` (Badger trace retention of 168 hours / 7 days).
 - API metrics: `/metrics`, collected internally by Prometheus.
+- RabbitMQ metrics: built-in `rabbitmq_prometheus` plugin on `rabbitmq:15692/metrics`; only aggregated node/queue counters are scraped.
+- Worker/Scheduler liveness: per-process PostgreSQL heartbeat; Docker healthchecks require 2 live worker processes and 1 Scheduler process (the Scheduler remains profile-gated).
+- PostgreSQL pool metrics: API pool configured size, checked-in/out and overflow are exported from `/metrics`.
 
 ## Trace sampling
 
@@ -35,6 +38,8 @@ The Collector has a 256-MiB memory limit with a 64-MiB spike allowance and runs 
 
 ## Alerts and their current limits
 
-`alerts.yml` contains four baseline rules: API scrape unavailable, Job History PostgreSQL unavailable, queued/waiting job age above 15 minutes, and HTTP 5xx ratio above 5% with sufficient traffic. They are provisional thresholds and require calibration against real operating traffic. There is no Alertmanager or notification channel configured yet; rules are evaluated and visible in Prometheus only.
+`alerts.yml` contains seven baseline rules: API scrape unavailable, Job History PostgreSQL unavailable, queued/waiting job age above 15 minutes, HTTP 5xx ratio above 5% with sufficient traffic, missing worker heartbeats, RabbitMQ ready backlog above 1,000 messages, and API PostgreSQL pool utilization above 90%. They are provisional thresholds and require calibration against real operating traffic. There is no Alertmanager or notification channel configured yet; rules are evaluated and visible in Prometheus only.
 
-Prometheus TSDB and Jaeger Badger use independent named volumes. Retention and storage limits should be reviewed before production-scale operation. The `observability` profile is not enabled by default.
+The RabbitMQ exporter is enabled through the versioned `infrastructure/rabbitmq/enabled_plugins` file; applying this file requires the normal RabbitMQ container recreation because plugin configuration is read at startup. Worker and Scheduler heartbeat rows contain an opaque process UUID, role/service, PID and timestamps only; stopped or stale rows are pruned after 30 days. Docker healthchecks query only the corresponding role/service and require a heartbeat newer than 60 seconds.
+
+The Job History event log remains append-only and has no automated archive/purge routine yet. Do not treat the 30-day process-heartbeat cleanup as a Job History retention policy. Grafana dashboards and Alertmanager delivery are not configured in this tranche; Prometheus rules remain visible in Prometheus but do not send notifications. Prometheus TSDB and Jaeger Badger use independent named volumes. Retention and storage limits should be reviewed before production-scale operation. The `observability` profile is not enabled by default.
