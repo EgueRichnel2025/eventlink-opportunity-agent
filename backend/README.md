@@ -132,7 +132,7 @@ Pour examiner le DDL sans connexion réseau :
 EVENTLINK_DATABASE_URL='postgresql+psycopg://user:password@127.0.0.1/database' uv run alembic -c alembic.ini upgrade head --sql
 ~~~
 
-La génération SQL offline de montée et de descente a été exécutée avec succès. Six tests d'intégration PostgreSQL sont présents : ils appliquent Alembic sur une base dédiée, vérifient les révisions/contraintes de matching, provoquent une course entre deux transactions, valident la relecture historique du catalogue, testent l'ingestion idempotente à partir du registre d'autorisations et exécutent le parcours administratif propriétaire (enregistrement, approbation, suspension et refus après suspension). Le 15 décembre 2026, les six tests ont réussi sur PostgreSQL 18.7 dans la base isolée `eventlink_test`. Les tests unitaires vérifient aussi les mappings, le DDL PostgreSQL compilé, les conversions de lignes et les frontières transactionnelles avec des doubles ; ils ne remplacent pas les tests d'intégration exécutés contre PostgreSQL.
+La génération SQL offline de montée et de descente est également vérifiée par le script qualité. Les tests PostgreSQL sont regroupés dans quatre fichiers d'intégration et couvrent les curseurs persistants avec compare-and-swap, les contraintes et décisions de matching, la sérialisation concurrente d'une paire, les versions historiques du catalogue, l'ingestion idempotente, le registre de gouvernance, le parcours RSS/Atom, les budgets d'acquisition concurrents et la sélection de file avec `FOR UPDATE SKIP LOCKED`, ainsi que les revues de pages officielles et les assertions versionnées. Les tests unitaires vérifient aussi les mappings, le DDL PostgreSQL compilé, les conversions de lignes et les frontières transactionnelles avec des doubles ; ils ne remplacent pas les tests d'intégration exécutés contre PostgreSQL.
 
 ### Persistance des publications et du catalogue canonique
 
@@ -162,24 +162,30 @@ Depuis backend/, après configuration d'une URL de migration autorisée dans EVE
 uv run alembic -c alembic.ini upgrade head
 ~~~
 
-Les tests d'intégration nécessitent une base de test dédiée dont le nom se termine par _test :
+Les tests d'intégration nécessitent une base PostgreSQL jetable, isolée des bases de développement et de production, dont le nom se termine par `_test` :
 
 ~~~bash
-EVENTLINK_TEST_DATABASE_URL='postgresql+psycopg://user:password@127.0.0.1/eventlink_test' \
-  PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run pytest -p pytest_asyncio.plugin \
-  tests/integration/persistence
+EVENTLINK_TEST_DATABASE_URL='postgresql+psycopg://user:password@127.0.0.1/eventlink_integration_test' \
+  PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --no-sync pytest -p pytest_asyncio.plugin \
+  tests/integration/persistence -q
 ~~~
 
-Les six tests couvrent le cycle matching/contraintes/candidats, la sérialisation concurrente d'une paire, le versionnement SourceItem/opportunité, l'ingestion idempotente protégée par le registre d'autorisations, l'historique de gouvernance et le parcours complet du connecteur RSS/Atom avec healthcheck, précontrôles, découverte et persistance catalogue sur PostgreSQL réel. Ils sont ignorés automatiquement lorsque EVENTLINK_TEST_DATABASE_URL n'est pas configuré vers une base suffixée _test. Le nettoyage utilise TRUNCATE ... CASCADE uniquement après validation stricte du suffixe _test.
+Les suites appliquent automatiquement Alembic jusqu'à `head`. Certaines nettoient les tables métier avec `TRUNCATE ... CASCADE` ; ne configurez donc jamais cette variable vers une base active ou contenant des données à conserver. Le suffixe `_test` est contrôlé avant toute opération destructive. Sans URL de test dédiée valide, les tests PostgreSQL sont ignorés. Le 27 décembre 2026, les **12 tests d'intégration** ont réussi sur PostgreSQL 18.7 dans la base isolée `eventlink_integration_test`.
 
 Validation du 15 décembre 2026 après ajout de l'orchestration des connecteurs : 434 tests réussis, 92,41 % de couverture, six tests PostgreSQL réels sans skip, Ruff propre (218 fichiers formatés) et Pyright strict à 0 erreur/0 avertissement/0 information. Les cinq migrations Alembic sont appliquées à PostgreSQL 18.7 sur eventlink_test (13 tables applicatives) ; les générations offline upgrade/downgrade et le build wheel/sdist passent également.
+
+Validation du 27 décembre 2026 : **995 tests réussis**, dont les 12 tests PostgreSQL réels sans skip sur `eventlink_integration_test`. Ruff lint est propre ; les sources et tests sont formatés ; Pyright strict retourne 0 erreur, 0 avertissement et 0 information. Les 20 révisions Alembic convergent vers `0020_match_resolution_acquisition_rotation`. La migration 0016 élargit `alembic_version.version_num` à `VARCHAR(128)` avant l'enregistrement de son identifiant de révision, puis conserve cette capacité pour les révisions suivantes. Le script qualité vérifie désormais explicitement cette instruction dans le DDL offline.
+Les trois tests unitaires supplémentaires couvrent la désactivation des intervalles vides/espaces et l'activation simultanée des deux jobs APScheduler à partir des variables d'environnement.
+Les tests du runner autonome couvrent également le démarrage avec les deux jobs d'identité sans connecteur, le refus de démarrage lorsqu'aucune source ni planification n'est configurée, et la fermeture du registre lorsque les paramètres d'intervalle sont invalides.
 
 ## Docker Compose deployment
 
 The repository root contains `compose.yaml`, `backend/Dockerfile`, and
-`.env.example`. See [`docs/deployment-docker-compose.md`](../docs/deployment-docker-compose.md)
-for first start, migrations, worker lifecycle, and the opt-in scheduler profile. The
-Compose stack currently runs PostgreSQL 18.7, RabbitMQ 4.4.2, Alembic migrations, and the Dramatiq
-worker; it does not publish an API container because the project has not yet defined an
-ASGI application entry point. Keep the source allowlist empty until governance approval
-and outbound DNS/egress controls are in place.
+`.env.example`. The Compose stack defines PostgreSQL 18.7, RabbitMQ 4.4.2, a one-shot
+Alembic migration job, the FastAPI administration API, the Dramatiq worker, and an
+opt-in APScheduler process. The API port is bound to loopback; database and broker
+ports are not published. See [`docs/deployment-docker-compose.md`](../docs/deployment-docker-compose.md)
+for first start, migrations, worker lifecycle, owner authentication, and the scheduler
+profile. Keep the source allowlist empty until governance approval and outbound
+egress/DNS controls are in place. For an existing database, inspect its Alembic revision
+and prepare a backup/rollback plan before starting the migration job.

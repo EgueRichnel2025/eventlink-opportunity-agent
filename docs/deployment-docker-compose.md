@@ -44,13 +44,65 @@ The migration job must exit successfully before the worker starts. PostgreSQL an
 RabbitMQ data are held in named volumes. No database, AMQP, or management ports are
 published on the host by default.
 
-The repository currently includes Alembic revisions 0014_match_evaluation_history
-and 0015_match_resolution_cases. They add append-only candidate evaluations and
-version-scoped identity-resolution cases with immutable transition history. The
-migration job applies the repository's current Alembic head on a fresh deployment;
-for an existing shared database, review the revisions and confirm backup/rollback
-readiness before running the one-shot migration job. Application processes do not
-run migrations themselves.
+The repository's current Alembic head is
+`0020_match_resolution_acquisition_rotation`. Revisions 0014–0020 add append-only
+candidate evaluations, version-scoped identity-resolution cases, evidence-change
+wakeups, durable acquisition attempts and fair queue rotation. Revision 0016 widens
+`alembic_version.version_num` to `VARCHAR(128)` so the longer revision identifiers
+can be stored. The migration job applies the repository's current Alembic head on a
+fresh deployment; for an existing shared database, inspect its current revision,
+review the full upgrade path, and confirm a verified backup and rollback/recovery plan
+before running the one-shot migration job. Application processes do not run migrations
+themselves.
+
+## Dramatiq worker startup
+
+The worker entry point imports every actor used by the scheduler and declares the
+`source-connectors` queue before Dramatiq starts its concurrent consumers. RabbitMQ
+therefore has the primary queue and its `.DQ` (delayed) and `.XQ` (dead-letter)
+queues before consumer threads begin polling. This avoids a startup race in which an
+auxiliary consumer can receive `NOT_FOUND` before the corresponding queue is created.
+
+A new actor or queue is not available to an already-running worker: rebuild the
+application image and recreate the worker after reviewing the schema and deployment
+order below. A healthy RabbitMQ container alone does not prove that the worker image
+contains the current actor declarations.
+
+For a real broker smoke test during development, run
+`./scripts/development/smoke_rabbitmq_worker.sh`. It builds a separate temporary image,
+uses an isolated RabbitMQ vhost and a PostgreSQL database ending in `_test`, and refuses
+to run against the active application database or a test database that already contains
+identity-resolution cases. The script creates and removes its temporary broker user,
+database role and worker container. By default it expects a cloned database named
+`eventlink_upgrade_test` at revision 0020; override `EVENTLINK_SMOKE_DATABASE_NAME` only
+with another verified disposable clone. This test executes database-only re-evaluation
+and does not contact external source connectors.
+
+To exercise the complete matching lifecycle on synthetic data, run
+`./scripts/development/smoke_matching_pipeline.sh`. Unlike the broker smoke, this test
+creates a brand-new disposable PostgreSQL database (default name
+`eventlink_matching_smoke_test`), applies all repository migrations, and seeds two
+synthetic Grants.gov-shaped publications. It then checks candidate retrieval, an initial
+`INSUFFICIENT_EVIDENCE` evaluation and a `WAITING_FOR_EVIDENCE` case. After persisting
+two explicit official identifiers, the smoke consumes both assertion outbox events,
+checks the case's transition to `READY_FOR_REEVALUATION`, and runs the real bounded
+`ReevaluateReadyMatchResolutionCases` use case. That worker produces a
+`DECISIVE_DISTINCT` evaluation, persists the DISTINCT decision and `cannot-link`
+constraint, and closes the case as `RESOLVED`. The successful distinct case must contain `opened`, two `evidence_changed` revisions,
+then `resolved`. The same smoke also creates a second case whose target canonical snapshot
+links two source publications with conflicting explicit official identifiers. After the
+three evidence events wake that case, the READY worker must produce `INTERNAL_CONFLICT`,
+keep the case in `WAITING_FOR_EVIDENCE`, and persist no pair decision or active
+`cannot-link` constraint. Its audit history must end with `evidence_refreshed`. The smoke also reads the owner open-case repository against PostgreSQL in each lifecycle
+state: the initial WAITING case is listed, the evidence wake-up appears as READY, a
+resolved case disappears, and a contradictory case is listed as READY before
+reevaluation then WAITING after its internal conflict is refreshed. It verifies the
+open-case count at every transition. The test performs no external HTTP requests and
+does not alter the existing upgrade-test clone.
+It refuses to overwrite a pre-existing database or target the active application database,
+and removes its temporary database, PostgreSQL role and image on exit. Set
+`EVENTLINK_MATCHING_SMOKE_DATABASE_NAME` only when choosing a different, unused name
+ending in `_test`.
 
 ## Administration API and owner authentication
 
@@ -79,6 +131,21 @@ the issuer JWKS; do not use opaque access tokens or ID tokens for API calls.
 After saving the settings, recreate the API with
 docker compose up -d --force-recreate api. Open /docs, click Authorize and sign in
 with the owner user. Swagger UI uses PKCE and sends the access token as Bearer.
+
+The owner console at `/admin/match-resolution-cases/` also uses Authorization Code
+with PKCE in the browser. On the same ZITADEL application configured by
+`ACCESS_TOKEN_CLIENT_ID`, register the exact callback URI
+`http://127.0.0.1:8100/admin/match-resolution-cases/` in addition to the Swagger
+callback. Add the exact origin `http://127.0.0.1:8100` under Additional Origins so
+the browser can exchange the authorization code at the token endpoint (CORS). For a
+production HTTPS host, register its exact console callback URI and origin instead.
+Do not add wildcard redirect URIs or origins. The console stores the PKCE verifier
+and state only for the pending redirect in sessionStorage; it never stores access
+tokens in browser storage. The token remains in page memory and is discarded when
+the tab is reloaded or disconnected. The API auth-config endpoint exposes only the
+public client ID, authorization/token URLs and scopes; it does not expose issuer,
+audience, JWKS settings or any client secret.
+
 Read the verified token claims locally and set SOURCE_GOVERNANCE_OWNER_ISSUER to its
 iss claim and SOURCE_GOVERNANCE_OWNER_SUBJECT to its stable sub claim. Do not put an
 email address in the subject field unless it is literally the issuer-provided sub.
@@ -116,7 +183,108 @@ the supplied timestamp. These filters are read-only and do not trigger a review 
 status transition. Registration does not grant collection rights. Approval must reflect
 the publisher terms and the specific intended processing.
 
+The owner-only matching review routes are GET
+`/api/v1/admin/match-resolution-cases/waiting` and GET
+`/api/v1/admin/match-resolution-cases/open`. The first remains limited to
+`WAITING_FOR_EVIDENCE`; the second returns both `WAITING_FOR_EVIDENCE` and
+`READY_FOR_REEVALUATION`, so cases that are ready but still blocked by a decision
+constraint remain visible for operator review. Both routes use bounded `limit` /
+`offset` pagination and the configured project-owner identity. They are read-only:
+they do not acquire evidence, reevaluate candidates, change case state, or record a
+decision. A READY case is still unresolved until its matching workflow records a
+terminal resolution or supersession.
+
+The owner-only detail route is GET
+`/api/v1/admin/match-resolution-cases/{case_id}`. It returns the current case and
+evaluation (including the evidence-basis references), a page of immutable lifecycle
+revisions ordered oldest-first, and the case's governed acquisition-attempt metadata.
+Every history item embeds the exact immutable historical evaluation referenced by that
+revision, including its candidate snapshot and versions, retrieval methods/score,
+evaluation status and outcome, policy version, evaluation timestamp, rationale, source
+comparison count and assertion-basis references. Historical values are loaded by the
+revision's `evaluation_id`; they are never reconstructed from or overwritten by the
+current case evaluation. Repeated evaluation IDs in multiple lifecycle revisions reuse
+the same immutable evaluation snapshot.
+Use `history_limit` (1–100, default 100) and `history_offset` (0–10000, default 0)
+to page the revision history; `history_total_count` always reports the full revision
+count and is checked against the case's current revision number. Acquisition attempts
+have their own `attempt_limit` (1–100, default 100) and `attempt_offset` (0–10000,
+default 0); `acquisition_attempt_total_count` reports the complete count independently
+of the selected page. The underlying per-case acquisition budget defaults to 12 attempts
+and is configurable through the matching budget policy; the HTTP page remains bounded
+regardless of that policy value. Attempts are returned with outcome, retry, result-count
+and error-code metadata. Raw search terms and retrieved source content are not included.
+Unknown case IDs return `404`; the route also fails closed when its
+service is not configured and enforces the same project-owner authorization as the
+queue routes.
+
+A lightweight read-only browser console is served at
+/admin/match-resolution-cases/. It uses the open queue and case-detail endpoints
+above to display the owner queue, current field assessments, exact assertions and
+observations, historical field assessments, and acquisition-attempt metadata. The
+static page itself contains no case data; the API still enforces owner authorization.
+The bearer token is entered into the page for the current tab session only and is not
+written to local storage or included in a URL. The console has no mutation controls.
+
+
+The detail payload also exposes a source-level assertion trace. **current_assertions**
+contains the exact extracted assertions referenced by the current evaluation basis.
+Each **history[].evaluation.assertions** array contains the assertions referenced by
+that historical evaluation, not by the current case. Every trace includes the typed
+field value, explicit/inferred status, confidence, extraction/analyzer versions, and
+the exact immutable **source_item_id** / **source_item_version** used by the extractor.
+The nested **source** object identifies the publication (title, original and canonical
+URLs, connector, source ID, content fingerprint, and available publication/retrieval
+dates). Each assertion's **evidence** array identifies its captured observation with
+the locator kind/path, observed value, quote when available, and capture timestamp.
+
+The response also includes **current_field_assessments** and, for each historical
+snapshot, **history[].evaluation.field_assessments**. These arrays contain the full
+set of field outcomes from each exact extraction batch referenced by the evaluation:
+explicit, inferred, missing, or conflicting. A missing field includes its explicit
+reason; a conflicting field retains the identifiers of all assertions that disagree.
+Each outcome is tied to its source publication version, analyzer/prompt/schema versions,
+and assessed_at timestamp. This makes absence and disagreement visible without
+pretending that an unreported field has a value.
+
+These references are resolved in batches within the same read-only transaction;
+historical publication versions are never replaced with their current version.
+Missing assertion or source-version references fail closed as persistence-integrity
+errors instead of returning a misleading partial trace. The endpoint does not expose
+the full normalized document, raw provider payload, or internal raw-content reference.
+
 ## Enable periodic automation
+
+The scheduler receives all bounded SOURCE_AUTOMATION_* settings through Compose.
+The optional identity jobs are disabled when their interval variables are unset or
+empty; their batch limits remain available independently:
+
+- SOURCE_AUTOMATION_MATCH_RESOLUTION_INTERVAL_SECONDS: re-evaluate durable READY
+  identity cases; optional, 60–86400 seconds, batch limit defaults to 50.
+- SOURCE_AUTOMATION_MATCH_RESOLUTION_ACQUISITION_INTERVAL_SECONDS: acquire
+  complementary evidence for WAITING cases; optional, 60–86400 seconds, batch limit
+  defaults to 10.
+- SOURCE_AUTOMATION_MATCH_RESOLUTION_LIMIT and
+  SOURCE_AUTOMATION_MATCH_RESOLUTION_ACQUISITION_LIMIT: batch limits, each 1–100.
+
+Set the interval only when that schedule is intended. In particular, do not enable
+complementary acquisition until the source has an explicit governance approval for
+identity_resolution_evidence_acquisition and the required operation/content scopes.
+An empty interval is interpreted as disabled; the container does not need a numeric
+placeholder to start.
+
+For example, an operator who has approved the complementary acquisition purpose may
+place these lines in the private .env file:
+
+~~~dotenv
+SOURCE_AUTOMATION_MATCH_RESOLUTION_INTERVAL_SECONDS=300
+SOURCE_AUTOMATION_MATCH_RESOLUTION_LIMIT=50
+SOURCE_AUTOMATION_MATCH_RESOLUTION_ACQUISITION_INTERVAL_SECONDS=900
+SOURCE_AUTOMATION_MATCH_RESOLUTION_ACQUISITION_LIMIT=10
+~~~
+
+Then recreate only the scheduler container after reviewing the effective Compose
+configuration. Do not enable acquisition merely to test scheduler startup.
 
 Leave `SOURCE_CONNECTOR_RSS_FEEDS=[]` until an operator has created and approved a
 source in the source-governance API and established outbound DNS/egress controls.
@@ -195,6 +363,32 @@ to HHS, or redistributed outside the approved scope. Verify foreign-candidate el
 against each original notice; the existence of an API listing does not make a grant
 available to applicants outside its stated eligibility rules.
 
+### Optional EventLink service token for the catalog
+
+The API accepts an optional high-entropy Bearer token from `OPPORTUNITY_CATALOG_SERVICE_TOKEN`. Both EventLink consumers now send the corresponding `Authorization: Bearer` header whenever their shared `OPPORTUNITY_AGENT_SERVICE_TOKEN` setting is non-empty:
+
+- EventLink `GET /opportunities` proxy (`backend/app/routes/opportunity_routes.py`).
+- Akin's `opportunity_catalog.list` tool (`backend/app/services/agent_service.py`).
+
+The two code paths and their tests are ready, but **the shared token has not been activated in the current local stack**. Both environment variables remain empty. When activation is explicitly scheduled, generate a random value with `python3 -c 'import secrets; print(secrets.token_urlsafe(48))'`, store the same value in the private Agent environment as `OPPORTUNITY_CATALOG_SERVICE_TOKEN` and in EventLink's private environment as `OPPORTUNITY_AGENT_SERVICE_TOKEN`, then recreate only the two API services in a coordinated rollout. Never commit the value, paste it into messages, or print it in CI logs. The Agent accepts 32–512 ASCII characters without whitespace. Once enabled, missing or incorrect Bearer credentials receive HTTP 401.
+
+Use TLS and a private network; rotate the same value on both services in a coordinated rollout. See `docs/integration/eventlink-current-contract.md` for the current code and runtime status.
+
+### API-only code deployment without a database migration
+
+For a code change confined to the HTTP API, when no schema migration or worker/scheduler code change is required, rebuild the shared image and recreate only the API container:
+
+```bash
+docker compose build api
+docker compose up -d --no-deps --force-recreate api
+docker compose ps
+curl -fsS http://127.0.0.1:8100/health/ready
+```
+
+The `--no-deps` flag prevents Compose from recreating PostgreSQL, RabbitMQ, the worker, scheduler, or the one-shot migration service. Do not run `migrate` for an API-only code change when the current database revision already matches the application. Confirm readiness and exercise the changed HTTP route before considering the deployment complete.
+
+The API, worker and scheduler share the `eventlink-opportunity-agent:local` image tag. Rebuilding it does not replace the image IDs held by already-running worker/scheduler containers; they continue running their previous image until explicitly recreated. When their code changes, follow the full application rollout procedure below and keep exactly one scheduler instance.
+
 After changing `.env`, rebuild the shared application image, apply migrations, then recreate
 only the services that run application code. Keep exactly one scheduler instance:
 
@@ -245,3 +439,42 @@ must still be configured separately before protected administration can be used.
 ## Classification de pertinence
 
 La route `GET /api/v1/opportunities` calcule à la lecture une classification déterministe versionnée à partir des seules métadonnées Grants.gov mises en cache. Aucun changement de schéma PostgreSQL n'est requis. Le résultat sépare les candidats individuels des organisations, l'éligibilité internationale des personnes de celle des organisations, et les composantes étrangères des organisations étrangères. Le champ `funding_coverage` ne déclare un financement intégral ou partiel que si le texte source l'annonce explicitement ; un montant ou l'absence de partage des coûts ne suffit pas. Les états inconnus restent `NOT_STATED`.
+
+## Mise à niveau d'une base existante
+
+Pour une base déjà utilisée, ne lancez pas aveuglément `docker compose up` ni une
+migration depuis un processus API. La mise à niveau se fait avec le service ponctuel
+`migrate`, après inspection de la révision courante et création d'une sauvegarde
+restaurable :
+
+```bash
+# Construire l'image à partir du code local et lire la révision, sans écrire en base.
+docker compose run --build --rm --no-deps migrate alembic current
+
+# Créer une archive PostgreSQL custom depuis le conteneur de base.
+BACKUP_DIR="${EVENTLINK_BACKUP_DIR:-./backups/postgres}"
+mkdir -p "$BACKUP_DIR"
+BACKUP_FILE="$BACKUP_DIR/eventlink-before-migration-$(date -u +%Y%m%dT%H%M%SZ).dump"
+docker compose exec -T postgres sh -lc \
+  'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom --no-owner --no-acl' \
+  > "$BACKUP_FILE"
+test -s "$BACKUP_FILE"
+pg_restore --list "$BACKUP_FILE" > /dev/null
+sha256sum "$BACKUP_FILE"
+
+# N'exécuter cette étape qu'après vérification de la sauvegarde et du chemin de migration.
+docker compose run --rm --no-deps migrate
+
+docker compose run --rm --no-deps migrate alembic current
+```
+
+Pour une garantie de restauration plus forte, restaurer l'archive dans une base ou un
+conteneur PostgreSQL temporaire isolé, puis comparer les tables et volumes de données
+critiques avant de supprimer cet environnement de vérification. Conserver l'archive et
+son empreinte SHA-256 hors du dépôt Git. Le dossier `backups/` est ignoré par Git.
+
+Le service `migrate` est ponctuel : cette commande ne recrée pas l'API, le worker ni le
+scheduler déjà en cours d'exécution. Après contrôle du schéma, reconstruire et recréer
+séparément les processus applicatifs seulement lorsqu'un déploiement de code est voulu.
+Les migrations de ce dépôt utilisent le DDL transactionnel PostgreSQL, mais une
+sauvegarde restaurable reste obligatoire avant toute modification d'une base active.

@@ -41,6 +41,31 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --no-sync pytest -p pytest_cov -p pytest
 
 `--no-sync` évite de modifier implicitement l'environnement pendant une vérification. Après toute modification des dépendances, lancer l'installation synchronisée avec `scripts/development/install_dev.sh`, relire le diff de `pyproject.toml` et `uv.lock`, puis exécuter l'ensemble des contrôles.
 
+## Tests d'intégration PostgreSQL
+
+Les tests PostgreSQL exigent une base jetable distincte, avec un nom terminé par _test.
+Les suites montent automatiquement le schéma jusqu'à la tête Alembic ; plusieurs tests
+nettoient ensuite les tables métier avec TRUNCATE ... CASCADE. Ne réutilisez jamais la
+base de développement, une base partagée ou une base de production.
+
+Depuis backend/, configurez uniquement EVENTLINK_TEST_DATABASE_URL, puis lancez :
+
+~~~bash
+export EVENTLINK_TEST_DATABASE_URL='postgresql+psycopg://user:password@127.0.0.1/eventlink_integration_test'
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --no-sync pytest -p pytest_asyncio.plugin tests/integration/persistence -q
+~~~
+
+Pour la suite complète, conservez la même variable :
+
+~~~bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --no-sync pytest -p pytest_cov -p pytest_asyncio.plugin -q
+~~~
+
+Sans URL de test, les tests PostgreSQL sont ignorés ; le contrôle qualité standard reste
+utile pour les autres tests, mais ne remplace pas cette validation réelle. Le 27 décembre
+2026, les 12 tests d'intégration et les 995 tests de la suite complète ont réussi sur
+l'environnement PostgreSQL de test isolé.
+
 ## État du backend
 
 Le backend est initialisé, le package et les groupes de dépendances sont verrouillés. Les fondations du domaine comprennent les UUIDv7, les objets-valeurs partagés, la gouvernance des sources, les publications SourceItem, le cycle de vie des opportunités canoniques, les assertions d'extraction versionnées et les décisions de matching fondées sur des critères explicites. La couche application contient les premiers contrats, ports et cas d'usage pour le matching, la libération contrôlée des contraintes, les transitions administratives de gouvernance (enregistrer, approuver, demander une revue, suspendre, rejeter) et la persistance idempotente d'un SourceItem déjà normalisé, protégée par un droit explicite STORE_CONTENT. La persistance PostgreSQL du matching, du catalogue et de la gouvernance comprend douze mappings SQLAlchemy, des repositories asynchrones pour les décisions, candidats, contraintes, autorisations, SourceItems, observations d'acquisition et opportunités canoniques, ainsi que deux Unit of Work transactionnels. L'authentification JWT/JWKS est implémentée avec PyJWT/httpx : allow-list RS256/ES256, vérification de signature, issuer/audience, expiration, not-before, type Bearer, scopes configurables, cache JWKS, rotation et échec fermé. `install_access_token_verifier` installe ce composant uniquement lorsque issuer, audience et URL JWKS sont fournis ; autrement les routes protégées répondent `503`. Le routeur FastAPI expose les cinq opérations de gouvernance, protégées par l'identité vérifiée puis par le contrôle propriétaire. Les tests cryptographiques utilisent des clés générées et un JWKS simulé ; les tests HTTP utilisent un faux vérificateur. Aucun fournisseur réel ni identifiant de déploiement n'est configuré. Les statuts opérationnels persistants, les connecteurs, l'extraction/validation et la consolidation du catalogue, les autres agrégats et les services Compose restent à construire.
