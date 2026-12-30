@@ -58,6 +58,8 @@ uv run --no-sync python scripts/validation/audit_search_planner_corpus.py
 
 **Limite importante :** ce corpus évalue le contrat et la couverture des requêtes générées par le planificateur. Il ne mesure pas la couverture réelle d'un moteur. Un deuxième outil hors ligne, documenté dans `docs/search/search-coverage-benchmark.md`, calcule maintenant le rappel des opportunités connues, la précision annotée, la couverture catégorie/géographie, la diversité des domaines, la fraîcheur, les doublons, la latence et le coût par résultat utile. Ses exemples sont synthétiques. Une mesure fournisseur réelle nécessite toujours un corpus distinct d'opportunités connues, des exécutions fournisseur autorisées et des réponses conservables selon les conditions applicables.
 
+Le répertoire des sites concrets ciblés par Akin, leur domaine, le type d'opportunités et les restrictions d'accès est maintenu dans `docs/source-governance/2026-12-30-priority-opportunity-sites.md`. Il distingue les portails officiels, les agrégateurs secondaires et les modes d'accès autorisés.
+
 ## Gouvernance des fournisseurs — inchangée
 
 - Grants.gov reste un connecteur structuré officiel dont les opérations sont limitées aux scopes déjà accordés.
