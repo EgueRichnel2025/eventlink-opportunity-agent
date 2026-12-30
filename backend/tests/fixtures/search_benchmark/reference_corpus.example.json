@@ -1,0 +1,27 @@
+{
+  "schema_version": "search-reference-corpus-v1",
+  "corpus_id": "synthetic-search-benchmark-example",
+  "opportunities": [
+    {
+      "id": "benin-scholarship-001",
+      "canonical_url": "https://www.example.org/bourse?utm_source=directory",
+      "title": "Synthetic Benin scholarship",
+      "categories": ["scholarship"],
+      "geographic_scopes": ["benin", "international_open_to_africans"]
+    },
+    {
+      "id": "francophone-internship-001",
+      "canonical_url": "https://intern.example.net/training",
+      "title": "Synthetic Francophone Africa internship",
+      "categories": ["internship"],
+      "geographic_scopes": ["francophone_africa"]
+    },
+    {
+      "id": "international-funding-001",
+      "canonical_url": "http://global.example.com/grants?ref=homepage",
+      "title": "Synthetic international funding",
+      "categories": ["funding"],
+      "geographic_scopes": ["international_open_to_africans"]
+    }
+  ]
+}
