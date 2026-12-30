@@ -10726,3 +10726,10 @@ La UI Grafana est publiée exclusivement sur `127.0.0.1:3000`. La vue anonyme es
 Validation : parsing JSON du dashboard, YAML des deux fichiers de provisioning, Compose, trois tests structurels (13 panneaux, UIDs datasource, read-only, refresh et requêtes Prometheus) et test runtime dans un conteneur éphémère `--network none`. L'API `/api/health` a renvoyé `database=ok`, version `13.4.1`, et `/api/search` a retourné le dashboard `opportunity-agent-overview`. Ce conteneur de validation a été supprimé ; le service Grafana Compose n'a pas été démarré.
 
 La phase reste ouverte pour l'archivage/purge des événements Job History, la livraison éventuelle des notifications Alertmanager, la calibration des alertes et les tests de charge, panne prolongée et restauration.
+
+
+## 32. Résilience des heartbeats face aux pannes PostgreSQL — 30 décembre 2026
+
+Le reporter heartbeat est explicitement best-effort. Une indisponibilité PostgreSQL au démarrage, pendant les rafraîchissements ou à l'arrêt est journalisée par type d'exception, sans message d'erreur ni paramètres de connexion, mais ne bloque ni le démarrage ni l'arrêt du processus métier. Le processus reste vivant ; la sonde Docker ne passe pas healthy tant qu'une lecture PostgreSQL ne confirme pas un nombre suffisant de heartbeats récents. La réapparition de PostgreSQL est prise en charge par les tentatives périodiques suivantes.
+
+Un test d'intégration PostgreSQL démarre six reporters worker en concurrence, vérifie six insertions indépendantes, compare les compteurs Prometheus à la valeur initiale et arrête les six reporters. La validation actuelle compte **1 622 tests unitaires/architecture** et **23 tests d'intégration** (tous réussis). La politique de rétention des événements `job_execution_events` reste volontairement non définie : aucun TTL ou effacement automatique n'est introduit tant que la durée de conservation, l'archivage et les besoins de restauration de l'audit n'ont pas été décidés.

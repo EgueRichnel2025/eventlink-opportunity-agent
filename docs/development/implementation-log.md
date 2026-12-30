@@ -2377,3 +2377,12 @@ La UI ne publie que sur `127.0.0.1:3000`, rôle anonyme `Viewer`, login form/Bas
 Validation : JSON du dashboard, YAML provisioning, Compose, trois tests structurels ; runtime d'image réelle dans un conteneur éphémère isolé sans réseau : `/api/health` indique `database=ok`, version `13.4.1`, et `/api/search` retourne `opportunity-agent-overview`. Le conteneur temporaire a été supprimé. Aucun service Grafana du profil Compose n'a été démarré et aucun service existant n'a été redémarré.
 
 Restent : rétention/archivage/purge Job History, notification Alertmanager, calibration des alertes, tests de charge et de panne/reprise/restauration.
+
+
+## 30 décembre 2026 — Résilience en cas d'indisponibilité PostgreSQL et écritures concurrentes de heartbeats
+
+Le reporter `ProcessHeartbeatReporter` est couvert dans le cas d'une panne PostgreSQL : l'upsert initial échoue, le reporter reste non bloquant, la tentative d'arrêt journalise l'état sans propager l'erreur, et le moteur est disposé proprement. Une panne du stockage de monitoring ne doit donc pas empêcher un worker ou Scheduler de commencer sa fonction ; sa readiness Docker reste toutefois non saine tant qu'un accès PostgreSQL vérifié n'est pas possible.
+
+Le test PostgreSQL d'intégration démarre six reporters worker en parallèle avec des UUID indépendants, confirme les six lignes actives et l'augmentation équivalente de la métrique de liveness, puis arrête proprement les reporters. La suite complète passe avec **1 622 tests unitaires/architecture** et **23 tests d'intégration**. Les seuls avertissements sont les dépréciations Pika `BlockingConnection` déjà identifiées.
+
+Aucune purge Job History n'est créée : la rétention, l'archivage et les conditions de purge des événements append-only doivent être définis avec les exigences d'audit et de sauvegarde avant toute suppression. Les reporters de heartbeat gardent leur cycle technique distinct de 30 jours.
