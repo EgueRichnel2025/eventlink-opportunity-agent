@@ -33,11 +33,11 @@ from .opportunity_validation_profiles import (
     OpportunityValidationProfileModel,
     OpportunityValidationProfileRevisionModel,
 )
-from .process_heartbeat import ProcessHeartbeatModel
 from .page_verification import (
     OpportunityPageReviewDecisionModel,
     OpportunityPageVerificationModel,
 )
+from .process_heartbeat import ProcessHeartbeatModel
 from .source_discovery import SourceDiscoveryCursorModel
 from .source_governance import (
     SourceAuthorizationModel,

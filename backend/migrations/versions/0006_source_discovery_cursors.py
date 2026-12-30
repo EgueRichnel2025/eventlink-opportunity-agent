@@ -29,15 +29,11 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "next_start_record_num >= 0", name="ck_source_discovery_cursors_next_offset"
         ),
-        sa.CheckConstraint(
-            "total_results >= 0", name="ck_source_discovery_cursors_total_results"
-        ),
+        sa.CheckConstraint("total_results >= 0", name="ck_source_discovery_cursors_total_results"),
         sa.CheckConstraint(
             "last_page_start_record_num >= 0", name="ck_source_discovery_cursors_page_offset"
         ),
-        sa.CheckConstraint(
-            "last_page_size >= 0", name="ck_source_discovery_cursors_page_size"
-        ),
+        sa.CheckConstraint("last_page_size >= 0", name="ck_source_discovery_cursors_page_size"),
         sa.CheckConstraint(
             "length(query_fingerprint) = 64",
             name="ck_source_discovery_cursors_query_fingerprint",
