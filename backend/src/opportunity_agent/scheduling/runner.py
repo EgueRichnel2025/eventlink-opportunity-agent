@@ -30,6 +30,7 @@ def main() -> None:
 
     # Import actors only after the process-wide RabbitMQ broker has been installed.
     from opportunity_agent.messaging.actors import (  # noqa: PLC0415
+        acquire_waiting_match_resolution_evidence,
         check_source_connector_health,
         discover_source_items,
         reevaluate_ready_match_resolution_cases,
@@ -41,10 +42,14 @@ def main() -> None:
     finally:
         asyncio.run(registry.aclose())
     automation_settings = SourceAutomationSettings()
-    if not configured_sources and automation_settings.match_resolution_interval_seconds is None:
+    if (
+        not configured_sources
+        and automation_settings.match_resolution_interval_seconds is None
+        and automation_settings.match_resolution_acquisition_interval_seconds is None
+    ):
         raise RuntimeError(
             "Configure SOURCE_CONNECTOR_RSS_FEEDS or enable "
-            "SOURCE_AUTOMATION_MATCH_RESOLUTION_INTERVAL_SECONDS before the scheduler starts."
+            "a SOURCE_AUTOMATION_MATCH_RESOLUTION_* schedule before the scheduler starts."
         )
 
     scheduler = build_source_connector_scheduler(
@@ -53,6 +58,7 @@ def main() -> None:
         discovery_task=discover_source_items,
         settings=automation_settings,
         match_resolution_task=reevaluate_ready_match_resolution_cases,
+        match_resolution_acquisition_task=acquire_waiting_match_resolution_evidence,
     )
     logger.info(
         "Starting opportunity automation scheduler.",
@@ -60,6 +66,9 @@ def main() -> None:
             "configured_source_count": len(configured_sources),
             "match_resolution_schedule_enabled": (
                 automation_settings.match_resolution_interval_seconds is not None
+            ),
+            "match_resolution_acquisition_schedule_enabled": (
+                automation_settings.match_resolution_acquisition_interval_seconds is not None
             ),
         },
     )

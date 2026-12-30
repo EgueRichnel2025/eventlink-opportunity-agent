@@ -21,6 +21,7 @@ class MinimalConnector:
     connector_id = "rss-atom-feed-v1"
     access_method = SourceAccessMethod.PUBLIC_FEED
     content_type = "application/rss+xml"
+    supports_keyword_discovery = False
 
     def __init__(self, source_id) -> None:
         self.source_id = source_id

@@ -25,6 +25,9 @@ from opportunity_agent.application.use_cases.source_item_matching import (
 )
 from opportunity_agent.configuration import SourceConnectorSettings, WorkerRuntimeSettings
 from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.integrations.eu_funding_tenders_metadata_extractor import (
+    EUFundingTendersMetadataExtractor,
+)
 from opportunity_agent.integrations.grants_gov_metadata_extractor import (
     GrantsGovMetadataExtractor,
 )
@@ -156,6 +159,40 @@ def _run_task(
         return {"status": "connector_failure", "source_id": source_id, "reason": error.code}
 
 
+async def _execute_match_resolution_evidence_acquisition(limit: int) -> dict[str, object]:
+    """Run one bounded acquisition pass through configured, governance-controlled sources."""
+    runtime_settings = WorkerRuntimeSettings()
+    database_url = runtime_settings.require_database_url()
+    registry = SourceConnectorSettings().create_registry()
+    engine = None
+    try:
+        engine = create_postgres_async_engine(
+            database_url,
+            pool_settings=runtime_settings.create_pool_settings(),
+        )
+        service = SourceConnectorTaskService(registry, create_async_session_factory(engine))
+        result = await service.acquire_waiting_match_resolution_evidence(limit=limit)
+        summary: dict[str, object] = {"status": "completed", **result}
+        logger.info(
+            "Completed scheduled complementary identity-evidence acquisition.",
+            extra=summary,
+        )
+        return summary
+    finally:
+        try:
+            await registry.aclose()
+        finally:
+            if engine is not None:
+                await engine.dispose()
+
+
+def _run_match_resolution_evidence_acquisition(limit: int) -> dict[str, object]:
+    """Run the acquisition actor in an isolated event loop with a bounded batch."""
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("Evidence acquisition limit must be between 1 and 100.")
+    return asyncio.run(_execute_match_resolution_evidence_acquisition(limit))
+
+
 async def _execute_match_resolution_reevaluation(limit: int) -> dict[str, object]:
     """Drain durable ready cases using PostgreSQL evidence only; never open source clients."""
     runtime_settings = WorkerRuntimeSettings()
@@ -174,6 +211,7 @@ async def _execute_match_resolution_reevaluation(limit: int) -> dict[str, object
                 source_assertion_unit_of_work=SqlAlchemySourceAssertionUnitOfWork(session_factory),
                 assertion_extractors={
                     "grants-gov-api-v1": GrantsGovMetadataExtractor(),
+                    "eu-funding-tenders-api-v1": EUFundingTendersMetadataExtractor(),
                     "rss-atom-feed-v1": RssOpportunityMetadataExtractor(),
                 },
             ),
@@ -218,6 +256,16 @@ def reevaluate_ready_match_resolution_cases(limit: int = 50) -> None:
 @dramatiq.actor(  # pyright: ignore[reportUnknownMemberType]
     queue_name="source-connectors", max_retries=2, time_limit=180_000
 )
+def acquire_waiting_match_resolution_evidence(limit: int = 10) -> None:
+    """Acquire additional evidence only from configured keyword-capable connectors."""
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("Evidence acquisition limit must be between 1 and 100.")
+    _run_match_resolution_evidence_acquisition(limit)
+
+
+@dramatiq.actor(  # pyright: ignore[reportUnknownMemberType]
+    queue_name="source-connectors", max_retries=2, time_limit=180_000
+)
 def check_source_connector_health(source_id: str) -> None:
     """Run one source health probe under its adapter-declared approved permission."""
     _run_task(source_id=source_id, operation="health")
@@ -249,6 +297,7 @@ def discover_source_items(
 
 
 __all__ = [
+    "acquire_waiting_match_resolution_evidence",
     "check_source_connector_health",
     "discover_source_items",
     "reevaluate_ready_match_resolution_cases",

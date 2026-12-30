@@ -70,7 +70,11 @@ class DiscoverSourceItems:
         )
         if not decision.decision.allowed:
             assert decision.decision.denial_reason is not None
-            raise SourceUsageDenied(str(command.source_id), decision.decision.denial_reason)
+            raise SourceUsageDenied(
+                str(command.source_id),
+                decision.decision.denial_reason,
+                decision.decision.operational_status,
+            )
 
         for operation in connector.discovery_required_operations:
             detail_decision = await self._evaluate_source_usage.execute(
@@ -85,7 +89,9 @@ class DiscoverSourceItems:
             if not detail_decision.decision.allowed:
                 assert detail_decision.decision.denial_reason is not None
                 raise SourceUsageDenied(
-                    str(command.source_id), detail_decision.decision.denial_reason
+                    str(command.source_id),
+                    detail_decision.decision.denial_reason,
+                    detail_decision.decision.operational_status,
                 )
 
         try:
@@ -97,6 +103,7 @@ class DiscoverSourceItems:
                     keyword=command.keyword,
                     start_record_num=command.start_record_num,
                     previous_page_fingerprint=command.previous_page_fingerprint,
+                    cursor_scope_id=command.cursor_scope_id,
                 )
             )
         except SourceConnectorFailure as error:

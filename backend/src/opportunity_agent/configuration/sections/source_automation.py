@@ -17,6 +17,20 @@ class SourceAutomationSettings(BaseSettings):
     misfire_grace_seconds: int = Field(default=120, ge=1, le=3600)
     match_resolution_interval_seconds: int | None = Field(default=None, ge=60, le=86400)
     match_resolution_limit: int = Field(default=50, ge=1, le=100)
+    match_resolution_acquisition_interval_seconds: int | None = Field(default=None, ge=60, le=86400)
+    match_resolution_acquisition_limit: int = Field(default=10, ge=1, le=100)
+
+    @field_validator(
+        "match_resolution_interval_seconds",
+        "match_resolution_acquisition_interval_seconds",
+        mode="before",
+    )
+    @classmethod
+    def normalize_empty_optional_intervals(cls, value: object) -> object:
+        """Treat an empty Compose environment value as a disabled optional schedule."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("discovery_purpose")
     @classmethod
