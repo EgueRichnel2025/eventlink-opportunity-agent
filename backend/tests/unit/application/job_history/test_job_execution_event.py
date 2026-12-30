@@ -17,6 +17,7 @@ def make_event(**overrides: object) -> JobExecutionEvent:
     values: dict[str, object] = {
         "event_id": EntityId(uuid7()),
         "job_id": EntityId(uuid7()),
+        "job_type": "source_discovery",
         "event_type": JobEventType.STARTED,
         "occurred_at": datetime.now(UTC),
         "component": "source-connector-worker",
@@ -52,6 +53,8 @@ def test_job_event_rejects_naive_timestamp() -> None:
         ("schema_version", 2, "schema version"),
         ("details", [], "JSON object"),
         ("details", {str(index): index for index in range(33)}, "32 top-level"),
+        ("details", {"access_token": "never persist"}, "sensitive"),
+        ("details", {"payload": ["full body"]}, "scalar"),
     ],
 )
 def test_job_event_rejects_invalid_or_unbounded_values(
