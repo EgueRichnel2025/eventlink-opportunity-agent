@@ -10,6 +10,9 @@ from opportunity_agent.connectors.static_source_connector_registry import (
     StaticSourceConnectorRegistry,
 )
 from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.integrations.eu_funding_tenders_api_connector import (
+    EUFundingTendersApiConnector,
+)
 from opportunity_agent.integrations.grants_gov_api_connector import GrantsGovApiConnector
 from opportunity_agent.integrations.rss_feed_connector import RssFeedConnector
 
@@ -71,12 +74,22 @@ class GrantsGovApiSourceSettings(BaseModel):
     request_timeout_seconds: float = Field(default=12.0, gt=0, le=30)
 
 
+class EUFundingTendersApiSourceSettings(BaseModel):
+    """Bind the European Commission public Search API to a reviewed source record."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_id: UUID
+    max_results_per_discovery: int = Field(default=25, ge=1, le=100)
+    request_timeout_seconds: float = Field(default=15.0, gt=0, le=30)
+
+
 class SourceConnectorSettings(BaseSettings):
     """Load the explicit adapter allowlist from SOURCE_CONNECTOR_* variables.
 
-    RSS endpoints are configured in SOURCE_CONNECTOR_RSS_FEEDS (JSON array).
-    Grants.gov is configured in SOURCE_CONNECTOR_GRANTS_GOV (one JSON object).
-    Connector endpoints are fixed in code; task messages cannot supply URLs.
+    RSS endpoints use SOURCE_CONNECTOR_RSS_FEEDS (JSON array); Grants.gov uses
+    SOURCE_CONNECTOR_GRANTS_GOV; EU Funding & Tenders uses
+    SOURCE_CONNECTOR_EU_FUNDING_TENDERS. Connector endpoints are fixed in code.
     """
 
     model_config = SettingsConfigDict(
@@ -86,6 +99,7 @@ class SourceConnectorSettings(BaseSettings):
 
     rss_feeds: tuple[RssFeedSourceSettings, ...] = ()
     grants_gov: GrantsGovApiSourceSettings | None = None
+    eu_funding_tenders: EUFundingTendersApiSourceSettings | None = None
 
     @model_validator(mode="after")
     def require_unique_source_ids(self) -> SourceConnectorSettings:
@@ -93,9 +107,21 @@ class SourceConnectorSettings(BaseSettings):
         source_ids = [feed.source_id for feed in self.rss_feeds]
         if self.grants_gov is not None:
             source_ids.append(self.grants_gov.source_id)
+        if self.eu_funding_tenders is not None:
+            source_ids.append(self.eu_funding_tenders.source_id)
         if len(source_ids) != len(set(source_ids)):
             raise ValueError("A source may have only one configured connector.")
         return self
+
+    @property
+    def catalog_source_ids(self) -> tuple[UUID, ...]:
+        """Return configured official JSON API sources eligible for catalog policy checks."""
+        source_ids: list[UUID] = []
+        if self.grants_gov is not None:
+            source_ids.append(self.grants_gov.source_id)
+        if self.eu_funding_tenders is not None:
+            source_ids.append(self.eu_funding_tenders.source_id)
+        return tuple(source_ids)
 
     def create_registry(self, *, source_id: UUID | None = None) -> StaticSourceConnectorRegistry:
         """Construct only operator-configured adapters, optionally for one source ID."""
@@ -122,10 +148,22 @@ class SourceConnectorSettings(BaseSettings):
                     request_timeout_seconds=grants_gov.request_timeout_seconds,
                 )
             )
+        eu_funding_tenders = self.eu_funding_tenders
+        if eu_funding_tenders is not None and (
+            source_id is None or eu_funding_tenders.source_id == source_id
+        ):
+            connectors.append(
+                EUFundingTendersApiConnector(
+                    source_id=EntityId(eu_funding_tenders.source_id),
+                    max_results_per_discovery=eu_funding_tenders.max_results_per_discovery,
+                    request_timeout_seconds=eu_funding_tenders.request_timeout_seconds,
+                )
+            )
         return StaticSourceConnectorRegistry(connectors)
 
 
 __all__ = [
+    "EUFundingTendersApiSourceSettings",
     "GrantsGovApiSourceSettings",
     "RssFeedSourceSettings",
     "SourceConnectorSettings",
