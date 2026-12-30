@@ -452,12 +452,15 @@ def _run_match_resolution_reevaluation(limit: int) -> dict[str, object]:
 @dramatiq.actor(  # pyright: ignore[reportUnknownMemberType]
     queue_name="source-connectors", max_retries=2, time_limit=180_000
 )
-def reevaluate_ready_match_resolution_cases(limit: int = 50) -> None:
+def reevaluate_ready_match_resolution_cases(
+    limit: int = 50,
+    job_id: str | None = None,
+) -> None:
     """Drain ready identity cases without invoking discovery or external HTTP sources."""
     if type(limit) is not int or not 1 <= limit <= 100:
         raise ValueError("Match-resolution re-evaluation limit must be between 1 and 100.")
     _run_tracked_job(
-        job_id=None,
+        job_id=job_id,
         job_type="match_resolution_reevaluation",
         operation="reevaluate_ready_cases",
         source_id=None,
@@ -468,12 +471,15 @@ def reevaluate_ready_match_resolution_cases(limit: int = 50) -> None:
 @dramatiq.actor(  # pyright: ignore[reportUnknownMemberType]
     queue_name="source-connectors", max_retries=2, time_limit=180_000
 )
-def acquire_waiting_match_resolution_evidence(limit: int = 10) -> None:
+def acquire_waiting_match_resolution_evidence(
+    limit: int = 10,
+    job_id: str | None = None,
+) -> None:
     """Acquire additional evidence only from configured keyword-capable connectors."""
     if type(limit) is not int or not 1 <= limit <= 100:
         raise ValueError("Evidence acquisition limit must be between 1 and 100.")
     _run_tracked_job(
-        job_id=None,
+        job_id=job_id,
         job_type="match_resolution_evidence_acquisition",
         operation="acquire_waiting_evidence",
         source_id=None,
@@ -484,10 +490,10 @@ def acquire_waiting_match_resolution_evidence(limit: int = 10) -> None:
 @dramatiq.actor(  # pyright: ignore[reportUnknownMemberType]
     queue_name="source-connectors", max_retries=2, time_limit=180_000
 )
-def check_source_connector_health(source_id: str) -> None:
+def check_source_connector_health(source_id: str, job_id: str | None = None) -> None:
     """Run one source health probe under its adapter-declared approved permission."""
     _run_tracked_job(
-        job_id=None,
+        job_id=job_id,
         job_type="source_health_check",
         operation="health",
         source_id=source_id,

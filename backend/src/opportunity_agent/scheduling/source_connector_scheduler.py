@@ -12,7 +12,7 @@ from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
 class HealthTaskDispatcher(Protocol):
     """Health actor signature required by the scheduler."""
 
-    def send(self, source_id: str) -> object:
+    def send(self, source_id: str, job_id: str) -> object:
         """Publish one source health-check message."""
         ...
 
@@ -28,7 +28,7 @@ class DiscoveryTaskDispatcher(Protocol):
 class MatchResolutionTaskDispatcher(Protocol):
     """Identity-resolution actor signature required by the scheduler."""
 
-    def send(self, limit: int) -> object:
+    def send(self, limit: int, job_id: str) -> object:
         """Publish one bounded ready-case re-evaluation message."""
         ...
 
@@ -36,9 +36,27 @@ class MatchResolutionTaskDispatcher(Protocol):
 class MatchResolutionAcquisitionTaskDispatcher(Protocol):
     """Complementary evidence acquisition actor signature required by the scheduler."""
 
-    def send(self, limit: int) -> object:
+    def send(self, limit: int, job_id: str) -> object:
         """Publish one bounded waiting-case evidence acquisition message."""
         ...
+
+
+def _enqueue_health(task: HealthTaskDispatcher, source_id: str) -> None:
+    """Publish a health occurrence with an ID that survives broker redelivery."""
+    task.send(source_id, str(new_entity_id()))
+
+
+def _enqueue_match_resolution(task: MatchResolutionTaskDispatcher, limit: int) -> None:
+    """Publish one identity re-evaluation occurrence with a stable execution ID."""
+    task.send(limit, str(new_entity_id()))
+
+
+def _enqueue_match_resolution_acquisition(
+    task: MatchResolutionAcquisitionTaskDispatcher,
+    limit: int,
+) -> None:
+    """Publish one evidence acquisition occurrence with a stable execution ID."""
+    task.send(limit, str(new_entity_id()))
 
 
 def _enqueue_discovery(
@@ -95,10 +113,10 @@ def build_source_connector_scheduler(
     for source_id in source_ids:
         source_key = str(source_id)
         scheduler.add_job(  # pyright: ignore[reportUnknownMemberType]
-            health_task.send,
+            _enqueue_health,
             trigger="interval",
             seconds=settings.health_interval_seconds,
-            args=(source_key,),
+            args=(health_task, source_key),
             id=f"source-health-{source_key}",
             name=f"Health check for source {source_key}",
             next_run_time=scheduled_at,
@@ -129,10 +147,10 @@ def build_source_connector_scheduler(
     if settings.match_resolution_interval_seconds is not None:
         assert match_resolution_task is not None
         scheduler.add_job(  # pyright: ignore[reportUnknownMemberType]
-            match_resolution_task.send,
+            _enqueue_match_resolution,
             trigger="interval",
             seconds=settings.match_resolution_interval_seconds,
-            args=(settings.match_resolution_limit,),
+            args=(match_resolution_task, settings.match_resolution_limit),
             id="match-resolution-reevaluation",
             name="Re-evaluate evidence-ready identity cases",
             next_run_time=scheduled_at,
@@ -144,10 +162,13 @@ def build_source_connector_scheduler(
     if settings.match_resolution_acquisition_interval_seconds is not None:
         assert match_resolution_acquisition_task is not None
         scheduler.add_job(  # pyright: ignore[reportUnknownMemberType]
-            match_resolution_acquisition_task.send,
+            _enqueue_match_resolution_acquisition,
             trigger="interval",
             seconds=settings.match_resolution_acquisition_interval_seconds,
-            args=(settings.match_resolution_acquisition_limit,),
+            args=(
+                match_resolution_acquisition_task,
+                settings.match_resolution_acquisition_limit,
+            ),
             id="match-resolution-evidence-acquisition",
             name="Acquire complementary identity evidence",
             next_run_time=scheduled_at,

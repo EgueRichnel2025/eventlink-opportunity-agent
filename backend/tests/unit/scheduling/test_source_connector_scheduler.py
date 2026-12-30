@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
+from uuid import UUID
 
 import pytest
 
@@ -47,7 +48,10 @@ def test_scheduler_creates_immediate_health_and_delayed_discovery_jobs() -> None
     assert discovery_job.coalesce is True
 
     health_job.func(*health_job.args)
-    health_task.send.assert_called_once_with(str(source_id))
+    health_task.send.assert_called_once()
+    health_args = health_task.send.call_args.args
+    assert health_args[0] == str(source_id)
+    assert len(health_args[1]) == 36
 
     discovery_job.func(*discovery_job.args)
     discovery_task.send.assert_called_once()
@@ -112,12 +116,15 @@ def test_scheduler_adds_opt_in_match_resolution_job() -> None:
     assert job is not None
     assert job.next_run_time == now
     assert job.trigger.interval.total_seconds() == 300
-    assert job.args == (40,)
+    assert job.args[1] == 40
     assert job.max_instances == 1
     assert job.coalesce is True
 
     job.func(*job.args)
-    match_resolution_task.send.assert_called_once_with(40)
+    match_resolution_task.send.assert_called_once()
+    resolution_args = match_resolution_task.send.call_args.args
+    assert resolution_args[0] == 40
+    assert len(resolution_args[1]) == 36
 
 
 def test_scheduler_can_run_match_resolution_without_configured_sources() -> None:
@@ -136,7 +143,7 @@ def test_scheduler_can_run_match_resolution_without_configured_sources() -> None
     jobs = scheduler.get_jobs()
     assert len(jobs) == 1
     assert jobs[0].id == "match-resolution-reevaluation"
-    assert jobs[0].args == (50,)
+    assert jobs[0].args[1] == 50
 
 
 def test_scheduler_requires_resolution_dispatcher_when_schedule_is_enabled() -> None:
@@ -170,12 +177,15 @@ def test_scheduler_adds_opt_in_match_resolution_acquisition_job() -> None:
     assert job is not None
     assert job.next_run_time == now
     assert job.trigger.interval.total_seconds() == 900
-    assert job.args == (8,)
+    assert job.args[1] == 8
     assert job.max_instances == 1
     assert job.coalesce is True
 
     job.func(*job.args)
-    acquisition_task.send.assert_called_once_with(8)
+    acquisition_task.send.assert_called_once()
+    acquisition_args = acquisition_task.send.call_args.args
+    assert acquisition_args[0] == 8
+    assert len(acquisition_args[1]) == 36
 
 
 def test_scheduler_can_run_acquisition_without_regular_source_jobs() -> None:
@@ -194,7 +204,7 @@ def test_scheduler_can_run_acquisition_without_regular_source_jobs() -> None:
     jobs = scheduler.get_jobs()
     assert len(jobs) == 1
     assert jobs[0].id == "match-resolution-evidence-acquisition"
-    assert jobs[0].args == (10,)
+    assert jobs[0].args[1] == 10
 
 
 def test_scheduler_requires_acquisition_dispatcher_when_schedule_is_enabled() -> None:
@@ -249,6 +259,40 @@ def test_scheduler_can_enable_both_identity_jobs_from_environment(
     assert resolution_job is not None
     assert acquisition_job is not None
     assert resolution_job.trigger.interval.total_seconds() == 600
-    assert resolution_job.args == (40,)
+    assert resolution_job.args[1] == 40
     assert acquisition_job.trigger.interval.total_seconds() == 900
-    assert acquisition_job.args == (7,)
+    assert acquisition_job.args[1] == 7
+
+
+def test_every_scheduled_occurrence_gets_its_own_stable_job_id() -> None:
+    source_id = new_entity_id()
+    health_task = Mock()
+    discovery_task = Mock()
+    resolution_task = Mock()
+    acquisition_task = Mock()
+    settings = SourceAutomationSettings(
+        initial_discovery_delay_seconds=1,
+        match_resolution_interval_seconds=300,
+        match_resolution_acquisition_interval_seconds=600,
+    )
+    scheduler = build_source_connector_scheduler(
+        source_ids=(source_id,),
+        health_task=health_task,
+        discovery_task=discovery_task,
+        match_resolution_task=resolution_task,
+        match_resolution_acquisition_task=acquisition_task,
+        settings=settings,
+        now=datetime(2026, 12, 30, 12, 0, tzinfo=UTC),
+    )
+
+    for job in scheduler.get_jobs():
+        job.func(*job.args)
+
+    dispatched_ids = [
+        health_task.send.call_args.args[1],
+        discovery_task.send.call_args.args[3],
+        resolution_task.send.call_args.args[1],
+        acquisition_task.send.call_args.args[1],
+    ]
+    assert len(set(dispatched_ids)) == 4
+    assert all(str(UUID(job_id)) == job_id for job_id in dispatched_ids)

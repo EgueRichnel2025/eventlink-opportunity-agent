@@ -60,7 +60,12 @@ def test_discovery_actor_validates_limit_and_purpose_before_dispatch(
         calls.append(kwargs)
         return {"status": "completed", "source_id": kwargs["source_id"]}
 
-    monkeypatch.setattr(actors_module, "_record_job_event", lambda **kwargs: None)
+    recorded_events: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        actors_module,
+        "_record_job_event",
+        lambda **kwargs: recorded_events.append(kwargs),
+    )
     monkeypatch.setattr(actors_module, "_run_task", run_task)
     source_id = str(uuid4())
     job_id = str(uuid4())
@@ -84,6 +89,13 @@ def test_discovery_actor_validates_limit_and_purpose_before_dispatch(
             "keyword": None,
         }
     ]
+    assert [event["event_type"] for event in recorded_events] == [
+        actors_module.JobEventType.STARTED,
+        actors_module.JobEventType.SUCCEEDED,
+    ]
+    assert {event["job_id"] for event in recorded_events} == {
+        actors_module._parse_entity_id(job_id, field_name="job_id")
+    }
 
 
 def test_expected_task_denials_and_connector_failures_do_not_trigger_queue_retries(
