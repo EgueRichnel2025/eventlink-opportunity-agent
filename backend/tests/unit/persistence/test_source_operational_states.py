@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateTable
 
+from opportunity_agent.application.ports.repositories.errors import RepositoryConcurrencyConflict
 from opportunity_agent.domain.shared.identifiers import new_entity_id
 from opportunity_agent.domain.source_governance.entities.source_operational_state import (
     SourceOperationalState,
@@ -16,7 +17,6 @@ from opportunity_agent.domain.source_governance.value_objects.source_access_stat
     OperationalStatus,
 )
 from opportunity_agent.persistence.errors import (
-    PersistenceConcurrencyConflict,
     PersistenceMappingError,
     PersistenceResourceNotFound,
 )
@@ -127,7 +127,7 @@ async def test_add_initial_rejects_duplicate_operational_state() -> None:
     result = SimpleNamespace(scalar_one_or_none=Mock(return_value=state.source_id))
     session = SimpleNamespace(execute=AsyncMock(return_value=result), add=Mock(), flush=AsyncMock())
 
-    with pytest.raises(PersistenceConcurrencyConflict, match="already has"):
+    with pytest.raises(RepositoryConcurrencyConflict, match="already has"):
         await SqlAlchemySourceOperationalStateRepository(session).add_initial(state)
 
     session.execute.assert_awaited_once()
@@ -168,7 +168,7 @@ async def test_update_rejects_stale_version() -> None:
         flush=AsyncMock(),
     )
 
-    with pytest.raises(PersistenceConcurrencyConflict):
+    with pytest.raises(RepositoryConcurrencyConflict):
         await SqlAlchemySourceOperationalStateRepository(session).update(
             make_state(source_id=first.source_id, version=2),
             expected_previous_version=0,

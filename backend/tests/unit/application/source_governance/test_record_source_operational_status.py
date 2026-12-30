@@ -6,6 +6,7 @@ from typing import Self
 import pytest
 
 from opportunity_agent.application.contracts.commands import RecordSourceOperationalStatusCommand
+from opportunity_agent.application.ports.repositories.errors import RepositoryConcurrencyConflict
 from opportunity_agent.application.use_cases.source_governance import RecordSourceOperationalStatus
 from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
 from opportunity_agent.domain.source_governance.entities.source_operational_state import (
@@ -33,7 +34,7 @@ class MemoryOperationalStateRepository:
     ) -> None:
         current = self.records[state.source_id]
         if current.version != expected_previous_version:
-            raise RuntimeError("stale operational state")
+            raise RepositoryConcurrencyConflict("stale operational state")
         self.records[state.source_id] = state
 
 
@@ -128,3 +129,99 @@ async def test_health_observation_failure_does_not_commit() -> None:
 
     assert unit_of_work.commit_count == 0
     assert unit_of_work.rollback_count == 1
+
+
+@pytest.mark.asyncio
+async def test_concurrent_operational_observation_reloads_and_retries_latest_version() -> None:
+    unit_of_work = MemoryUnitOfWork()
+    source_id = new_entity_id()
+    first = SourceOperationalState(
+        source_id=source_id,
+        status=OperationalStatus.ENABLED,
+        version=1,
+        observed_at=datetime.now(UTC),
+        observed_by="connector-health-monitor",
+        change_reason="Initial healthy response.",
+    )
+
+    class ConcurrentUpdateRepository(MemoryOperationalStateRepository):
+        conflict_once = True
+
+        async def update(
+            self, state: SourceOperationalState, *, expected_previous_version: int
+        ) -> None:
+            if self.conflict_once:
+                self.conflict_once = False
+                self.records[state.source_id] = SourceOperationalState(
+                    source_id=state.source_id,
+                    status=OperationalStatus.DEGRADED,
+                    version=expected_previous_version + 1,
+                    observed_at=datetime.now(UTC),
+                    observed_by="concurrent-health-monitor",
+                    change_reason="Concurrent observation won the first write.",
+                )
+                raise RepositoryConcurrencyConflict("stale operational state")
+            await super().update(state, expected_previous_version=expected_previous_version)
+
+    repository = ConcurrentUpdateRepository()
+    repository.records[source_id] = first
+    unit_of_work.source_operational_states = repository
+
+    result = await RecordSourceOperationalStatus(unit_of_work).execute(
+        RecordSourceOperationalStatusCommand(
+            source_id=source_id,
+            operational_status=OperationalStatus.RATE_LIMITED,
+            observed_by="connector-health-monitor",
+            change_reason="Provider returned a rate-limit response.",
+        )
+    )
+
+    assert result.state.version == 3
+    assert result.state.status is OperationalStatus.RATE_LIMITED
+    assert repository.records[source_id] == result.state
+    assert unit_of_work.rollback_count == 1
+    assert unit_of_work.commit_count == 1
+
+
+@pytest.mark.asyncio
+async def test_repeated_operational_state_conflicts_stop_after_bounded_retries() -> None:
+    unit_of_work = MemoryUnitOfWork()
+    source_id = new_entity_id()
+    unit_of_work.source_operational_states.records[source_id] = SourceOperationalState(
+        source_id=source_id,
+        status=OperationalStatus.ENABLED,
+        version=1,
+        observed_at=datetime.now(UTC),
+        observed_by="connector-health-monitor",
+        change_reason="Initial healthy response.",
+    )
+
+    class AlwaysConflictingRepository(MemoryOperationalStateRepository):
+        async def update(
+            self, state: SourceOperationalState, *, expected_previous_version: int
+        ) -> None:
+            raise RepositoryConcurrencyConflict("persistent write contention")
+
+    repository = AlwaysConflictingRepository()
+    repository.records[source_id] = SourceOperationalState(
+        source_id=source_id,
+        status=OperationalStatus.ENABLED,
+        version=1,
+        observed_at=datetime.now(UTC),
+        observed_by="connector-health-monitor",
+        change_reason="Initial healthy response.",
+    )
+    unit_of_work.source_operational_states = repository
+
+    with pytest.raises(RepositoryConcurrencyConflict, match="persistent write contention"):
+        await RecordSourceOperationalStatus(unit_of_work).execute(
+            RecordSourceOperationalStatusCommand(
+                source_id=source_id,
+                operational_status=OperationalStatus.RATE_LIMITED,
+                observed_by="connector-health-monitor",
+                change_reason="Provider returned a rate-limit response.",
+            )
+        )
+
+    assert unit_of_work.rollback_count == 3
+    assert unit_of_work.commit_count == 0
