@@ -77,3 +77,38 @@ Avant activation, il faut :
 7. ajouter des métriques et alertes sur l'âge des archives, les échecs et le volume restant.
 
 **Décision opérationnelle actuelle :** conserver toutes les lignes dans PostgreSQL. Les durées ci-dessus guident le futur mécanisme, mais ne déclenchent aucune suppression tant que les conditions de cette politique ne sont pas satisfaites.
+
+## Controlled purge implementation
+
+A manual purge path is implemented by migration `0031_job_history_controlled_purge` and
+`backend/scripts/purge_job_history_archive.py`.
+
+- Preview is the default; it verifies the archive manifest and SHA-256 without changing a
+  database.
+- Execution requires both `--apply` and `--confirm-purge`, a non-empty `--operator`, and
+  separate `EVENTLINK_PURGE_DATABASE_URL` and `EVENTLINK_RESTORE_DATABASE_URL` values.
+- The restore target must be a separately named PostgreSQL database ending in `_restore` or
+  `_restore_test`; it may not be the source database.
+- Before requesting a purge, the command compares every archived JobRun and every event for
+  those jobs exactly against both the source and the restored database. It also checks the
+  90-day age, terminal status, complete event sequence, and parent/child closure.
+- PostgreSQL rechecks those invariants under row locks in one transaction, writes an immutable
+  purge ledger entry, deletes events before job summaries, and rolls everything back if row
+  counts differ. Direct deletes from either Job History table are rejected by database triggers.
+- The ledger stores the archive SHA-256, restore database name and verification time, operator,
+  database principal, purged row counts, and timestamp. Ledger rows cannot be updated or deleted.
+- The implementation is exercised only against dedicated integration-test databases. No
+  production Job History rows have been purged. Production use remains a separately approved
+  operational action; retention durations remain subject to legal/business owner review.
+
+Preview command:
+
+    uv run python scripts/purge_job_history_archive.py /path/to/job-history-archives/<bundle>
+
+Explicit execution (only after independent restore verification and operational approval):
+
+    export EVENTLINK_PURGE_DATABASE_URL='postgresql+psycopg://.../source_database'
+    export EVENTLINK_RESTORE_DATABASE_URL='postgresql+psycopg://.../source_restore'
+    uv run python scripts/purge_job_history_archive.py /path/to/job-history-archives/<bundle> --operator approved-operator --apply --confirm-purge
+
+Database credentials must be supplied through a protected secret mechanism, not committed.
