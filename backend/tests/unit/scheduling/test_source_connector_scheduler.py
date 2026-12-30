@@ -310,6 +310,9 @@ class RecordingJobHistoryObserver:
     def record_publish_failed(self, **kwargs: object) -> None:
         self.calls.append(("publish_failed", kwargs))
 
+    def record_skipped(self, **kwargs: object) -> None:
+        self.calls.append(("skipped", kwargs))
+
 
 def test_scheduler_records_job_queued_before_publishing_same_job_id() -> None:
     from opportunity_agent.scheduling.source_connector_scheduler import _enqueue_discovery
@@ -376,6 +379,9 @@ def test_job_history_observer_failure_never_prevents_broker_publication() -> Non
         def record_publish_failed(self, **kwargs: object) -> None:
             raise RuntimeError("monitoring database unavailable")
 
+        def record_skipped(self, **kwargs: object) -> None:
+            raise RuntimeError("monitoring database unavailable")
+
     class Dispatcher:
         def send(self, source_id: str, purpose: str, limit: int, job_id: str) -> None:
             published.append(job_id)
@@ -390,3 +396,70 @@ def test_job_history_observer_failure_never_prevents_broker_publication() -> Non
 
     assert len(published) == 1
     assert str(UUID(published[0])) == published[0]
+
+
+def test_scheduler_records_misfires_and_max_instance_skips() -> None:
+    from apscheduler.events import (
+        EVENT_JOB_MAX_INSTANCES,
+        EVENT_JOB_MISSED,
+        JobExecutionEvent,
+        JobSubmissionEvent,
+    )
+
+    from opportunity_agent.scheduling.source_connector_scheduler import (
+        _record_skipped_scheduled_occurrences,
+    )
+
+    observer = RecordingJobHistoryObserver()
+    source_id = str(new_entity_id())
+    first_time = datetime(2026, 12, 30, 10, 0, tzinfo=UTC)
+    second_time = first_time + timedelta(minutes=5)
+
+    missed = JobExecutionEvent(
+        EVENT_JOB_MISSED,
+        f"source-health-{source_id}",
+        "default",
+        first_time,
+    )
+    max_instances = JobSubmissionEvent(
+        EVENT_JOB_MAX_INSTANCES,
+        f"source-discovery-{source_id}",
+        "default",
+        (first_time, second_time),
+    )
+
+    _record_skipped_scheduled_occurrences(missed, observer)
+    _record_skipped_scheduled_occurrences(max_instances, observer)
+
+    assert [name for name, _ in observer.calls] == ["skipped", "skipped", "skipped"]
+    assert [call[1]["reason_code"] for call in observer.calls] == [
+        "SCHEDULER_MISFIRE",
+        "SCHEDULER_MAX_INSTANCES",
+        "SCHEDULER_MAX_INSTANCES",
+    ]
+    assert all(call[1]["source_id"] == source_id for call in observer.calls)
+    assert [call[1]["scheduled_at"] for call in observer.calls] == [
+        first_time,
+        first_time,
+        second_time,
+    ]
+
+
+def test_unknown_scheduler_event_is_ignored_without_creating_a_job() -> None:
+    from apscheduler.events import EVENT_JOB_MISSED, JobExecutionEvent
+
+    from opportunity_agent.scheduling.source_connector_scheduler import (
+        _record_skipped_scheduled_occurrences,
+    )
+
+    observer = RecordingJobHistoryObserver()
+    event = JobExecutionEvent(
+        EVENT_JOB_MISSED,
+        "unexpected-scheduler-job",
+        "default",
+        datetime(2026, 12, 30, 10, 0, tzinfo=UTC),
+    )
+
+    _record_skipped_scheduled_occurrences(event, observer)
+
+    assert observer.calls == []

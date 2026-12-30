@@ -3,8 +3,10 @@
 from collections.abc import Callable
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import Protocol, cast
+from uuid import UUID
 
+from apscheduler.events import EVENT_JOB_MAX_INSTANCES, EVENT_JOB_MISSED
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from opportunity_agent.configuration import SourceAutomationSettings
@@ -66,6 +68,18 @@ class JobHistoryDispatchObserver(Protocol):
         source_id: str | None,
     ) -> None:
         """Persist a terminal failure when the broker rejects the publication."""
+        ...
+
+    def record_skipped(
+        self,
+        *,
+        job_type: str,
+        operation: str,
+        source_id: str | None,
+        scheduled_at: datetime,
+        reason_code: str,
+    ) -> None:
+        """Persist one scheduled occurrence APScheduler did not execute."""
         ...
 
 
@@ -162,6 +176,70 @@ def _enqueue_discovery(
         operation="discover",
         source_id=source_id,
     )
+
+
+def _scheduled_job_context(scheduler_job_id: str) -> tuple[str, str, str | None] | None:
+    """Map a stable APScheduler ID to finite Job History dimensions."""
+    if scheduler_job_id.startswith("source-health-"):
+        source_id = scheduler_job_id.removeprefix("source-health-")
+        try:
+            UUID(source_id)
+        except ValueError:
+            return None
+        return "source_health_check", "health", source_id
+    if scheduler_job_id.startswith("source-discovery-"):
+        source_id = scheduler_job_id.removeprefix("source-discovery-")
+        try:
+            UUID(source_id)
+        except ValueError:
+            return None
+        return "source_discovery", "discover", source_id
+    if scheduler_job_id == "match-resolution-reevaluation":
+        return "match_resolution_reevaluation", "reevaluate_ready_cases", None
+    if scheduler_job_id == "match-resolution-evidence-acquisition":
+        return "match_resolution_evidence_acquisition", "acquire_waiting_evidence", None
+    return None
+
+
+def _record_skipped_scheduled_occurrences(
+    event: object,
+    observer: JobHistoryDispatchObserver | None,
+) -> None:
+    """Record APScheduler misfires and max-instance skips as expired job occurrences."""
+    if observer is None:
+        return
+    event_code = cast(int | None, getattr(event, "code", None))
+    scheduler_job_id = getattr(event, "job_id", None)
+    if not isinstance(scheduler_job_id, str):
+        return
+    context = _scheduled_job_context(scheduler_job_id)
+    if context is None:
+        return
+    job_type, operation, source_id = context
+    if event_code == EVENT_JOB_MISSED:
+        scheduled_at = getattr(event, "scheduled_run_time", None)
+        if not isinstance(scheduled_at, datetime):
+            return
+        scheduled_run_times = (scheduled_at,)
+        reason_code = "SCHEDULER_MISFIRE"
+    elif event_code == EVENT_JOB_MAX_INSTANCES:
+        values = cast(object, getattr(event, "scheduled_run_times", None))
+        if not isinstance(values, (list, tuple)):
+            return
+        scheduled_values = cast(list[object] | tuple[object, ...], values)
+        scheduled_run_times = tuple(item for item in scheduled_values if isinstance(item, datetime))
+        reason_code = "SCHEDULER_MAX_INSTANCES"
+    else:
+        return
+    for scheduled_at in scheduled_run_times:
+        with suppress(Exception):
+            observer.record_skipped(
+                job_type=job_type,
+                operation=operation,
+                source_id=source_id,
+                scheduled_at=scheduled_at,
+                reason_code=reason_code,
+            )
 
 
 def build_source_connector_scheduler(
@@ -278,6 +356,15 @@ def build_source_connector_scheduler(
             coalesce=True,
             misfire_grace_time=settings.misfire_grace_seconds,
             replace_existing=True,
+        )
+    if job_history_dispatch_observer is not None:
+
+        def observe_skipped_occurrence(event: object) -> None:
+            _record_skipped_scheduled_occurrences(event, job_history_dispatch_observer)
+
+        scheduler.add_listener(  # pyright: ignore[reportUnknownMemberType]
+            observe_skipped_occurrence,
+            EVENT_JOB_MISSED | EVENT_JOB_MAX_INSTANCES,
         )
     return scheduler
 

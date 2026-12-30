@@ -9,6 +9,7 @@ from opportunity_agent.application.contracts.job_history import (
     JobEventType,
     JobExecutionEvent,
     JobStatus,
+    JSONValue,
 )
 from opportunity_agent.configuration import WorkerRuntimeSettings
 from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
@@ -67,6 +68,28 @@ class PostgresJobHistoryDispatchObserver:
             error_category="message_delivery",
         )
 
+    def record_skipped(
+        self,
+        *,
+        job_type: str,
+        operation: str,
+        source_id: str | None,
+        scheduled_at: datetime,
+        reason_code: str,
+    ) -> None:
+        """Persist an occurrence skipped by APScheduler without creating a fake delivery."""
+        self._record(
+            job_id=str(new_entity_id()),
+            job_type=job_type,
+            event_type=JobEventType.EXPIRED,
+            status=JobStatus.EXPIRED,
+            operation=operation,
+            source_id=source_id,
+            error_code=reason_code,
+            error_category="scheduler",
+            details={"scheduled_at": scheduled_at.isoformat()},
+        )
+
     def _record(
         self,
         *,
@@ -78,6 +101,7 @@ class PostgresJobHistoryDispatchObserver:
         source_id: str | None,
         error_code: str | None = None,
         error_category: str | None = None,
+        details: dict[str, JSONValue] | None = None,
     ) -> None:
         """Persist one event in its own short transaction, swallowing monitoring errors."""
         try:
@@ -105,6 +129,7 @@ class PostgresJobHistoryDispatchObserver:
                 source_id=(EntityId(UUID(source_id)) if source_id is not None else None),
                 error_code=error_code,
                 error_category=error_category,
+                details=details or {},
             )
             asyncio.run(self._persist(event))
         except Exception as error:
