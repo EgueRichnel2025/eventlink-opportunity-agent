@@ -44,7 +44,27 @@ Le trigger append-only de `job_execution_events` reste actif pour les rôles app
 
 La purge automatique est **désactivée** tant que l'outil d'archive/restauration, l'opération administrative et un exercice de restauration reproductible ne sont pas livrés. En l'absence de destination d'archive disponible ou en cas de vérification échouée, le système doit conserver les lignes en base et signaler l'incident ; il ne doit jamais purger par défaut.
 
-## 5. Conditions de mise en production
+## 5. Export et vérification disponibles
+
+L'export copy-only est livré dans `backend/src/opportunity_agent/maintenance/job_history_archive.py`, avec les points d'entrée `backend/scripts/archive_job_history.py` et `backend/scripts/verify_job_history_archive.py`. Il utilise une transaction PostgreSQL `REPEATABLE READ READ ONLY`, sélectionne des jobs terminaux par lots bornés, conserve leurs timelines complètes, refuse les séquences manquantes, écrit un bundle gzip JSONL versionné avec manifeste et SHA-256, et expose un curseur de reprise. Les réexécutions vérifient l'intégrité et réutilisent un bundle identique. Le vérificateur offline valide les checksums, les comptes, les identifiants, les statuts et les séquences.
+
+Exemple d'export vers un volume externe chiffré (la variable `EVENTLINK_DATABASE_URL` doit être fournie par l'environnement du backend) :
+
+```bash
+cd backend
+uv run python scripts/archive_job_history.py \
+  --before 2026-10-01T00:00:00Z \
+  --output-dir /path/to/encrypted/off-repository/backups \
+  --limit 500
+```
+
+Après chaque lot, utiliser `next_cursor.finished_at` et `next_cursor.job_id` pour reprendre avec `--after-finished-at` et `--after-job-id`. Le vérificateur s'exécute avec `uv run python scripts/verify_job_history_archive.py <répertoire-du-lot>`.
+
+La restauration additive est livrée dans `backend/src/opportunity_agent/maintenance/job_history_restore.py`, avec le point d'entrée `backend/scripts/restore_job_history_archive.py`. Sans `--apply`, la commande vérifie uniquement l'archive. Avec `--apply`, elle exige `EVENTLINK_RESTORE_DATABASE_URL` et un nom de base réservé finissant par `_restore` ou `_restore_test`, puis insère les jobs dans l'ordre parent → enfant et les événements après les projections. Les lignes déjà présentes sont acceptées uniquement si leur contenu est identique ; tout conflit d'identifiant/séquence ou parent manquant fait échouer la transaction. Le test de restauration sur `eventlink_job_history_restore_test` contrôle l'import de trois événements et la réexécution sans insertion supplémentaire.
+
+**Limite actuelle :** aucun mécanisme de purge n'est livré ou activé. Les lignes originales restent en PostgreSQL ; la restauration additive n'autorise pas à elle seule la suppression. La purge nécessite encore un exercice de sauvegarde/restauration indépendant et une opération administrative distincte, auditée et contrôlée.
+
+## 6. Conditions de mise en production
 
 Avant activation, il faut :
 

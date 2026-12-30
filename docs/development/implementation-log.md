@@ -2407,3 +2407,20 @@ Aucune purge Job History n'est créée : la rétention, l'archivage et les condi
 - Formalisation d'une base technique différenciée : 90 jours en ligne puis archive externe jusqu'à 365 jours au total, avec horloge démarrant à `finished_at` pour les seuls jobs terminaux.
 - Le lot doit préserver la projection et toute la timeline, inclure manifeste versionné et SHA-256, être stocké hors Git et être restauré avec vérification dans une base isolée avant toute purge.
 - La purge reste explicitement désactivée : le trigger append-only demeure actif pour les rôles applicatifs ; toute opération future devra être administrative, traçable et bloquée si l'archive ou l'exercice de restauration échoue. Les lignes sont conservées en base à ce stade.
+
+
+### 2026-12-30 — Export copy-only et vérificateur offline Job History
+
+- Ajout de `archive_job_history.py` : export borné des jobs terminaux à partir d'un cutoff UTC, snapshot PostgreSQL `REPEATABLE READ READ ONLY`, sélection conservatrice des tâches sans parent/enfant actif, contrôle strict des séquences, export gzip JSONL versionné avec manifeste, SHA-256, permissions restrictives et curseur de reprise. Aucun `UPDATE`/`DELETE` en base.
+- Ajout de `verify_job_history_archive.py` : vérification offline du format, checksum, comptes, identifiants, records et timelines complètes. Les lots identiques sont réutilisés uniquement après vérification d'intégrité.
+- Tests unitaires de cutoff et répertoire privé : 3 réussis ; test PostgreSQL d'export, pagination, idempotence, corruption et non-destruction : 1 réussi ; Pyright sur le nouvel outil : 0 diagnostic.
+- La restauration dans une base isolée et la purge contrôlée restent à implémenter ; l'export ne suffit pas à autoriser la suppression.
+
+
+### 2026-12-30 — Restauration additive Job History
+
+- Ajout de `restore_job_history_archive.py` : vérification par défaut, écriture uniquement avec `--apply` et variable `EVENTLINK_RESTORE_DATABASE_URL` ciblant un nom de base réservé `*_restore` / `*_restore_test`.
+- L'import respecte les relations parent → enfant, réinsère les événements après les projections, n'effectue aucun UPDATE/DELETE et accepte uniquement les doublons strictement identiques. Toute collision de contenu, de séquence ou référence parent absente annule la transaction.
+- Exercice PostgreSQL réel sur la base isolée `eventlink_job_history_restore_test` : un job et trois événements restaurés ; seconde exécution idempotente (zéro insertion supplémentaire). La base source demeure inchangée.
+- La purge des lignes sources reste désactivée ; aucune donnée n'est supprimée.
+
