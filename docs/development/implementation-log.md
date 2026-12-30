@@ -2401,3 +2401,9 @@ Aucune purge Job History n'est créée : la rétention, l'archivage et les condi
 - Validation complète : **1 645 tests réussis, 0 échec**, en 50,69 s. Trois avertissements Pika/Dramatiq signalent l'API dépréciée `BlockingConnection` ; ils n'affectent pas le résultat.
 - Le test Job History inclut désormais 48 écritures concurrentes supplémentaires sur une seule projection, et confirme 49 événements ordonnés sans perte ni doublon.
 - Contrôles complémentaires : Ruff `check` et `format --check` sur les 601 fichiers ; Pyright sur les six domaines configurés (0 erreur, 0 avertissement, 0 information) ; `uv lock --check` ; configuration Docker Compose validée ; Prometheus `promtool` valide la configuration et les sept règles ; validation OpenTelemetry Collector réussie.
+
+### 2026-12-30 — Politique initiale de conservation Job History
+
+- Formalisation d'une base technique différenciée : 90 jours en ligne puis archive externe jusqu'à 365 jours au total, avec horloge démarrant à `finished_at` pour les seuls jobs terminaux.
+- Le lot doit préserver la projection et toute la timeline, inclure manifeste versionné et SHA-256, être stocké hors Git et être restauré avec vérification dans une base isolée avant toute purge.
+- La purge reste explicitement désactivée : le trigger append-only demeure actif pour les rôles applicatifs ; toute opération future devra être administrative, traçable et bloquée si l'archive ou l'exercice de restauration échoue. Les lignes sont conservées en base à ce stade.

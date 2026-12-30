@@ -1709,6 +1709,8 @@ La collecte d'observabilité ne doit pas ralentir ni faire échouer les traiteme
 
 Les enregistrements historiques peuvent être agrégés ou archivés ; les références utilisées dans les audits et diagnostics doivent rester compréhensibles pendant la durée de conservation prévue. Une purge doit être traçable et ne pas supprimer les données métier du catalogue par effet de bord.
 
+**Décision technique initiale — 30 décembre 2026 :** le Job History suit une base de 90 jours en ligne puis un archivage externe jusqu’à 365 jours au total à partir de `finished_at` pour les jobs terminaux. Cette base et ses contrôles sont détaillés dans `docs/development/job-history-retention-policy-2026-12-30.md`. Elle n’autorise pas encore de purge : l’archivage versionné, la vérification SHA-256, un exercice de restauration isolé et une opération administrative contrôlée doivent être livrés avant toute suppression. Jusqu’à cette validation et à la revue des exigences applicables, toutes les lignes restent conservées dans PostgreSQL.
+
 #### 5.18.10 Architecture d'exécution et intégrations
 
 Le service expose des interfaces internes simples pour recevoir des événements et publier métriques, journaux et traces. Les composants émettent des événements normalisés ; l'Orchestrator transmet les transitions de tâches ; le Scheduler transmet les occurrences et retards ; le Source Manager et les connecteurs fournissent les mesures de santé et d'accès ; l'Adapter signale les remises et confirmations.
