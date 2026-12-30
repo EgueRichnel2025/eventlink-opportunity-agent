@@ -169,6 +169,58 @@ async def test_job_history_is_durable_idempotent_ordered_and_concurrency_safe() 
             assert total >= 1
             assert any(item.job_id == job_id for item in page)
 
+        retry_job_id = new_entity_id()
+        retry_events = (
+            _event(
+                job_id=retry_job_id,
+                event_type=JobEventType.QUEUED,
+                status=JobStatus.QUEUED,
+                occurred_at=now,
+            ),
+            _event(
+                job_id=retry_job_id,
+                event_type=JobEventType.STARTED,
+                status=JobStatus.RUNNING,
+                occurred_at=now + timedelta(seconds=1),
+            ),
+            replace(
+                _event(
+                    job_id=retry_job_id,
+                    event_type=JobEventType.FAILED,
+                    status=JobStatus.FAILED,
+                    occurred_at=now + timedelta(seconds=2),
+                ),
+                error_code="SOURCE_TIMEOUT",
+                error_category="transient",
+            ),
+            _event(
+                job_id=retry_job_id,
+                event_type=JobEventType.STARTED,
+                status=JobStatus.RUNNING,
+                occurred_at=now + timedelta(seconds=5),
+            ),
+            _event(
+                job_id=retry_job_id,
+                event_type=JobEventType.SUCCEEDED,
+                status=JobStatus.SUCCEEDED,
+                occurred_at=now + timedelta(seconds=8),
+                details={"discovered": 3},
+            ),
+        )
+        for retry_event in retry_events:
+            async with session_factory() as session, session.begin():
+                await SqlAlchemyJobHistoryRepository(session).append(retry_event)
+        async with session_factory() as session, session.begin():
+            repository = SqlAlchemyJobHistoryRepository(session)
+            retried_run = await repository.get_run(retry_job_id)
+            assert retried_run is not None
+            assert retried_run.status is JobStatus.SUCCEEDED
+            assert retried_run.attempt_count == 2
+            assert retried_run.last_event_sequence == 5
+            assert retried_run.finished_at == now + timedelta(seconds=8)
+            assert retried_run.last_error_code is None
+            assert retried_run.result_summary == {"discovered": 3}
+
         concurrent_job_id = new_entity_id()
         initial = _event(
             job_id=concurrent_job_id,

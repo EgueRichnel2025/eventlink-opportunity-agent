@@ -218,15 +218,23 @@ class SqlAlchemyJobHistoryRepository:
             run.attempt_count += 1
             if run.started_at is None:
                 run.started_at = occurred_at
+            # A redelivered Dramatiq message begins a new attempt on the same job.
+            run.finished_at = None
+            run.result_summary = None
         if event.status in _TERMINAL_STATUSES:
             if run.started_at is None:
                 run.started_at = occurred_at
             run.finished_at = occurred_at
             run.result_summary = cast(dict[str, object], event.details)
-            run.last_error_code = event.error_code
-            run.last_error_category = event.error_category
+            if event.status in (JobStatus.SUCCEEDED, JobStatus.PARTIALLY_SUCCEEDED):
+                run.last_error_code = None
+                run.last_error_category = None
+            else:
+                run.last_error_code = event.error_code
+                run.last_error_category = event.error_category
         elif event.event_type in (JobEventType.QUEUED, JobEventType.RETRY_SCHEDULED):
             run.finished_at = None
+            run.result_summary = None
         elif event.error_code is not None:
             run.last_error_code = event.error_code
             run.last_error_category = event.error_category
