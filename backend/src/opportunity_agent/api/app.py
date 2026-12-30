@@ -21,6 +21,7 @@ from opportunity_agent.bootstrap.source_governance import install_source_governa
 from opportunity_agent.bootstrap.web_search import install_web_search_api
 from opportunity_agent.configuration import (
     AccessTokenSettings,
+    ObservabilitySettings,
     OfficialOpportunityReviewSettings,
     OpportunityCatalogServiceAuthSettings,
     SourceConnectorSettings,
@@ -34,6 +35,11 @@ from opportunity_agent.observability.metrics import (
     normalize_http_method,
     refresh_job_history_metrics,
     route_template,
+)
+from opportunity_agent.observability.tracing import (
+    configure_tracing,
+    instrument_fastapi_app,
+    shutdown_tracing,
 )
 from opportunity_agent.persistence.database import (
     create_async_session_factory,
@@ -50,6 +56,10 @@ def create_app() -> FastAPI:
     """
     runtime_settings = WorkerRuntimeSettings()
     token_settings = AccessTokenSettings()
+    tracing_provider = configure_tracing(
+        service_name="opportunity-agent-api",
+        settings=ObservabilitySettings(),
+    )
     engine: AsyncEngine = create_postgres_async_engine(
         runtime_settings.require_database_url(),
         pool_settings=runtime_settings.create_pool_settings(),
@@ -72,6 +82,8 @@ def create_app() -> FastAPI:
         swagger_ui_init_oauth=oauth_ui,
     )
     app.state.database_engine = engine
+    app.state.tracer_provider = tracing_provider
+    instrument_fastapi_app(app, tracing_provider)
     api_metrics = create_api_metrics()
     app.state.api_metrics = api_metrics
     admin_ui_directory = Path(__file__).parent / "static" / "match-resolution-cases"
@@ -118,6 +130,7 @@ def create_app() -> FastAPI:
         governance_settings=governance_settings,
     )
     app.router.on_shutdown.append(engine.dispose)
+    app.router.on_shutdown.append(lambda: shutdown_tracing(tracing_provider))
 
     @app.middleware("http")
     async def observe_http_requests(
