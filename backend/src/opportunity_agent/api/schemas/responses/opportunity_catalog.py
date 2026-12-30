@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class OpportunityClassificationEvidenceResponse(BaseModel):
     """One concise explanation tied to an original source field."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     field: str
     explanation: str
@@ -19,7 +19,7 @@ class OpportunityClassificationEvidenceResponse(BaseModel):
 class OpportunityClassificationResponse(BaseModel):
     """Versioned, explainable rule output; never a legal eligibility determination."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     classifier_version: str
     opportunity_type: str
@@ -29,6 +29,7 @@ class OpportunityClassificationResponse(BaseModel):
     student_relevance_score: int | None = Field(default=None, ge=0, le=100)
     international_individual_eligibility: str
     international_organization_eligibility: str
+    eligibility_notice: str | None = None
     foreign_components_allowed: bool | None = None
     funding_coverage: str
     confidence: str
@@ -38,7 +39,7 @@ class OpportunityClassificationResponse(BaseModel):
 class OpportunityCatalogItemResponse(BaseModel):
     """One source item exposed only after explicit REDISTRIBUTE_CONTENT approval."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     source_item_id: UUID
     source_id: UUID
@@ -55,7 +56,9 @@ class OpportunityCatalogItemResponse(BaseModel):
 
 
 class OpportunityCatalogPageResponse(BaseModel):
-    """Bounded page of Grants.gov publications enriched with source-based facets."""
+    """Bounded page of independently authorized source publications."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     items: tuple[OpportunityCatalogItemResponse, ...]
     limit: int

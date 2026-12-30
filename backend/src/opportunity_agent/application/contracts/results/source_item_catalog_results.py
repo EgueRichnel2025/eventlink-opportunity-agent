@@ -7,7 +7,7 @@ from opportunity_agent.domain.source_items.entities.source_item import SourceIte
 
 @dataclass(frozen=True, slots=True)
 class ListSourceItemsResult:
-    """One page of currently approved source publications."""
+    """One page of source publications approved for redistribution."""
 
     items: tuple[SourceItem, ...]
     limit: int
