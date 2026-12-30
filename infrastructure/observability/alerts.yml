@@ -1,0 +1,44 @@
+groups:
+  - name: opportunity-agent-availability
+    interval: 30s
+    rules:
+      - alert: OpportunityAgentApiUnavailable
+        expr: up{job="opportunity-agent-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Opportunity Agent API is unavailable
+          description: Prometheus has been unable to scrape the Opportunity Agent API for at least two minutes.
+
+      - alert: OpportunityAgentJobHistoryUnavailable
+        expr: opportunity_agent_job_history_database_available == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Job History PostgreSQL access is unavailable
+          description: The API cannot refresh durable Job History aggregates from PostgreSQL.
+
+      - alert: OpportunityAgentJobBacklogTooOld
+        expr: max by (job_type) (opportunity_agent_job_backlog_oldest_age_seconds) > 900
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Opportunity Agent job backlog is aging
+          description: The oldest queued or waiting job of type {{ $labels.job_type }} is older than 15 minutes.
+
+      - alert: OpportunityAgentApiHighServerErrorRate
+        expr: |
+          (
+            sum(rate(opportunity_agent_api_http_requests_total{status_class="5xx"}[5m]))
+            / clamp_min(sum(rate(opportunity_agent_api_http_requests_total[5m])), 0.01)
+          ) > 0.05
+          and sum(rate(opportunity_agent_api_http_requests_total[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Opportunity Agent API has an elevated 5xx rate
+          description: More than 5% of API requests have returned 5xx responses for ten minutes with sufficient request volume.
