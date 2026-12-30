@@ -1,0 +1,75 @@
+# Search Planner et benchmark bilingue — 30 décembre 2026
+
+## État de cette tranche
+
+Le Search Planner déterministe côté Opportunity Agent est disponible derrière un endpoint interne authentifié : `POST /api/v1/search/plan`. Il construit un plan borné et reproductible. Il ne contacte aucun moteur, ne choisit aucun fournisseur et ne transforme pas une piste en opportunité vérifiée.
+
+Le planificateur préserve la requête originale, ajoute des formulations contrôlées FR/EN à partir d'un vocabulaire de catégories, conserve la provenance des critères, déduplique les requêtes et applique un plafond strict de 1 à 12 requêtes (8 par défaut). Le budget est réparti entre les langues catégorie par catégorie ; si le plafond empêche de couvrir toutes les catégories ou langues, la réponse le signale dans `unexpanded_categories`, `unexpanded_category_languages` et `languages_without_expansion` plutôt que de masquer l'omission. Chaque requête limite également le nombre de résultats demandé au connecteur (1 à 20). Le plafond de requêtes est un budget maximal d'appels potentiels ; il ne constitue pas une estimation monétaire. Le coût réel dépend du fournisseur et de son mode tarifaire.
+
+Les catégories normalisées actuellement prises en charge sont : `scholarship`, `internship`, `training`, `hackathon`, `funding`, `event`, `professional_opportunity` et `learning_resource`.
+
+## Séparation des critères
+
+`geographic_scope` exprime la portée géographique recherchée. `geographic_terms_by_language` contient les termes de localisation que l'appelant souhaite effectivement inclure dans les requêtes. Les critères obligatoires (`hard_constraints`) sont conservés dans chaque expansion. Les préférences (`soft_preferences`) restent des métadonnées de plan et ne sont pas transformées en contraintes.
+
+Les thèmes (`topics_by_language`), mots-clés (`keywords_by_language`) et termes géographiques (`geographic_terms_by_language`) peuvent recevoir des variantes par langue. Les termes localisés fournis par l'appelant restent explicites : le planificateur ne traduit pas automatiquement les critères de nationalité, de résidence, d'inscription ou d'éligibilité. Une recherche mondiale ouverte aux candidats africains ne doit donc pas devenir une recherche limitée aux programmes organisés en Afrique. La langue primaire doit appartenir aux langues sélectionnées ; seules les langues `fr` et `en` sont actuellement prises en charge.
+
+## Exemple d'appel
+
+```http
+POST /api/v1/search/plan
+Authorization: Bearer <service-token>
+Content-Type: application/json
+```
+
+```json
+{
+  "intent": "Trouver des bourses en intelligence artificielle accessibles aux étudiants béninois",
+  "categories": ["scholarship"],
+  "topics": ["intelligence artificielle"],
+  "geographic_scope": ["Bénin", "opportunités internationales accessibles aux candidats béninois"],
+  "topics_by_language": {"fr": ["intelligence artificielle"], "en": ["artificial intelligence"]},
+  "geographic_terms_by_language": {
+    "fr": ["Bénin", "candidats béninois"],
+    "en": ["Benin", "Beninese applicants"]
+  },
+  "hard_constraints": ["candidature individuelle"],
+  "soft_preferences": ["financement complet préféré"],
+  "primary_language": "fr",
+  "languages": ["fr", "en"],
+  "max_queries": 6,
+  "max_results_per_query": 10
+}
+```
+
+La réponse inclut `plan_version`, les critères repris, chaque requête (`query_id`, langue, famille, catégorie, justification et `criteria_refs`), les catégories, couples catégorie/langue et langues non planifiés ainsi que `max_provider_calls`. `provider_calls_executed` vaut toujours `0` : cet endpoint ne déclenche pas de recherche externe. Le même contenu d'entrée produit les mêmes requêtes et identifiants.
+
+## Benchmark hors ligne du planificateur
+
+Le corpus versionné `backend/tests/fixtures/search_benchmark/search_planner_cases.json` comprend 16 cas bilingues : deux formulations par catégorie, réparties entre le Bénin, l'Afrique francophone, l'Afrique de l'Ouest et les opportunités internationales accessibles aux candidats/apprenants africains.
+
+Exécuter depuis `backend/` :
+
+```bash
+uv run --no-sync python scripts/validation/audit_search_planner_corpus.py
+```
+
+État de référence de cette tranche : 16/16 cas réussis, 32 requêtes générées, 36 termes attendus vérifiés, 8 catégories présentes, français et anglais présents, aucun appel fournisseur. Le résultat est reproductible et hors ligne.
+
+**Limite importante :** ce corpus évalue le contrat et la couverture des requêtes générées par le planificateur. Il ne mesure pas la couverture réelle d'un moteur, le rappel des opportunités connues, la pertinence des résultats reçus, la diversité des domaines sources, la fraîcheur, les doublons des réponses fournisseur, la latence, les quotas ou le coût par résultat exploitable. Ces mesures nécessitent un corpus distinct d'opportunités connues, des exécutions fournisseur autorisées et des réponses conservables selon les conditions applicables.
+
+## Gouvernance des fournisseurs — inchangée
+
+- Grants.gov reste un connecteur structuré officiel dont les opérations sont limitées aux scopes déjà accordés.
+- Tavily reste limité à `DISCOVER` pour `opportunity_discovery` ; les réponses Web sont des pistes transitoires et non vérifiées. Aucun résultat Tavily n'est persisté par cet endpoint.
+- EU Funding & Tenders ne doit pas être publié dans le catalogue tant que `REDISTRIBUTE_CONTENT` n'est pas explicitement accordé.
+- Brave Search et l'API X restent inactifs. Aucun appel payant ni activation de fournisseur tiers n'est déclenché par le Search Planner.
+
+## Suite nécessaire avant d'achever le chantier 4
+
+1. Raccorder l'orchestration EventLink au nouvel endpoint afin que les critères structurés soient convertis en plan côté Agent, sans casser le comportement de repli actuel.
+2. Construire un corpus de référence de publications/opportunités connues avec URL d'origine, catégorie, zone, langue, dates observées et statut de disponibilité.
+3. Exécuter le benchmark de couverture uniquement contre un fournisseur dont l'accès, le budget et les droits applicables sont vérifiés ; mesurer pertinence, rappel connu, couverture locale/régionale, diversité, fraîcheur, doublons, latence, erreurs, quotas et coût par résultat exploitable.
+4. Fixer les seuils d'acceptation après analyse du corpus, pas avant.
+
+Le chantier 4 reste donc **partiellement terminé**. Cette tranche clôt la base du planificateur et son benchmark de contrat, pas la preuve de couverture fournisseur ni l'intégration complète avec l'orchestration EventLink.
