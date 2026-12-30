@@ -42,3 +42,34 @@ groups:
         annotations:
           summary: Opportunity Agent API has an elevated 5xx rate
           description: More than 5% of API requests have returned 5xx responses for ten minutes with sufficient request volume.
+
+      - alert: OpportunityAgentWorkerHeartbeatMissing
+        expr: opportunity_agent_process_heartbeats{role="worker"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: No Opportunity Agent worker process is reporting
+          description: The API has not observed a fresh worker heartbeat for at least two minutes.
+
+      - alert: OpportunityAgentRabbitMQBacklogHigh
+        expr: rabbitmq_queue_messages_ready > 1000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: RabbitMQ ready-message backlog is high
+          description: More than 1000 messages have remained ready in RabbitMQ for ten minutes.
+
+      - alert: OpportunityAgentPostgresPoolSaturated
+        expr: |
+          (
+            opportunity_agent_postgres_pool_connections{state="checked_out"}
+            / clamp_min(opportunity_agent_postgres_pool_connections{state="max_allowed"}, 1)
+          ) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Opportunity Agent API PostgreSQL pool is near capacity
+          description: More than 90% of the API database connection pool has been checked out for five minutes.
