@@ -11,6 +11,7 @@ from .application_error import (
     SourceUsageDenied,
 )
 from .source_connector_failure import SourceConnectorFailure
+from .web_search_provider_failure import WebSearchProviderFailure
 
 __all__ = [
     "AccessTokenVerificationUnavailable",
@@ -18,6 +19,7 @@ __all__ = [
     "ApplicationResourceNotFound",
     "InvalidAccessToken",
     "SourceConnectorFailure",
+    "WebSearchProviderFailure",
     "SourceGovernanceActorMismatch",
     "SourceGovernancePermissionDenied",
     "SourceGovernanceTransitionDenied",

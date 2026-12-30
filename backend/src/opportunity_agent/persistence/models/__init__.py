@@ -19,6 +19,7 @@ from .matching import (
     CannotLinkConstraintModel,
     CannotLinkConstraintRevisionModel,
     MatchCandidateModel,
+    MatchResolutionAcquisitionAttemptModel,
     MatchResolutionEvidenceChangeModel,
     OpportunityMatchDecisionModel,
     OpportunityMatchEvaluationModel,
@@ -26,6 +27,11 @@ from .matching import (
     OpportunityMatchResolutionCaseRevisionModel,
 )
 from .official_verification import OfficialOpportunityPageReviewModel
+from .opportunity_validation import OpportunityValidationAssessmentModel
+from .opportunity_validation_profiles import (
+    OpportunityValidationProfileModel,
+    OpportunityValidationProfileRevisionModel,
+)
 from .page_verification import (
     OpportunityPageReviewDecisionModel,
     OpportunityPageVerificationModel,
@@ -36,6 +42,8 @@ from .source_governance import (
     SourceAuthorizationVersionModel,
     SourceOperationalStateModel,
 )
+from .source_item_deduplication import SourceItemDeduplicationDecisionModel
+from .source_item_validation import SourceItemValidationAssessmentModel
 
 __all__ = [
     "Base",
@@ -47,6 +55,7 @@ __all__ = [
     "ExtractedAssertionEvidenceModel",
     "ExtractedAssertionModel",
     "MatchCandidateModel",
+    "MatchResolutionAcquisitionAttemptModel",
     "MatchResolutionEvidenceChangeModel",
     "OpportunityMatchDecisionModel",
     "OpportunityMatchEvaluationModel",
@@ -55,10 +64,15 @@ __all__ = [
     "OfficialOpportunityPageReviewModel",
     "OpportunityPageReviewDecisionModel",
     "OpportunityPageVerificationModel",
+    "OpportunityValidationAssessmentModel",
+    "OpportunityValidationProfileModel",
+    "OpportunityValidationProfileRevisionModel",
     "SourceAuthorizationModel",
     "SourceAuthorizationVersionModel",
     "SourceEvidenceModel",
     "SourceFieldAssessmentModel",
+    "SourceItemValidationAssessmentModel",
+    "SourceItemDeduplicationDecisionModel",
     "SourceOperationalStateModel",
     "SourceDiscoveryCursorModel",
     "SourceItemModel",

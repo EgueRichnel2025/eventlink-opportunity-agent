@@ -9,9 +9,11 @@ from .match_decision_results import (
     ReleaseCannotLinkConstraintResult,
 )
 from .match_evaluation_results import RecordOpportunityMatchEvaluationResult
+from .match_resolution_case_detail_results import GetMatchResolutionCaseDetailResult
 from .match_resolution_case_results import SynchronizeOpportunityMatchResolutionCaseResult
 from .match_resolution_evidence_change_results import ProcessMatchResolutionEvidenceChangesResult
 from .official_opportunity_page_review_results import ReviewOfficialOpportunityPageResult
+from .open_match_resolution_case_results import ListOpenMatchResolutionCasesResult
 from .opportunity_match_candidate_results import GenerateOpportunityMatchCandidatesResult
 from .opportunity_match_evaluation_results import (
     EvaluateOpportunityMatchCandidateResult,
@@ -20,6 +22,14 @@ from .opportunity_match_evaluation_results import (
 from .opportunity_page_verification_results import (
     RecordOpportunityPageReviewDecisionResult,
     RecordOpportunityPageVerificationResult,
+)
+from .opportunity_validation_profile_results import (
+    ListOpportunityValidationProfileHistoryResult,
+    ListOpportunityValidationProfilesResult,
+    OpportunityValidationProfileAdministrationResult,
+)
+from .persist_opportunity_validation_assessment_results import (
+    PersistOpportunityValidationAssessmentResult,
 )
 from .reevaluate_ready_match_resolution_cases_results import (
     ReevaluateReadyMatchResolutionCasesResult,
@@ -35,6 +45,7 @@ from .source_governance_list_results import (
     CurrentSourceRegistryItem,
     ListSourceGovernanceResult,
 )
+from .source_item_deduplication_results import EvaluateSourceItemDeduplicationResult
 from .source_item_ingestion_results import (
     PersistNormalizedSourceItemResult,
     SourceItemPersistenceDisposition,
@@ -56,11 +67,18 @@ __all__ = [
     "ListOpportunityPageVerificationsResult",
     "ListSourceGovernanceResult",
     "ListSourceGovernanceHistoryResult",
+    "GetMatchResolutionCaseDetailResult",
+    "ListOpenMatchResolutionCasesResult",
     "ListWaitingMatchResolutionCasesResult",
     "CurrentSourceRegistryItem",
     "RecordOpportunityPageReviewDecisionResult",
     "RecordOpportunityPageVerificationResult",
     "PersistNormalizedSourceItemResult",
+    "PersistOpportunityValidationAssessmentResult",
+    "EvaluateSourceItemDeduplicationResult",
+    "ListOpportunityValidationProfileHistoryResult",
+    "ListOpportunityValidationProfilesResult",
+    "OpportunityValidationProfileAdministrationResult",
     "ProjectSourceItemOpportunityResult",
     "GenerateOpportunityMatchCandidatesResult",
     "EvaluateOpportunityMatchCandidateResult",

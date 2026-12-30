@@ -10,13 +10,18 @@ from .matching import (
     SqlAlchemyOpportunityMatchDecisionRepository,
 )
 from .official_page_reviews import SqlAlchemyOfficialPageReviewRepository
+from .opportunity_validation_assessments import (
+    SqlAlchemyOpportunityValidationAssessmentRepository,
+)
 from .source_assertions import SqlAlchemySourceAssertionRepository
 from .source_authorizations import SqlAlchemySourceAuthorizationRepository
 from .source_discovery_cursors import SqlAlchemySourceDiscoveryCursorRepository
+from .source_item_deduplication_decisions import SqlAlchemySourceItemDeduplicationDecisionRepository
 from .source_item_observations import SqlAlchemySourceItemObservationRepository
 
 __all__ = [
     "SqlAlchemyOfficialPageReviewRepository",
+    "SqlAlchemyOpportunityValidationAssessmentRepository",
     "SqlAlchemyCannotLinkConstraintRepository",
     "SqlAlchemyCanonicalOpportunityRepository",
     "SqlAlchemyMatchCandidateRepository",
@@ -25,5 +30,6 @@ __all__ = [
     "SqlAlchemySourceAuthorizationRepository",
     "SqlAlchemySourceDiscoveryCursorRepository",
     "SqlAlchemySourceItemObservationRepository",
+    "SqlAlchemySourceItemDeduplicationDecisionRepository",
     "SqlAlchemySourceItemRepository",
 ]

@@ -74,3 +74,33 @@ class SourceAuthorizationConflict(PersistenceError):
             "SOURCE_AUTHORIZATION_CONFLICT",
             "The source authorization already exists or changed before the requested revision.",
         )
+
+
+class OpportunityValidationProfileConflict(PersistenceError):
+    """Raised when a profile identity or approved category/context is already active."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "OPPORTUNITY_VALIDATION_PROFILE_CONFLICT",
+            "The validation profile already exists or conflicts with the current approved profile.",
+        )
+
+
+class SourceItemValidationIdempotencyConflict(PersistenceError):
+    """Raised when one deterministic evaluation key resolves to different decision data."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "SOURCE_ITEM_VALIDATION_IDEMPOTENCY_CONFLICT",
+            "The source-item validation key already exists with different decision data.",
+        )
+
+
+class SourceItemDeduplicationIdempotencyConflict(PersistenceError):
+    """One deterministic deduplication key resolved to different decision data."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "SOURCE_ITEM_DEDUPLICATION_IDEMPOTENCY_CONFLICT",
+            "The Source Item deduplication key already exists with different decision data.",
+        )
