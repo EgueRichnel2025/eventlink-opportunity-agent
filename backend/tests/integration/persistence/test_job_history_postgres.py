@@ -294,5 +294,45 @@ async def test_job_history_is_durable_idempotent_ordered_and_concurrency_safe() 
             concurrent_run = await repository.get_run(concurrent_job_id)
             assert concurrent_run is not None
             assert concurrent_run.last_event_sequence == 3
+
+        # Exercise sustained contention on one job projection, beyond a two-writer race.
+        stress_job_id = new_entity_id()
+        stress_initial = _event(
+            job_id=stress_job_id,
+            event_type=JobEventType.QUEUED,
+            status=JobStatus.QUEUED,
+            occurred_at=now,
+        )
+        async with session_factory() as session, session.begin():
+            await SqlAlchemyJobHistoryRepository(session).append(stress_initial)
+
+        stress_events = tuple(
+            _event(
+                job_id=stress_job_id,
+                event_type=(JobEventType.PROGRESS if index % 2 == 0 else JobEventType.WARNING),
+                status=JobStatus.RUNNING,
+                occurred_at=now + timedelta(seconds=index + 1),
+                details={"sequence_hint": index + 1},
+            )
+            for index in range(48)
+        )
+
+        async def append_stress_event(event: JobExecutionEvent) -> None:
+            async with session_factory() as session, session.begin():
+                await SqlAlchemyJobHistoryRepository(session).append(event)
+
+        await asyncio.gather(*(append_stress_event(event) for event in stress_events))
+        async with session_factory() as session, session.begin():
+            repository = SqlAlchemyJobHistoryRepository(session)
+            stress_history = await repository.list_events(
+                stress_job_id,
+                limit=100,
+                offset=0,
+            )
+            stress_run = await repository.get_run(stress_job_id)
+            assert len(stress_history) == 49
+            assert [event.sequence for event in stress_history] == list(range(1, 50))
+            assert stress_run is not None
+            assert stress_run.last_event_sequence == 49
     finally:
         await engine.dispose()
