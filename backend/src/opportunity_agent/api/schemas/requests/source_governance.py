@@ -5,6 +5,9 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from opportunity_agent.domain.source_governance.value_objects.authoritative_field_grant import (
+    FieldAuthorityBasis,
+)
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     SourceAccessMethod,
     SourceOperation,
@@ -36,6 +39,15 @@ class ApprovedUseRequest(StrictRequestModel):
     purpose: Annotated[str, Field(min_length=1, max_length=120)]
 
 
+class AuthoritativeFieldGrantRequest(StrictRequestModel):
+    """One category-specific field that this source is reviewed to authoritatively publish."""
+
+    category: Annotated[str, Field(min_length=1, max_length=80)]
+    field_path: Annotated[str, Field(min_length=1, max_length=160)]
+    basis: FieldAuthorityBasis
+    basis_reference: Annotated[str, Field(min_length=8, max_length=2048)]
+
+
 class ApproveSourceRequest(StrictRequestModel):
     """Approval must enumerate every permitted tuple and cite reviewed policy."""
 
@@ -43,6 +55,9 @@ class ApproveSourceRequest(StrictRequestModel):
     approved_hosts: Annotated[
         list[Annotated[str, Field(min_length=3, max_length=253)]], Field(max_length=100)
     ] = Field(default_factory=list)
+    authoritative_fields: Annotated[list[AuthoritativeFieldGrantRequest], Field(max_length=250)] = (
+        Field(default_factory=list)
+    )
     policy_reference: Annotated[str, Field(min_length=1, max_length=2048)]
     policy_version: Annotated[str, Field(min_length=1, max_length=120)]
     change_reason: NonEmptyText
@@ -58,6 +73,12 @@ class ApproveSourceRequest(StrictRequestModel):
         )
         if requires_hosts and not self.approved_hosts:
             raise ValueError("PUBLIC_WEB_PAGE/FETCH_DETAILS approval requires approved_hosts.")
+        authority_keys = [
+            (item.category.casefold(), item.field_path, item.basis, item.basis_reference)
+            for item in self.authoritative_fields
+        ]
+        if len(set(authority_keys)) != len(authority_keys):
+            raise ValueError("authoritative_fields cannot contain duplicate declarations.")
         return self
 
 

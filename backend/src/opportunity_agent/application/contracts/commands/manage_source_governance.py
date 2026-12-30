@@ -10,6 +10,9 @@ from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_governance.value_objects.approved_scope import (
     ApprovedScope,
 )
+from opportunity_agent.domain.source_governance.value_objects.authoritative_field_grant import (
+    AuthoritativeFieldGrant,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +36,7 @@ class ApproveSourceCommand:
     change_reason: str
     review_due_at: datetime | None = None
     approved_hosts: frozenset[str] = frozenset()
+    authoritative_fields: frozenset[AuthoritativeFieldGrant] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

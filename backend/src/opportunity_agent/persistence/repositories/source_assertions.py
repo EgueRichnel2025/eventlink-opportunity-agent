@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import and_, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from opportunity_agent.domain.assertions import (
@@ -15,6 +15,7 @@ from opportunity_agent.domain.assertions import (
     EvidenceLocatorKind,
     ExtractedAssertion,
     FieldAssertionAssessment,
+    SourceFieldAssessment,
 )
 from opportunity_agent.domain.assertions.entities.extracted_assertion import AssertionValue
 from opportunity_agent.domain.matching.entities.match_resolution_evidence_change import (
@@ -458,6 +459,292 @@ class SqlAlchemySourceAssertionRepository:
             raise PersistenceMappingError(
                 "Stored source field assessments cannot be reconstructed."
             ) from error
+
+    async def list_source_field_assessments(
+        self,
+        *,
+        source_item_id: EntityId,
+        source_item_version: int,
+        analyzer_version: str,
+        prompt_version: str,
+        schema_version: str,
+    ) -> tuple[SourceFieldAssessment, ...]:
+        """Return source-field outcomes with their persisted extraction timestamps."""
+        predicate = self._batch_predicate(
+            source_item_id=source_item_id,
+            source_item_version=source_item_version,
+            analyzer_version=analyzer_version,
+            prompt_version=prompt_version,
+            schema_version=schema_version,
+        )
+        metadata_result = await self._session.execute(
+            select(SourceFieldAssessmentModel)
+            .where(*predicate)
+            .order_by(SourceFieldAssessmentModel.field_path)
+        )
+        metadata = tuple(metadata_result.scalars().all())
+        if not metadata:
+            return ()
+        assessments = await self.list_assessments(
+            source_item_id=source_item_id,
+            source_item_version=source_item_version,
+            analyzer_version=analyzer_version,
+            prompt_version=prompt_version,
+            schema_version=schema_version,
+        )
+        by_path = {item.field_path: item for item in assessments}
+        if set(by_path) != {item.field_path for item in metadata}:
+            raise PersistenceMappingError(
+                "Stored extraction batch metadata does not match its field outcomes."
+            )
+        try:
+            return tuple(
+                SourceFieldAssessment(
+                    source_item_id=source_item_id,
+                    source_item_version=source_item_version,
+                    analyzer_version=analyzer_version,
+                    prompt_version=prompt_version,
+                    schema_version=schema_version,
+                    assessed_at=model.assessed_at,
+                    assessment=by_path[model.field_path],
+                )
+                for model in metadata
+            )
+        except (DomainError, TypeError, ValueError) as error:
+            raise PersistenceMappingError(
+                "Stored source-field assessment batch cannot be reconstructed."
+            ) from error
+
+    async def list_field_assessments_by_assertion_ids(
+        self,
+        assertion_ids: tuple[EntityId, ...],
+    ) -> tuple[SourceFieldAssessment, ...]:
+        """Read complete field outcomes for each exact extraction batch referenced."""
+        identifiers = tuple(dict.fromkeys(_uuid(item) for item in assertion_ids))
+        if not identifiers:
+            return ()
+
+        referenced_result = await self._session.execute(
+            select(ExtractedAssertionModel)
+            .where(ExtractedAssertionModel.assertion_id.in_(identifiers))
+            .order_by(ExtractedAssertionModel.assertion_id)
+        )
+        referenced_models = tuple(referenced_result.scalars().all())
+        referenced_by_id = {model.assertion_id: model for model in referenced_models}
+        missing = set(identifiers).difference(referenced_by_id)
+        if missing:
+            raise PersistenceMappingError(
+                "A field assessment references an extracted assertion missing from storage."
+            )
+
+        batch_keys = tuple(
+            dict.fromkeys(
+                (
+                    model.source_item_id,
+                    model.source_item_version,
+                    model.analyzer_version,
+                    model.prompt_version,
+                    model.schema_version,
+                )
+                for model in (referenced_by_id[identifier] for identifier in identifiers)
+            )
+        )
+
+        assessment_predicates = [
+            and_(
+                SourceFieldAssessmentModel.source_item_id == source_item_id,
+                SourceFieldAssessmentModel.source_item_version == source_item_version,
+                SourceFieldAssessmentModel.analyzer_version == analyzer_version,
+                SourceFieldAssessmentModel.prompt_version == prompt_version,
+                SourceFieldAssessmentModel.schema_version == schema_version,
+            )
+            for (
+                source_item_id,
+                source_item_version,
+                analyzer_version,
+                prompt_version,
+                schema_version,
+            ) in batch_keys
+        ]
+        assertion_predicates = [
+            and_(
+                ExtractedAssertionModel.source_item_id == source_item_id,
+                ExtractedAssertionModel.source_item_version == source_item_version,
+                ExtractedAssertionModel.analyzer_version == analyzer_version,
+                ExtractedAssertionModel.prompt_version == prompt_version,
+                ExtractedAssertionModel.schema_version == schema_version,
+            )
+            for (
+                source_item_id,
+                source_item_version,
+                analyzer_version,
+                prompt_version,
+                schema_version,
+            ) in batch_keys
+        ]
+
+        assessment_result = await self._session.execute(
+            select(SourceFieldAssessmentModel)
+            .where(or_(*assessment_predicates))
+            .order_by(
+                SourceFieldAssessmentModel.source_item_id,
+                SourceFieldAssessmentModel.source_item_version,
+                SourceFieldAssessmentModel.analyzer_version,
+                SourceFieldAssessmentModel.prompt_version,
+                SourceFieldAssessmentModel.schema_version,
+                SourceFieldAssessmentModel.field_path,
+            )
+        )
+        assessment_models = tuple(assessment_result.scalars().all())
+
+        assertion_result = await self._session.execute(
+            select(ExtractedAssertionModel)
+            .where(or_(*assertion_predicates))
+            .order_by(
+                ExtractedAssertionModel.source_item_id,
+                ExtractedAssertionModel.source_item_version,
+                ExtractedAssertionModel.analyzer_version,
+                ExtractedAssertionModel.prompt_version,
+                ExtractedAssertionModel.schema_version,
+                ExtractedAssertionModel.field_path,
+                ExtractedAssertionModel.assertion_id,
+            )
+        )
+        assertion_models = tuple(assertion_result.scalars().all())
+        assertion_ids_for_evidence = tuple(model.assertion_id for model in assertion_models)
+        evidence_by_assertion: dict[UUID, list[Evidence]] = {
+            identifier: [] for identifier in assertion_ids_for_evidence
+        }
+        if assertion_ids_for_evidence:
+            evidence_result = await self._session.execute(
+                select(ExtractedAssertionEvidenceModel, SourceEvidenceModel)
+                .join(
+                    SourceEvidenceModel,
+                    ExtractedAssertionEvidenceModel.evidence_id == SourceEvidenceModel.evidence_id,
+                )
+                .where(ExtractedAssertionEvidenceModel.assertion_id.in_(assertion_ids_for_evidence))
+                .order_by(
+                    ExtractedAssertionEvidenceModel.assertion_id,
+                    SourceEvidenceModel.captured_at,
+                    SourceEvidenceModel.evidence_id,
+                )
+            )
+            for link_model, evidence_model in evidence_result.all():
+                evidence_by_assertion[link_model.assertion_id].append(
+                    _evidence_from_model(evidence_model)
+                )
+
+        assertions_by_batch_and_field: dict[
+            tuple[UUID, int, str, str, str], dict[str, list[ExtractedAssertion]]
+        ] = {}
+        for model in assertion_models:
+            batch_key = (
+                model.source_item_id,
+                model.source_item_version,
+                model.analyzer_version,
+                model.prompt_version,
+                model.schema_version,
+            )
+            assertion = _assertion_from_model(
+                model, tuple(evidence_by_assertion[model.assertion_id])
+            )
+            assertions_by_batch_and_field.setdefault(batch_key, {}).setdefault(
+                model.field_path, []
+            ).append(assertion)
+
+        assessments_by_batch: dict[tuple[UUID, int, str, str, str], list[SourceFieldAssessment]] = {
+            key: [] for key in batch_keys
+        }
+        try:
+            for model in assessment_models:
+                batch_key = (
+                    model.source_item_id,
+                    model.source_item_version,
+                    model.analyzer_version,
+                    model.prompt_version,
+                    model.schema_version,
+                )
+                field_assessment = FieldAssertionAssessment(
+                    field_path=model.field_path,
+                    status=AssertionStatus(model.status),
+                    assertions=tuple(
+                        assertions_by_batch_and_field.get(batch_key, {}).get(model.field_path, ())
+                    ),
+                    reason=model.reason,
+                )
+                assessments_by_batch[batch_key].append(
+                    SourceFieldAssessment(
+                        source_item_id=EntityId(model.source_item_id),
+                        source_item_version=model.source_item_version,
+                        analyzer_version=model.analyzer_version,
+                        prompt_version=model.prompt_version,
+                        schema_version=model.schema_version,
+                        assessed_at=model.assessed_at,
+                        assessment=field_assessment,
+                    )
+                )
+            return tuple(
+                assessment
+                for batch_key in batch_keys
+                for assessment in assessments_by_batch[batch_key]
+            )
+        except (DomainError, TypeError, ValueError) as error:
+            raise PersistenceMappingError(
+                "Stored versioned source field assessments cannot be reconstructed."
+            ) from error
+
+    async def list_assertions_by_ids(
+        self,
+        assertion_ids: tuple[EntityId, ...],
+    ) -> tuple[ExtractedAssertion, ...]:
+        """Read exact immutable assertions and their evidence by stable identifiers."""
+        identifiers = tuple(dict.fromkeys(_uuid(item) for item in assertion_ids))
+        if not identifiers:
+            return ()
+        assertion_result = await self._session.execute(
+            select(ExtractedAssertionModel)
+            .where(ExtractedAssertionModel.assertion_id.in_(identifiers))
+            .order_by(ExtractedAssertionModel.assertion_id)
+        )
+        assertion_models = tuple(assertion_result.scalars().all())
+        evidence_by_assertion: dict[UUID, list[Evidence]] = {
+            model.assertion_id: [] for model in assertion_models
+        }
+        if assertion_models:
+            evidence_result = await self._session.execute(
+                select(ExtractedAssertionEvidenceModel, SourceEvidenceModel)
+                .join(
+                    SourceEvidenceModel,
+                    ExtractedAssertionEvidenceModel.evidence_id == SourceEvidenceModel.evidence_id,
+                )
+                .where(
+                    ExtractedAssertionEvidenceModel.assertion_id.in_(
+                        tuple(model.assertion_id for model in assertion_models)
+                    )
+                )
+                .order_by(
+                    ExtractedAssertionEvidenceModel.assertion_id,
+                    SourceEvidenceModel.captured_at,
+                    SourceEvidenceModel.evidence_id,
+                )
+            )
+            for link_model, evidence_model in evidence_result.all():
+                evidence_by_assertion[link_model.assertion_id].append(
+                    _evidence_from_model(evidence_model)
+                )
+        mapped = {
+            model.assertion_id: _assertion_from_model(
+                model,
+                tuple(evidence_by_assertion[model.assertion_id]),
+            )
+            for model in assertion_models
+        }
+        missing = set(identifiers).difference(mapped)
+        if missing:
+            raise PersistenceMappingError(
+                "A referenced extracted assertion is missing from persistent storage."
+            )
+        return tuple(mapped[identifier] for identifier in identifiers)
 
 
 __all__ = ["SqlAlchemySourceAssertionRepository"]

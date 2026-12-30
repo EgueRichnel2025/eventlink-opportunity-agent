@@ -24,6 +24,10 @@ from opportunity_agent.domain.source_governance.value_objects.approved_scope imp
     ApprovedScope,
     ApprovedUse,
 )
+from opportunity_agent.domain.source_governance.value_objects.authoritative_field_grant import (
+    AuthoritativeFieldGrant,
+    FieldAuthorityBasis,
+)
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
     OperationalStatus,
@@ -110,6 +114,62 @@ def _scope_from_json(value: object) -> ApprovedScope | None:
         raise PersistenceMappingError("Stored approved scope is invalid.") from error
 
 
+def _authoritative_fields_to_json(
+    grants: frozenset[AuthoritativeFieldGrant],
+) -> list[dict[str, str]]:
+    """Serialize reviewed category/field authority declarations deterministically."""
+    return [
+        {
+            "category": grant.category,
+            "field_path": grant.field_path,
+            "basis": grant.basis.value,
+            "basis_reference": grant.basis_reference,
+        }
+        for grant in sorted(
+            grants,
+            key=lambda item: (
+                item.category,
+                item.field_path,
+                item.basis.value,
+                item.basis_reference,
+            ),
+        )
+    ]
+
+
+def _authoritative_fields_from_json(value: object) -> frozenset[AuthoritativeFieldGrant]:
+    """Restore only exact, documented, category-specific authority declarations."""
+    if not isinstance(value, list):
+        raise PersistenceMappingError("Stored authoritative fields must be a JSON array.")
+    grants: list[AuthoritativeFieldGrant] = []
+    expected_keys = {"category", "field_path", "basis", "basis_reference"}
+    for entry in cast(list[object], value):
+        if not isinstance(entry, dict):
+            raise PersistenceMappingError("Stored authoritative field has an invalid shape.")
+        payload = cast(dict[str, object], entry)
+        if set(payload) != expected_keys or any(
+            type(payload.get(key)) is not str for key in expected_keys
+        ):
+            raise PersistenceMappingError("Stored authoritative field has an invalid shape.")
+        try:
+            grants.append(
+                AuthoritativeFieldGrant(
+                    category=cast(str, payload["category"]),
+                    field_path=cast(str, payload["field_path"]),
+                    basis=FieldAuthorityBasis(cast(str, payload["basis"])),
+                    basis_reference=cast(str, payload["basis_reference"]),
+                )
+            )
+        except (DomainError, TypeError, ValueError) as error:
+            raise PersistenceMappingError(
+                "Stored authoritative field declaration is invalid."
+            ) from error
+    normalized = frozenset(grants)
+    if len(normalized) != len(grants):
+        raise PersistenceMappingError("Stored authoritative field declarations contain duplicates.")
+    return normalized
+
+
 def _approved_hosts_to_json(hosts: frozenset[str]) -> list[str]:
     """Return normalized exact hosts in deterministic order."""
     return sorted(hosts)
@@ -145,6 +205,7 @@ def _authorization_revision_to_model(
         source_name=authorization.source_name,
         approved_scope=_scope_to_json(authorization.approved_scope),
         approved_hosts=_approved_hosts_to_json(authorization.approved_hosts),
+        authoritative_fields=_authoritative_fields_to_json(authorization.authoritative_fields),
         policy_reference=authorization.policy_reference,
         policy_version=authorization.policy_version,
         reviewed_at=authorization.reviewed_at,
@@ -177,6 +238,7 @@ def source_authorization_revision_from_models(
             governance_status=GovernanceStatus(version.governance_status),
             approved_scope=_scope_from_json(version.approved_scope),
             approved_hosts=_approved_hosts_from_json(version.approved_hosts),
+            authoritative_fields=_authoritative_fields_from_json(version.authoritative_fields),
             policy_reference=version.policy_reference,
             policy_version=version.policy_version,
             reviewed_at=version.reviewed_at,

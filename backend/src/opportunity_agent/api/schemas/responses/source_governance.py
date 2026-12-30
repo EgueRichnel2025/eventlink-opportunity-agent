@@ -5,6 +5,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from opportunity_agent.domain.source_governance.value_objects.authoritative_field_grant import (
+    FieldAuthorityBasis,
+)
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     GovernanceStatus,
     OperationalStatus,
@@ -28,6 +31,15 @@ class ApprovedUseResponse(SourceGovernanceResponseModel):
     purpose: str
 
 
+class AuthoritativeFieldGrantResponse(SourceGovernanceResponseModel):
+    """Reviewed source authority for one category and normalized fact field."""
+
+    category: str
+    field_path: str
+    basis: FieldAuthorityBasis
+    basis_reference: str
+
+
 class SourceGovernanceRevisionResponse(SourceGovernanceResponseModel):
     """Persisted decision snapshot returned after an administrative transition."""
 
@@ -40,6 +52,7 @@ class SourceGovernanceRevisionResponse(SourceGovernanceResponseModel):
     change_reason: str
     approved_uses: list[ApprovedUseResponse] | None
     approved_hosts: list[str]
+    authoritative_fields: list[AuthoritativeFieldGrantResponse]
     policy_reference: str | None
     policy_version: str | None
     reviewed_at: datetime | None

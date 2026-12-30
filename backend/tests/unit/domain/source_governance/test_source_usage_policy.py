@@ -158,6 +158,7 @@ def test_source_must_be_technically_enabled() -> None:
     ):
         decision = evaluate(approved_source(), operational_status=status)
         assert decision.denial_reason is UsageDenialReason.SOURCE_NOT_OPERATIONAL
+        assert decision.operational_status is status
 
 
 def test_expired_review_blocks_new_usage() -> None:
@@ -320,19 +321,22 @@ def test_discovery_requires_an_enabled_operational_status() -> None:
     )
 
     assert decision.denial_reason is UsageDenialReason.SOURCE_NOT_OPERATIONAL
+    assert decision.operational_status is None
 
 
-def test_approved_discovery_scope_allows_only_a_minimal_initial_health_probe() -> None:
+def test_approved_discovery_scope_allows_bounded_recovery_health_probes() -> None:
     source = approved_source()
-    decision = evaluate(source, operational_status=None, is_health_probe=True)
-
-    assert decision.allowed
 
     for status in (
+        None,
+        OperationalStatus.DEGRADED,
         OperationalStatus.RATE_LIMITED,
-        OperationalStatus.AUTH_REQUIRED,
-        OperationalStatus.DISABLED,
+        OperationalStatus.UNAVAILABLE,
     ):
+        decision = evaluate(source, operational_status=status, is_health_probe=True)
+        assert decision.allowed
+
+    for status in (OperationalStatus.AUTH_REQUIRED, OperationalStatus.DISABLED):
         blocked = evaluate(source, operational_status=status, is_health_probe=True)
         assert blocked.denial_reason is UsageDenialReason.SOURCE_NOT_OPERATIONAL
 
