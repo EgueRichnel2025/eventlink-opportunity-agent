@@ -1,0 +1,88 @@
+# Akin official-page inspection
+
+## Purpose
+
+Akin can discover candidate pages through a search provider, but search-provider
+snippets are not treated as source evidence. The internal inspection route lets
+Akin request a bounded read of a candidate official provider page and receive
+only explicitly labelled, source-attributed facts.
+
+This workflow is category-neutral: it is not tied to scholarships, training,
+internships, or one named programme. The deterministic extractor covers organizer,
+application deadline and URL, eligible countries, eligibility description and age,
+study level, funding, location, duration, programme content and dates, required
+application documents, and contact details. French and English labels are supported.
+
+## Internal API
+
+POST /api/v1/official-pages/inspect-for-akin
+
+The caller supplies only page_url. The endpoint:
+
+1. Requires the existing Opportunity Agent service bearer token.
+2. Validates the HTTPS URL and resolves its exact hostname against
+   OFFICIAL_OPPORTUNITY_PROVIDERS.
+3. Resolves the operator-controlled source ID server-side; callers cannot choose
+   a source ID, hostname, purpose, or access method.
+4. Preflights the exact PUBLIC_WEB_PAGE / text/html /
+   opportunity_official_provider_verification scopes for FETCH_DETAILS,
+   ANALYZE_CONTENT, and STORE_CONTENT before the first network request.
+5. Uses the bounded official page fetcher and deterministic fact extractor.
+6. Returns field values with the visible quote, source URL, observation time,
+   and page-local locator.
+
+A missing provider mapping returns 404; a governance denial returns 403.
+No HTTP request is made before the hostname mapping and the three usage scopes
+have passed. Redirects remain disallowed by the existing fetcher.
+
+## Data handling
+
+The endpoint does not persist raw HTML or full visible page text. It returns a
+bounded set of extracted facts and source attribution. Akin retains those facts
+in its normal result/conversation workflow only when the caller is permitted to
+use the page for STORE_CONTENT. Unknown or conflicting fields remain missing
+or conflicting; they are never filled by title inference or model guesses.
+
+The separate RSS review workflow remains unchanged. RSS-feed permissions are
+not reused to authorize an organizer's website.
+
+## Operator activation
+
+The provider mapping is operator-managed and exact-host only. Its environment
+setting is OFFICIAL_OPPORTUNITY_PROVIDERS, containing JSON objects with
+source_id and hostname fields, for example:
+
+    [
+      {
+        "source_id": "<registered-and-reviewed-source-uuid>",
+        "hostname": "<exact-approved-hostname>"
+      }
+    ]
+
+Registration and hostname mapping do not grant any usage permission. The source
+owner must separately approve all three required operations for the exact
+PUBLIC_WEB_PAGE, text/html, and
+opportunity_official_provider_verification tuple. Do not copy an RSS grant or
+a search-provider grant to an official website.
+
+Akin's call site is separately feature-gated by
+OPPORTUNITY_AGENT_OFFICIAL_PAGE_INSPECTION_ENABLED (default false). Keep it
+disabled until the provider mappings and all three grants have been reviewed
+and approved. No provider host or grant is enabled by this code change.
+
+## Docker Compose configuration
+
+The API service receives `OFFICIAL_OPPORTUNITY_PROVIDERS` from the private
+project `.env` file. The template defaults this setting to an empty JSON array;
+therefore no hostname is authorized by configuration in a fresh or existing
+installation. Add a binding only after the exact official host is reviewed and
+the matching registered source has all three required scopes. Do not put a
+search-provider source ID in this setting.
+
+## Query-time limits
+
+Akin inspects at most three unique, ranked Tavily-discovered URLs per turn.
+Other discovery providers remain link-only. An unregistered host, missing scope,
+unavailable service, or invalid response leaves the candidate as
+WEB_LINK_ONLY; only a successful official-page response promotes it to
+OFFICIAL_PAGE_INSPECTED.
