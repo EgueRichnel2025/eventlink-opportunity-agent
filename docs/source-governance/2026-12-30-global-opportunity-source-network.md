@@ -86,6 +86,7 @@ Ces sites augmentent la diversité des pistes. Ils ne remplacent jamais l'organi
 |---|---|---|
 | The Opportunity Hub (Africa No Filter) | https://opportunity.africanofilter.org/ | Répertoire et agrégateur panafricain, jobs, grants, fellowships, scholarships, training, réseaux ; annuaire de 199 plateformes. |
 | Opportunities for Africans | https://www.opportunitiesforafricans.com/ | Bourses, fellowships, stages, emplois, concours, subventions et formations. |
+| LeBoursier | https://leboursier.net/bourses/ | Répertoire francophone de bourses et appels à candidatures, avec guides de préparation ; chaque offre doit être contrôlée auprès de son organisme financeur. |
 | Opportunities for Youth | https://opportunitiesforyouth.org/ | Bourses, emplois, appels à projets, grants, stages, fellowships, conférences, volontariat. |
 | Opportunity Desk | https://opportunitydesk.org/ | Bourses, fellowships, stages, emploi, formation, concours et appels. |
 | After School Africa | https://www.afterschoolafrica.com/ | Bourses, admissions, stages, programmes jeunesse, formations et entrepreneuriat. |
@@ -177,6 +178,7 @@ Ces domaines sont des candidats de recherche, pas une affirmation que chaque pla
 | OpenWHO | https://openwho.org/ | Cours et ressources santé publique / urgences. |
 | Kaya / Humanitarian Leadership Academy | https://kayaconnect.org/ | Cours et formation humanitaire. |
 | Coursera | https://www.coursera.org/ | Cours, parcours et possibilités d'aide financière selon programme. |
+| DataCamp | https://www.datacamp.com/ | Cours interactifs, parcours de compétences, projets et certifications en data, programmation et IA ; vérifier le tarif, l'accès gratuit et les conditions du certificat. |
 | edX | https://www.edx.org/ | Cours, programmes universitaires et certificats ; aide financière variable. |
 | FUN MOOC | https://www.fun-mooc.fr/ | Cours en ligne francophones. |
 
@@ -371,6 +373,9 @@ Ces portails élargissent les recherches au-delà des grands agrégateurs. Les d
 6. Les portails d'annonces, les médias et les réseaux sociaux sont des sources de découverte ; retrouver l'organisateur, le formulaire officiel et le calendrier.
 7. Les résultats provenant de sources non validées restent NON_VERIFIES. Un domaine ajouté à ce registre ne doit pas déclencher de crawl, de scraping, d'accès RSS/API ou de stockage sans examen distinct des conditions d'utilisation et des droits.
 8. Akin ne doit pas prétendre que la liste est exhaustive. Le registre est maintenu en expansion, les doublons et domaines morts sont traités périodiquement, et les sources utiles sont qualifiées par qualité/récence/zone/catégorie.
+9. Une requête qui combine le Bénin avec un secteur (climat, agriculture, journalisme, volontariat, etc.) doit conserver les principaux relais béninois en plus du paquet sectoriel. La priorité sectorielle ne doit pas faire disparaître les sources locales pertinentes.
+10. Distinguer systématiquement le lieu du programme, la nationalité du public visé et la liste des nationalités admissibles. Une annonce située dans un autre pays ne doit pas être exclue pour ce seul motif ; une nationalité étrangère citée dans le titre reste un signal à vérifier, tandis qu'une restriction explicite ("only", "reserved for", "uniquement", "réservé à") peut justifier l'exclusion. Une liste de pays éligibles ou une phrase explicite d'admissibilité prime sur les indices de lieu.
+11. Séparer la date de publication, la date d'ouverture des candidatures, la date limite et les dates de déroulement du programme. Une échéance future sans date d'ouverture ni statut explicite ne prouve pas que les candidatures sont déjà ouvertes ; une date d'ouverture future doit être signalée comme « à venir ». Ne déclarer une annonce clôturée qu'à partir d'un statut explicite ou d'une échéance passée clairement attribuée à la candidature ; une année de cohorte seule ne suffit pas. Ne qualifier les candidatures de continues/rolling que si la source le dit explicitement. Respecter le format documenté du fournisseur (notamment MM/DD/YYYY pour Grants.gov) et n'interpréter une date numérique jour/mois que lorsqu'elle est non ambiguë. Une date déduite uniquement du titre reste un indice de titre, pas une vérification de la page officielle.
 
 ## Références complémentaires de cette vague
 
