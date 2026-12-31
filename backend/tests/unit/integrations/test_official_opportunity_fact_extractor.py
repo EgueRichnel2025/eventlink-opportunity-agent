@@ -107,11 +107,198 @@ def test_extracts_only_explicitly_labelled_provider_facts() -> None:
     )
     assert by_path["opportunity.study_level"].value == "Undergraduate and postgraduate"
     assert by_path["funding.description"].value == "Full tuition and a monthly living stipend"
-    assert all(item.status is AssertionStatus.EXPLICIT for item in assessments)
+    assert all(
+        by_path[field].status is AssertionStatus.EXPLICIT
+        for field in (
+            "opportunity.organizer",
+            "application.deadline",
+            "application.url",
+            "eligibility.countries",
+            "eligibility.description",
+            "opportunity.study_level",
+            "funding.description",
+        )
+    )
     fact = by_path["application.deadline"].facts[0]
     assert fact.source_url == snapshot.final_url
     assert "Application deadline" in fact.quote
     assert fact.observed_at == snapshot.fetched_at
+
+
+def test_extracts_french_official_page_labels_and_dates() -> None:
+    snapshot = page(
+        "Organisé par : Fondation Vallet. "
+        "Ouverture des candidatures : 1er juin 2026. "
+        "Date limite de candidature : 30 juin 2026. "
+        "Pays éligibles : Bénin, Togo et Sénégal. "
+        "Conditions d’admission : Être élève en Terminale scientifique. "
+        "Niveau d’études : Lycée ou université. "
+        "Financement : Prise en charge complète des frais de participation. "
+        "Lieu : Godomey (Bénin Excellence Ayimèvo) pour les seniors. "
+        "Durée : 4 semaines. "
+        "Contenu de la formation : 25 % de cours théoriques et 75 % d’ateliers pratiques. "
+        "Dates du programme : du 20 juillet au 14 août 2026. "
+        "Tranche d’âge : 15 à 25 ans. "
+        "Pièces à fournir : CV et relevés de notes. "
+        "Contact : eeia@beninexcellence.org.",
+        links=(("Déposer sa candidature", "https://apply.provider.example/form"),),
+    )
+
+    assessments = OfficialOpportunityFactExtractor().extract(snapshot)
+    by_path = {item.field_path: item for item in assessments}
+
+    assert by_path["opportunity.organizer"].value == "Fondation Vallet"
+    assert by_path["application.opening_date"].value == "1er juin 2026"
+    assert by_path["application.deadline"].value == date(2026, 6, 30)
+    assert by_path["application.url"].value == "https://apply.provider.example/form"
+    assert by_path["eligibility.countries"].value == "Bénin, Togo et Sénégal"
+    assert by_path["eligibility.description"].value == ("Être élève en Terminale scientifique")
+    assert by_path["opportunity.study_level"].value == "Lycée ou université"
+    assert by_path["funding.description"].value == (
+        "Prise en charge complète des frais de participation"
+    )
+    assert by_path["opportunity.location"].value == (
+        "Godomey (Bénin Excellence Ayimèvo) pour les seniors"
+    )
+    assert by_path["opportunity.duration"].value == "4 semaines"
+    assert by_path["opportunity.description"].value == (
+        "25 % de cours théoriques et 75 % d’ateliers pratiques"
+    )
+    assert by_path["opportunity.dates"].value == "du 20 juillet au 14 août 2026"
+    assert by_path["eligibility.age"].value == "15 à 25 ans"
+    assert by_path["application.requirements"].value == "CV et relevés de notes"
+    assert by_path["contact.details"].value == "eeia@beninexcellence.org"
+    assert all(
+        by_path[field].status is AssertionStatus.EXPLICIT
+        for field in (
+            "opportunity.organizer",
+            "application.opening_date",
+            "application.deadline",
+            "application.url",
+            "eligibility.countries",
+            "eligibility.description",
+            "opportunity.study_level",
+            "funding.description",
+            "opportunity.location",
+            "opportunity.duration",
+            "opportunity.description",
+            "opportunity.dates",
+            "eligibility.age",
+            "application.requirements",
+            "contact.details",
+        )
+    )
+
+
+def test_separates_application_opening_from_programme_and_cohort_dates() -> None:
+    snapshot = page(
+        "Application opening date: 1 June 2027. "
+        "Application deadline: 30 June 2027. "
+        "Program start date: 20 July 2027. "
+        "Program end date: 14 August 2027. "
+        "Cohort dates: September 2027 to June 2028. "
+        "Programme dates: 20 July to 14 August 2027."
+    )
+
+    assessments = OfficialOpportunityFactExtractor().extract(snapshot)
+    by_path = {item.field_path: item for item in assessments}
+
+    assert by_path["application.opening_date"].value == "1 June 2027"
+    assert by_path["application.deadline"].value == date(2027, 6, 30)
+    assert by_path["opportunity.program_start_date"].value == "20 July 2027"
+    assert by_path["opportunity.program_end_date"].value == "14 August 2027"
+    assert by_path["opportunity.cohort_dates"].value == "September 2027 to June 2028"
+    assert by_path["opportunity.dates"].value == "20 July to 14 August 2027"
+    assert all(
+        by_path[path].status is AssertionStatus.EXPLICIT
+        for path in (
+            "application.opening_date",
+            "application.deadline",
+            "opportunity.program_start_date",
+            "opportunity.program_end_date",
+            "opportunity.cohort_dates",
+            "opportunity.dates",
+        )
+    )
+
+
+def test_programme_and_cohort_dates_never_fill_an_application_deadline() -> None:
+    snapshot = page(
+        "Début du programme : 20 juillet 2027. "
+        "Fin du programme : 14 août 2027. "
+        "Période de la cohorte : septembre 2027 à juin 2028."
+    )
+
+    assessments = OfficialOpportunityFactExtractor().extract(snapshot)
+    by_path = {item.field_path: item for item in assessments}
+
+    assert by_path["opportunity.program_start_date"].value == "20 juillet 2027"
+    assert by_path["opportunity.program_end_date"].value == "14 août 2027"
+    assert by_path["opportunity.cohort_dates"].value == "septembre 2027 à juin 2028"
+    assert by_path["application.deadline"].status is AssertionStatus.MISSING
+    assert by_path["application.deadline"].facts == ()
+
+
+def test_extracts_required_documents_from_a_bounded_bullet_list() -> None:
+    snapshot = page(
+        "Programme: Summer research school.\n"
+        "Pièces à fournir :\n"
+        "- Un CV à jour\n"
+        "- Les relevés de notes\n"
+        "- Une lettre de motivation\n"
+        "Contact : admissions@example.org."
+    )
+
+    assessments = OfficialOpportunityFactExtractor().extract(snapshot)
+    by_path = {item.field_path: item for item in assessments}
+
+    assert by_path["application.requirements"].value == (
+        "Un CV à jour ; Les relevés de notes ; Une lettre de motivation"
+    )
+    assert by_path["contact.details"].value == "admissions@example.org"
+    assert "Pièces à fournir" in by_path["application.requirements"].facts[0].quote
+    assert "Contact" not in by_path["application.requirements"].facts[0].quote
+
+
+def test_extracts_inline_value_and_following_numbered_items_without_crossing_section() -> None:
+    snapshot = page(
+        "Documents à fournir : passeport valide\n"
+        "1. Diplôme ou attestation\n"
+        "2. Relevés de notes\n"
+        "Éligibilité : étudiants inscrits dans une université reconnue."
+    )
+
+    assessments = OfficialOpportunityFactExtractor().extract(snapshot)
+    by_path = {item.field_path: item for item in assessments}
+
+    assert by_path["application.requirements"].value == (
+        "passeport valide ; Diplôme ou attestation ; Relevés de notes"
+    )
+    assert by_path["eligibility.description"].value == (
+        "étudiants inscrits dans une université reconnue"
+    )
+
+
+def test_label_without_inline_or_bullet_value_remains_missing() -> None:
+    assessments = OfficialOpportunityFactExtractor().extract(
+        page("Pièces à fournir :\nLa procédure détaillée sera publiée ultérieurement.")
+    )
+    requirements = next(
+        item for item in assessments if item.field_path == "application.requirements"
+    )
+    assert requirements.status is AssertionStatus.MISSING
+
+
+def test_french_first_day_ordinal_is_parsed() -> None:
+    result = OfficialOpportunityFactExtractor().extract(page("Date limite : 1er février 2027."))
+    deadline = next(item for item in result if item.field_path == "application.deadline")
+    assert deadline.value == date(2027, 2, 1)
+
+
+def test_french_november_month_is_parsed() -> None:
+    result = OfficialOpportunityFactExtractor().extract(page("Date limite : 30 novembre 2026."))
+    deadline = next(item for item in result if item.field_path == "application.deadline")
+    assert deadline.value == date(2026, 11, 30)
 
 
 def test_labelled_funding_preserves_decimal_amounts() -> None:

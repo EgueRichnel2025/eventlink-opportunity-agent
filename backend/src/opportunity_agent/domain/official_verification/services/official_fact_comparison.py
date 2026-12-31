@@ -54,6 +54,19 @@ def _unique_assessments[AssessmentT: (FieldAssertionAssessment, OfficialPageFact
     return result
 
 
+_RSS_COMPARABLE_OFFICIAL_FIELDS = frozenset(
+    {
+        "opportunity.organizer",
+        "application.deadline",
+        "application.url",
+        "eligibility.countries",
+        "eligibility.description",
+        "opportunity.study_level",
+        "funding.description",
+    }
+)
+
+
 def compare_official_page_facts(
     rss_assessments: Sequence[FieldAssertionAssessment],
     official_assessments: Sequence[OfficialPageFactAssessment],
@@ -63,6 +76,10 @@ def compare_official_page_facts(
     official_by_path = _unique_assessments(official_assessments, "official-page")
     results: list[OfficialPageFactComparison] = []
     for field_path in sorted(set(rss_by_path) | set(official_by_path)):
+        # The RSS normalizer currently supplies only this field allowlist. Extra
+        # official-page facts are returned to Akin, not compared against absent RSS data.
+        if field_path not in _RSS_COMPARABLE_OFFICIAL_FIELDS:
+            continue
         rss = rss_by_path.get(field_path)
         official = official_by_path.get(field_path)
         if rss is None or official is None:

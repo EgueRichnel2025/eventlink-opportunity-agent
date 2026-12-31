@@ -108,12 +108,23 @@ class OfficialPageFact:
     def __post_init__(self) -> None:
         if self.field_path not in {
             "opportunity.organizer",
+            "application.opening_date",
             "application.deadline",
             "application.url",
             "eligibility.countries",
             "eligibility.description",
             "opportunity.study_level",
             "funding.description",
+            "opportunity.location",
+            "opportunity.duration",
+            "opportunity.description",
+            "opportunity.program_start_date",
+            "opportunity.program_end_date",
+            "opportunity.cohort_dates",
+            "opportunity.dates",
+            "eligibility.age",
+            "application.requirements",
+            "contact.details",
         }:
             raise InvalidValueObject("Unsupported official-page fact field path.")
         if type(self.value) is str and not self.value.strip():
@@ -144,12 +155,23 @@ class OfficialPageFactAssessment:
     def __post_init__(self) -> None:
         if self.field_path not in {
             "opportunity.organizer",
+            "application.opening_date",
             "application.deadline",
             "application.url",
             "eligibility.countries",
             "eligibility.description",
             "opportunity.study_level",
             "funding.description",
+            "opportunity.location",
+            "opportunity.duration",
+            "opportunity.description",
+            "opportunity.program_start_date",
+            "opportunity.program_end_date",
+            "opportunity.cohort_dates",
+            "opportunity.dates",
+            "eligibility.age",
+            "application.requirements",
+            "contact.details",
         }:
             raise InvalidValueObject("Unsupported official-page assessment field path.")
         if type(self.status) is not AssertionStatus or self.status not in {
