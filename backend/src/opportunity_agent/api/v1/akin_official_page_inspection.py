@@ -1,0 +1,134 @@
+"""Authenticated, governed official-page inspection for Akin."""
+
+from datetime import date
+from typing import Annotated
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+
+from opportunity_agent.api.dependencies.opportunity_catalog import (
+    require_opportunity_catalog_service_token,
+)
+from opportunity_agent.api.schemas.requests.akin_official_page_inspection import (
+    AkinOfficialPageInspectionRequest,
+)
+from opportunity_agent.api.schemas.responses.akin_official_page_inspection import (
+    AkinOfficialPageFactResponse,
+    AkinOfficialPageFieldResponse,
+    AkinOfficialPageInspectionResponse,
+)
+from opportunity_agent.application.errors import SourceUsageDenied
+from opportunity_agent.application.use_cases.official_opportunity_verification import (
+    InspectOfficialPageForAkin,
+)
+from opportunity_agent.configuration import OfficialOpportunityReviewSettings
+from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.integrations.official_opportunity_page_fetcher import (
+    OfficialOpportunityPageFetcher,
+)
+
+router = APIRouter(prefix="/api/v1/official-pages", tags=["akin-official-pages"])
+
+
+def _service(request: Request) -> InspectOfficialPageForAkin:
+    service = getattr(request.app.state, "akin_official_page_inspection_service", None)
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Official-page inspection is not configured.",
+        )
+    return service
+
+
+def _provider_settings(request: Request) -> OfficialOpportunityReviewSettings:
+    settings = getattr(request.app.state, "official_opportunity_review_settings", None)
+    if settings is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Official provider allowlist is not configured.",
+        )
+    return settings
+
+
+ServiceDependency = Annotated[InspectOfficialPageForAkin, Depends(_service)]
+SettingsDependency = Annotated[OfficialOpportunityReviewSettings, Depends(_provider_settings)]
+
+
+@router.post(
+    "/inspect-for-akin",
+    response_model=AkinOfficialPageInspectionResponse,
+    dependencies=[Depends(require_opportunity_catalog_service_token)],
+)
+async def inspect_official_page_for_akin(
+    request: AkinOfficialPageInspectionRequest,
+    service: ServiceDependency,
+    provider_settings: SettingsDependency,
+) -> AkinOfficialPageInspectionResponse:
+    """Resolve URL host to one operator-approved provider and inspect only that page."""
+    try:
+        normalized_url = OfficialOpportunityPageFetcher.validate_url(request.page_url)
+        hostname = urlsplit(normalized_url).hostname
+    except (ValueError, TypeError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The official provider page URL is invalid.",
+        ) from error
+    if hostname is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The official provider page URL is invalid.",
+        )
+
+    provider = provider_settings.resolve_hostname(hostname)
+    if provider is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No official provider is configured for this exact hostname.",
+        )
+
+    try:
+        page, assessments = await service.execute(
+            source_id=EntityId(provider.source_id),
+            page_url=normalized_url,
+        )
+    except SourceUsageDenied as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The official provider has not approved all required page-use operations.",
+        ) from error
+    except (ValueError, TypeError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The official provider page could not be inspected.",
+        ) from error
+
+    return AkinOfficialPageInspectionResponse(
+        provider_source_id=str(provider.source_id),
+        page_title=page.title,
+        page_description=page.description,
+        page_url=page.final_url,
+        fetched_at=page.fetched_at,
+        fields=tuple(
+            AkinOfficialPageFieldResponse(
+                field_path=assessment.field_path,
+                status=assessment.status.value,
+                reason=assessment.reason,
+                facts=tuple(
+                    AkinOfficialPageFactResponse(
+                        value=fact.value.isoformat()
+                        if isinstance(fact.value, date)
+                        else str(fact.value),
+                        quote=fact.quote,
+                        source_url=fact.source_url,
+                        observed_at=fact.observed_at,
+                        locator=fact.locator,
+                    )
+                    for fact in assessment.facts
+                ),
+            )
+            for assessment in assessments
+        ),
+    )
+
+
+__all__ = ["router"]

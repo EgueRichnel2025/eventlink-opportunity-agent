@@ -3,8 +3,10 @@
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from opportunity_agent.api.v1 import akin_official_page_inspection_router
 from opportunity_agent.api.v1.admin import official_opportunity_page_review_router
 from opportunity_agent.application.use_cases.official_opportunity_verification import (
+    InspectOfficialPageForAkin,
     ReviewOfficialOpportunityPage,
 )
 from opportunity_agent.application.use_cases.source_governance.evaluate_source_usage import (
@@ -57,11 +59,17 @@ def install_official_opportunity_page_review_api(
         fact_extractor=OfficialOpportunityFactExtractor(),
     )
     app.state.official_opportunity_page_review_service = service
+    app.state.akin_official_page_inspection_service = InspectOfficialPageForAkin(
+        evaluate_source_usage=EvaluateSourceUsage(catalog_unit_of_work),
+        page_fetcher=page_fetcher,
+        fact_extractor=OfficialOpportunityFactExtractor(),
+    )
     app.state.official_opportunity_review_settings = provider_settings
     app.state.source_connector_settings = connector_settings
     app.router.on_shutdown.append(page_fetcher.aclose)
     if not getattr(app.state, "official_opportunity_page_review_router_installed", False):
         app.include_router(official_opportunity_page_review_router)
+        app.include_router(akin_official_page_inspection_router)
         app.state.official_opportunity_page_review_router_installed = True
     return service
 
