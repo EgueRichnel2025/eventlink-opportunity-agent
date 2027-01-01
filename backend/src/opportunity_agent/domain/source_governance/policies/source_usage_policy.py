@@ -93,7 +93,13 @@ class SourceUsagePolicy:
         ):
             permitted_initial_probe = (
                 is_health_probe
-                and operation is SourceOperation.DISCOVER
+                and (
+                    operation is SourceOperation.DISCOVER
+                    or (
+                        operation is SourceOperation.FETCH_DETAILS
+                        and method is SourceAccessMethod.PUBLIC_WEB_PAGE
+                    )
+                )
                 and operational_status
                 in {
                     None,

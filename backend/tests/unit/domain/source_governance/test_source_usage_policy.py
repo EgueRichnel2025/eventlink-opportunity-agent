@@ -341,6 +341,81 @@ def test_approved_discovery_scope_allows_bounded_recovery_health_probes() -> Non
         assert blocked.denial_reason is UsageDenialReason.SOURCE_NOT_OPERATIONAL
 
 
+def test_approved_public_page_scope_allows_only_an_exact_host_initial_fetch_probe() -> None:
+    scope = ApprovedScope(
+        uses=frozenset(
+            {
+                ApprovedUse(
+                    access_method=SourceAccessMethod.PUBLIC_WEB_PAGE,
+                    operation=SourceOperation.FETCH_DETAILS,
+                    content_type="text/html",
+                    purpose="opportunity_official_provider_verification",
+                ),
+                ApprovedUse(
+                    access_method=SourceAccessMethod.PUBLIC_WEB_PAGE,
+                    operation=SourceOperation.ANALYZE_CONTENT,
+                    content_type="text/html",
+                    purpose="opportunity_official_provider_verification",
+                ),
+                ApprovedUse(
+                    access_method=SourceAccessMethod.PUBLIC_WEB_PAGE,
+                    operation=SourceOperation.STORE_CONTENT,
+                    content_type="text/html",
+                    purpose="opportunity_official_provider_verification",
+                ),
+            }
+        )
+    )
+    source = SourceAuthorization.register("Official public page").approve(
+        scope=scope,
+        policy_reference="https://provider.example.test/terms",
+        policy_version="2026-12",
+        reviewed_at=NOW,
+        approved_hosts=frozenset({"provider.example.test"}),
+    )
+
+    allowed = SourceUsagePolicy.evaluate(
+        source,
+        source_id=source.source_id,
+        operational_status=None,
+        method=SourceAccessMethod.PUBLIC_WEB_PAGE,
+        operation=SourceOperation.FETCH_DETAILS,
+        content_type="text/html",
+        purpose="opportunity_official_provider_verification",
+        at=NOW,
+        is_health_probe=True,
+        destination_host="provider.example.test",
+    )
+    assert allowed.allowed
+
+    not_a_probe = SourceUsagePolicy.evaluate(
+        source,
+        source_id=source.source_id,
+        operational_status=None,
+        method=SourceAccessMethod.PUBLIC_WEB_PAGE,
+        operation=SourceOperation.FETCH_DETAILS,
+        content_type="text/html",
+        purpose="opportunity_official_provider_verification",
+        at=NOW,
+        destination_host="provider.example.test",
+    )
+    assert not_a_probe.denial_reason is UsageDenialReason.SOURCE_NOT_OPERATIONAL
+
+    wrong_host = SourceUsagePolicy.evaluate(
+        source,
+        source_id=source.source_id,
+        operational_status=None,
+        method=SourceAccessMethod.PUBLIC_WEB_PAGE,
+        operation=SourceOperation.FETCH_DETAILS,
+        content_type="text/html",
+        purpose="opportunity_official_provider_verification",
+        at=NOW,
+        is_health_probe=True,
+        destination_host="other.example.test",
+    )
+    assert wrong_host.denial_reason is UsageDenialReason.DESTINATION_HOST_NOT_APPROVED
+
+
 def test_missing_content_type_is_denied_without_guessing() -> None:
     source = approved_source()
     decision = SourceUsagePolicy.evaluate(

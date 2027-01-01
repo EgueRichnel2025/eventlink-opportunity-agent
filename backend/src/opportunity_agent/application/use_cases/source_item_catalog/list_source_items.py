@@ -38,19 +38,66 @@ class ListSourceItems:
             for source_id in query.source_ids:
                 revision = await transaction.source_authorizations.get_current(source_id)
                 operational = await transaction.source_operational_states.get_current(source_id)
-                decision = SourceUsagePolicy.evaluate(
-                    revision.authorization if revision is not None else None,
-                    source_id=source_id,
-                    operational_status=(operational.status if operational is not None else None),
-                    method=SourceAccessMethod.OFFICIAL_API,
-                    operation=SourceOperation.REDISTRIBUTE_CONTENT,
-                    content_type="application/json",
-                    purpose="opportunity_discovery",
-                    at=now,
+                authorization = revision.authorization if revision is not None else None
+                approved_uses = (
+                    tuple(
+                        use
+                        for use in authorization.approved_scope.uses
+                        if use.operation is SourceOperation.REDISTRIBUTE_CONTENT
+                        and use.purpose == "opportunity_discovery"
+                    )
+                    if authorization is not None and authorization.approved_scope is not None
+                    else ()
                 )
-                if decision.allowed:
+                source_decisions = tuple(
+                    SourceUsagePolicy.evaluate(
+                        authorization,
+                        source_id=source_id,
+                        operational_status=(
+                            operational.status if operational is not None else None
+                        ),
+                        method=use.access_method,
+                        operation=SourceOperation.REDISTRIBUTE_CONTENT,
+                        content_type=use.content_type,
+                        purpose=use.purpose,
+                        at=now,
+                    )
+                    for use in approved_uses
+                )
+                allowed = any(decision.allowed for decision in source_decisions)
+                if allowed:
                     authorized_source_ids.append(source_id)
                 elif first_denial is None:
+                    scope_uses = (
+                        tuple(authorization.approved_scope.uses)
+                        if authorization is not None and authorization.approved_scope is not None
+                        else ()
+                    )
+                    reference_use = (
+                        approved_uses[0]
+                        if approved_uses
+                        else (scope_uses[0] if scope_uses else None)
+                    )
+                    decision = SourceUsagePolicy.evaluate(
+                        authorization,
+                        source_id=source_id,
+                        operational_status=(
+                            operational.status if operational is not None else None
+                        ),
+                        method=(
+                            reference_use.access_method
+                            if reference_use is not None
+                            else SourceAccessMethod.PUBLIC_FEED
+                        ),
+                        operation=SourceOperation.REDISTRIBUTE_CONTENT,
+                        content_type=(
+                            reference_use.content_type
+                            if reference_use is not None
+                            else "application/rss+xml"
+                        ),
+                        purpose="opportunity_discovery",
+                        at=now,
+                    )
                     assert decision.denial_reason is not None
                     first_denial = SourceUsageDenied(
                         str(source_id),
