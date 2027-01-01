@@ -2,11 +2,12 @@
 
 import re
 
+_CURRENCY_CODES = "USD|EUR|GBP|XOF|FCFA|CFA|CAD|AUD|CHF|JPY|CNY|NGN|GHS|KES|ZAR"
 _CURRENCY_AMOUNT = re.compile(
-    r"(?:(?P<currency_before>USD|EUR|GBP|XOF|FCFA|CFA|CAD|AUD|CHF|JPY|CNY|NGN|GHS|KES|ZAR)\s*)?"
+    rf"(?:(?P<currency_before>{_CURRENCY_CODES})\s*)?"
     r"(?P<symbol>€|£|¥|\$)?\s*"
     r"(?P<amount>(?:\d{1,3}(?:[ ,]\d{3})+|\d+)(?:[.,]\d{1,2})?)"
-    r"\s*(?P<currency_after>USD|EUR|GBP|XOF|FCFA|CFA|CAD|AUD|CHF|JPY|CNY|NGN|GHS|KES|ZAR)?\b",
+    rf"\s*(?P<currency_after>{_CURRENCY_CODES})?\b",
     re.IGNORECASE,
 )
 _PERIOD = re.compile(
@@ -24,6 +25,20 @@ _NEGATION_SUFFIX = re.compile(
     r"\b(?:not covered|not provided|not included|excluded|unavailable|"
     r"non couvert(?:e|s)?|non pris(?:e)? en charge|pas pris(?:e)? en charge|"
     r"à la charge du candidat|a la charge du candidat|reste à la charge)\b",
+    re.IGNORECASE,
+)
+_AMOUNT_QUALIFIER_PREFIX = re.compile(
+    r"\b(?:up to|upto|maximum(?: of)?|max(?:imum)?|at least|minimum(?: of)?|"
+    r"from|starting at|à partir de|a partir de|"
+    r"min(?:imum)?|jusqu['’]à|au plus|au maximum|au moins|minimum de|maximum de)\s*$",
+    re.IGNORECASE,
+)
+_AMOUNT_RANGE_CONSTRUCTION = re.compile(
+    r"\b(?:between|from|entre|de)\b.{0,100}\b(?:and|to|et|à)\b",
+    re.IGNORECASE,
+)
+_AMOUNT_RANGE_SUFFIX = re.compile(
+    rf"^\s*(?:[-–—]|to\b|à\b|jusqu['’]à\b)\s*(?:{_CURRENCY_CODES}|€|£|¥|\$)?\s*\d",
     re.IGNORECASE,
 )
 _COST_OR_FEE = re.compile(
@@ -48,6 +63,25 @@ def _clause_context(text: str, start: int, end: int) -> str:
     return f"{before} {text[start:end]} {after}"
 
 
+def _amount_is_ambiguous(text: str, match: re.Match[str]) -> bool:
+    """Do not expose a bound or one endpoint of an amount range as an exact amount."""
+    delimiters = ";.:"
+    left = max(text.rfind(mark, 0, match.start()) for mark in delimiters) + 1
+    right_candidates = [text.find(mark, match.end()) for mark in delimiters]
+    right_candidates = [index for index in right_candidates if index >= 0]
+    right = min(right_candidates) if right_candidates else len(text)
+    clause = text[left:right]
+    relative_start = match.start() - left
+    relative_end = match.end() - left
+    prefix = clause[:relative_start]
+    suffix = clause[relative_end:]
+    if _AMOUNT_QUALIFIER_PREFIX.search(prefix[-80:]):
+        return True
+    if _AMOUNT_RANGE_CONSTRUCTION.search(clause):
+        return True
+    return bool(_AMOUNT_RANGE_SUFFIX.search(suffix))
+
+
 def _signal_is_negated(text: str, start: int, end: int) -> bool:
     """Check negation within the same short clause, not across distinct benefits."""
     prefix = text[max(0, start - 48) : start]
@@ -69,7 +103,7 @@ def compact_funding_fact_value(value: str) -> str | None:
         return None
 
     parts: list[str] = []
-    money = None
+    eligible_amounts = []
     for candidate in _CURRENCY_AMOUNT.finditer(clean):
         has_currency = bool(
             candidate.group("currency_before")
@@ -80,8 +114,12 @@ def compact_funding_fact_value(value: str) -> str | None:
             continue
         if _COST_OR_FEE.search(_clause_context(clean, candidate.start(), candidate.end())):
             continue
-        money = candidate
-        break
+        if _amount_is_ambiguous(clean, candidate):
+            continue
+        eligible_amounts.append(candidate)
+    # Two unrelated currency amounts cannot safely be labelled in a single compact
+    # value without preserving source prose, so omit both rather than guess.
+    money = eligible_amounts[0] if len(eligible_amounts) == 1 else None
     if money is not None:
         currency = (
             money.group("currency_before") or money.group("currency_after") or ""
