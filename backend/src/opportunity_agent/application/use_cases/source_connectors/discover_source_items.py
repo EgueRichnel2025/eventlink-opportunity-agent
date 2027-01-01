@@ -103,6 +103,7 @@ class DiscoverSourceItems:
                     keyword=command.keyword,
                     start_record_num=command.start_record_num,
                     previous_page_fingerprint=command.previous_page_fingerprint,
+                    cursor_token=command.cursor_token,
                     cursor_scope_id=command.cursor_scope_id,
                 )
             )

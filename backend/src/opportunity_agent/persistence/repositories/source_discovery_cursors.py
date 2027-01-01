@@ -31,6 +31,7 @@ def _from_model(model: SourceDiscoveryCursorModel) -> SourceDiscoveryCursor:
             last_page_size=model.last_page_size,
             last_page_fingerprint=model.last_page_fingerprint,
             updated_at=model.updated_at,
+            next_cursor_token=model.next_cursor_token,
         )
     except (TypeError, ValueError) as error:
         raise PersistenceMappingError(
@@ -61,6 +62,7 @@ class SqlAlchemySourceDiscoveryCursorRepository:
         cursor: SourceDiscoveryCursor,
         *,
         expected_start_record_num: int,
+        expected_cursor_token: str | None = None,
     ) -> None:
         if type(expected_start_record_num) is not int or expected_start_record_num < 0:
             raise PersistenceConcurrencyConflict("Expected discovery offset must be non-negative.")
@@ -72,9 +74,15 @@ class SqlAlchemySourceDiscoveryCursorRepository:
             "last_page_start_record_num": cursor.last_page_start_record_num,
             "last_page_size": cursor.last_page_size,
             "last_page_fingerprint": cursor.last_page_fingerprint,
+            "next_cursor_token": cursor.next_cursor_token,
             "updated_at": cursor.updated_at,
         }
         statement = insert(SourceDiscoveryCursorModel).values(**values)
+        token_match = (
+            SourceDiscoveryCursorModel.next_cursor_token.is_(None)
+            if expected_cursor_token is None
+            else SourceDiscoveryCursorModel.next_cursor_token == expected_cursor_token
+        )
         statement = statement.on_conflict_do_update(
             index_elements=[
                 SourceDiscoveryCursorModel.source_id,
@@ -85,7 +93,10 @@ class SqlAlchemySourceDiscoveryCursorRepository:
                 for key, value in values.items()
                 if key not in {"source_id", "query_fingerprint"}
             },
-            where=(SourceDiscoveryCursorModel.next_start_record_num == expected_start_record_num),
+            where=(
+                (SourceDiscoveryCursorModel.next_start_record_num == expected_start_record_num)
+                & token_match
+            ),
         ).returning(SourceDiscoveryCursorModel.source_id)
         result = await self._session.execute(statement)
         if result.scalar_one_or_none() is None:

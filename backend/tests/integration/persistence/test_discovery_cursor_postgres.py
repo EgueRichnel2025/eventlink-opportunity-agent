@@ -114,6 +114,7 @@ async def test_postgres_discovery_cursor_is_durable_and_compare_and_swap_protect
             last_page_size=10,
             last_page_fingerprint=page_fingerprint,
             updated_at=now,
+            next_cursor_token="opaque-page-2",
         )
         async with session_factory() as session, session.begin():
             repository = SqlAlchemySourceDiscoveryCursorRepository(session)
@@ -149,15 +150,21 @@ async def test_postgres_discovery_cursor_is_durable_and_compare_and_swap_protect
             last_page_size=10,
             last_page_fingerprint="c" * 64,
             updated_at=now + timedelta(seconds=2),
+            next_cursor_token="opaque-page-3",
         )
         async with session_factory() as session, session.begin():
             repository = SqlAlchemySourceDiscoveryCursorRepository(session)
-            await repository.advance(next_cursor, expected_start_record_num=10)
+            await repository.advance(
+                next_cursor,
+                expected_start_record_num=10,
+                expected_cursor_token="opaque-page-2",
+            )
 
         async with session_factory() as session, session.begin():
             repository = SqlAlchemySourceDiscoveryCursorRepository(session)
             stored = await repository.get_current(source_id, query_fingerprint)
             assert stored == next_cursor
+            assert stored.next_cursor_token == "opaque-page-3"
 
         competing_cursors = (
             SourceDiscoveryCursor(
@@ -169,6 +176,7 @@ async def test_postgres_discovery_cursor_is_durable_and_compare_and_swap_protect
                 last_page_size=10,
                 last_page_fingerprint="d" * 64,
                 updated_at=now + timedelta(seconds=3),
+                next_cursor_token="opaque-page-4a",
             ),
             SourceDiscoveryCursor(
                 source_id=source_id,
@@ -179,6 +187,7 @@ async def test_postgres_discovery_cursor_is_durable_and_compare_and_swap_protect
                 last_page_size=20,
                 last_page_fingerprint="e" * 64,
                 updated_at=now + timedelta(seconds=4),
+                next_cursor_token="opaque-page-4b",
             ),
         )
         start_together = asyncio.Barrier(2)
@@ -188,7 +197,9 @@ async def test_postgres_discovery_cursor_is_durable_and_compare_and_swap_protect
                 async with session_factory() as session, session.begin():
                     await start_together.wait()
                     repository = SqlAlchemySourceDiscoveryCursorRepository(session)
-                    await repository.advance(cursor, expected_start_record_num=20)
+                    await repository.advance(
+                        cursor, expected_start_record_num=20, expected_cursor_token="opaque-page-3"
+                    )
             except PersistenceConcurrencyConflict:
                 return False
             return True

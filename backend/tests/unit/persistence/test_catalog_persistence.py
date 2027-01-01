@@ -180,6 +180,10 @@ def test_catalog_tables_compile_with_versioned_parent_pointers_and_source_links(
         "source_authorization_versions",
         "source_operational_states",
         "source_discovery_cursors",
+        "jobicy_listing_statuses",
+        "jobicy_listing_status_history",
+        "himalayas_listing_statuses",
+        "himalayas_listing_status_history",
         "source_field_assessments",
         "extracted_assertions",
         "source_evidence",
@@ -1002,12 +1006,18 @@ async def test_list_current_source_items_across_sources_uses_one_global_page() -
     assert items == (first_item, second_item)
     session.execute.assert_awaited_once()
     statement = session.execute.call_args.args[0]
-    sql = str(statement.compile(dialect=postgresql.dialect()))
+    sql = str(
+        statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
+    )
     assert "source_items.source_id IN" in sql
     assert "source_item_versions.retrieved_at DESC" in sql
     assert "source_items.source_id ASC" in sql
     assert "source_items.source_item_id ASC" in sql
     assert "ILIKE" in sql
+    assert "himalayas_listing_statuses" in sql
+    assert "himalayas-remote-jobs-public-api-v1" in sql
+    assert "scheduled_expiry" in sql
+    assert "now()" in sql
 
 
 @pytest.mark.asyncio

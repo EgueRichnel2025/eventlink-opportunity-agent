@@ -18,6 +18,7 @@ class ConnectorDiscoveryRequest:
     keyword: str | None = None
     start_record_num: int = 0
     previous_page_fingerprint: str | None = None
+    cursor_token: str | None = None
     cursor_scope_id: EntityId | None = None
 
     def __post_init__(self) -> None:
@@ -34,6 +35,8 @@ class ConnectorDiscoveryRequest:
             r"[0-9a-f]{64}", self.previous_page_fingerprint
         ):
             raise ValueError("Previous page fingerprint must be a lowercase SHA-256 digest.")
+        if self.cursor_token is not None and not 1 <= len(self.cursor_token) <= 4096:
+            raise ValueError("Opaque cursor token must contain between 1 and 4096 characters.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +59,9 @@ class ConnectorPagination:
     total_results: int
     page_size: int
     page_fingerprint: str
+    uses_opaque_cursor: bool = False
+    expected_cursor_token: str | None = None
+    next_cursor_token: str | None = None
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -73,16 +79,33 @@ class ConnectorPagination:
         ):
             if not re.fullmatch(r"[0-9a-f]{64}", value):
                 raise ValueError(f"Pagination field {name} must be a lowercase SHA-256 digest.")
-        if self.next_start_record_num != 0:
-            expected_next_offset = self.page_start_record_num + self.page_size
-            if self.next_start_record_num != expected_next_offset:
-                raise ValueError(
-                    "A continuing pagination cursor must equal the end of the current page."
-                )
-            if self.next_start_record_num > self.total_results:
-                raise ValueError(
-                    "A continuing pagination cursor cannot exceed the provider result count."
-                )
+        if self.uses_opaque_cursor:
+            if (
+                self.expected_start_record_num != 0
+                or self.page_start_record_num != 0
+                or self.next_start_record_num != 0
+                or self.total_results != 0
+            ):
+                raise ValueError("Opaque pagination must not invent numeric offsets or totals.")
+            for name, value in (
+                ("expected_cursor_token", self.expected_cursor_token),
+                ("next_cursor_token", self.next_cursor_token),
+            ):
+                if value is not None and not 1 <= len(value) <= 4096:
+                    raise ValueError(f"{name} must contain between 1 and 4096 characters.")
+        else:
+            if self.expected_cursor_token is not None or self.next_cursor_token is not None:
+                raise ValueError("Opaque cursor tokens require opaque pagination mode.")
+            if self.next_start_record_num != 0:
+                expected_next_offset = self.page_start_record_num + self.page_size
+                if self.next_start_record_num != expected_next_offset:
+                    raise ValueError(
+                        "A continuing pagination cursor must equal the end of the current page."
+                    )
+                if self.next_start_record_num > self.total_results:
+                    raise ValueError(
+                        "A continuing pagination cursor cannot exceed the provider result count."
+                    )
 
 
 @dataclass(frozen=True, slots=True)
