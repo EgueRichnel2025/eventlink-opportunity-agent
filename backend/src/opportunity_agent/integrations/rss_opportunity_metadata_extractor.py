@@ -22,7 +22,15 @@ from opportunity_agent.domain.source_items.value_objects.source_identity import 
     canonicalize_http_url,
 )
 
-_CONNECTOR_ID = "rss-atom-feed-v1"
+_CONNECTOR_IDS = frozenset(
+    {
+        "rss-atom-feed-v1",
+        "jubajobs-jobs-rss-v1",
+        "jubajobs-tenders-rss-v1",
+        "jubajobs-opportunities-rss-v1",
+    }
+)
+_JUBAJOBS_CATEGORY = re.compile(r"(?:^|\s)JubaJobs category:\s*(.{1,120})$", re.IGNORECASE)
 _ANALYZER_VERSION = "rss-labelled-metadata-v1"
 _PROMPT_VERSION = "not_applicable_deterministic_extractor"
 _SCHEMA_VERSION = "rss-opportunity-assertions-v1"
@@ -38,8 +46,8 @@ _ELIGIBILITY_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _DEADLINE_LABEL = re.compile(
-    r"\b(?:application\s+deadline|deadline|applications?\s+close|apply\s+by)\b"
-    r"\s*[:\-]?\s*([^\n]{1,90})",
+    r"\b(?:application\s+deadline|deadline|applications?\s+close(?:s)?|"
+    r"close(?:s)?|apply\s+by)\b\s*[:\-]?\s*([^\n]{1,90})",
     re.IGNORECASE,
 )
 _DATE_TOKEN = re.compile(
@@ -125,14 +133,24 @@ class RssOpportunityMetadataExtractor:
         extracted_at: datetime | None = None,
     ) -> tuple[FieldAssertionAssessment, ...]:
         """Return explicit source assertions and missing assessments for supported fields."""
-        if source_item.provenance.connector_id != _CONNECTOR_ID:
-            raise InvalidValueObject("RSS opportunity extraction requires an RSS/Atom source item.")
+        if source_item.provenance.connector_id not in _CONNECTOR_IDS:
+            raise InvalidValueObject(
+                "RSS opportunity extraction requires an RSS/Atom source item "
+                "or a supported JubaJobs RSS item."
+            )
 
         at = extracted_at or datetime.now(UTC)
         if at.tzinfo is None or at.utcoffset() is None:
             raise InvalidValueObject("Assertion extraction timestamp must be timezone-aware.")
 
-        description = _text(source_item.normalized_text or source_item.snippet)
+        raw_description = _text(source_item.normalized_text or source_item.snippet)
+        category_match = _JUBAJOBS_CATEGORY.search(raw_description or "")
+        category = _text(category_match.group(1)) if category_match else None
+        description = (
+            _text((raw_description or "")[: category_match.start()])
+            if category_match is not None
+            else raw_description
+        )
         assessments: list[FieldAssertionAssessment] = []
         self._append(
             assessments,
@@ -142,6 +160,23 @@ class RssOpportunityMetadataExtractor:
             locator=EvidenceLocator(kind=EvidenceLocatorKind.STRUCTURED_FIELD, locator="title"),
             at=at,
             missing_reason="source_title_unavailable",
+        )
+        self._append(
+            assessments,
+            source_item,
+            "opportunity.category",
+            category,
+            locator=(
+                EvidenceLocator(
+                    kind=EvidenceLocatorKind.TEXT_QUOTE,
+                    locator="normalized_text",
+                    quote=category_match.group(0).strip(),
+                )
+                if category_match is not None and category is not None
+                else None
+            ),
+            at=at,
+            missing_reason="feed_category_unavailable",
         )
         self._append(
             assessments,

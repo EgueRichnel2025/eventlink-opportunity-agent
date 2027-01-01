@@ -153,10 +153,15 @@ class OpportunityRelevancePolicy:
     ) -> OpportunityClassification:
         title_text = _text(title or "")
         title_lower = title_text.casefold()
+        collection = _text(metadata.get("collection"))
+        is_partner_employment_offer = collection in {"partner_offers", "remote_jobs", "jobs"}
+        is_learning_course = collection == "learning_courses"
+        is_tender = collection == "tenders"
         applicant_types = _strings(metadata.get("applicant_types"))
         eligibility = _text(metadata.get("eligibility_text"))
         funding_instruments = _strings(metadata.get("funding_instruments"))
         funding_categories = _strings(metadata.get("funding_categories"))
+        source_category = _text(metadata.get("source_category")).casefold()
         applicant_type_text = " ".join(applicant_types)
         # A host institution is not necessarily the applicant (e.g. a postdoctoral fellow).
         eligibility_applicant_text = re.sub(
@@ -262,16 +267,35 @@ class OpportunityRelevancePolicy:
             target_audience = "NOT_SPECIFIED"
 
         category_text = " ".join((title_lower, " ".join(funding_categories).casefold()))
-        if re.search(r"\bscholarships?\b", title_lower):
+        if is_partner_employment_offer:
+            # Only allowlisted employment collections may set this classification;
+            # provider records are not reinterpreted as grants or training.
+            opportunity_type = "JOB"
+        elif is_learning_course:
+            # The provider contract identifies these records as catalogued learning courses;
+            # course titles need not contain generic words such as "training" or "MOOC".
+            opportunity_type = "LEARNING_RESOURCE"
+        elif is_tender or source_category in {"tender", "tenders", "procurement"}:
+            opportunity_type = "TENDER"
+        elif re.search(r"\bscholarships?\b", title_lower) or source_category in {
+            "scholarship",
+            "scholarships",
+        }:
             # Institutional grants mentioning scholarships are not individual scholarships.
             opportunity_type = (
                 "INSTITUTIONAL_FUNDING"
                 if organization_applicant and not individual_applicant
                 else "SCHOLARSHIP"
             )
-        elif re.search(r"\bfellowships?\b", title_lower):
+        elif re.search(r"\bfellowships?\b", title_lower) or source_category in {
+            "fellowship",
+            "fellowships",
+        }:
             opportunity_type = "FELLOWSHIP"
-        elif re.search(r"\binternships?\b", title_lower):
+        elif re.search(r"\binternships?\b", title_lower) or source_category in {
+            "internship",
+            "internships",
+        }:
             opportunity_type = "INTERNSHIP"
         elif funding_instruments and (
             _text(metadata.get("award_floor"))
@@ -289,6 +313,16 @@ class OpportunityRelevancePolicy:
                 opportunity_type = "RESEARCH_FUNDING"
             else:
                 opportunity_type = "OTHER_FUNDING"
+        elif source_category in {
+            "contests",
+            "contest",
+            "competitions",
+            "competition",
+            "grant & competition",
+        } or re.search(r"\b(?:contests?|competitions?|prizes?|challenges?|awards?)\b", title_lower):
+            opportunity_type = "COMPETITION"
+        elif re.search(r"\bconferences?\b", title_lower):
+            opportunity_type = "CONFERENCE"
         elif re.search(
             r"\b(?:moocs?|online courses?|courses?|certifications?|certificate programs?|"
             r"learning paths?|university programs?|academic programs?|cours en ligne|"
@@ -296,10 +330,14 @@ class OpportunityRelevancePolicy:
             title_lower,
         ):
             opportunity_type = "LEARNING_RESOURCE"
-        elif re.search(
+        elif source_category in {"training", "trainings", "training & courses"} or re.search(
             r"\b(?:training|trainings|workshops?|bootcamps?|formations?)\b", title_lower
         ):
             opportunity_type = "TRAINING"
+        elif collection == "funding_calls":
+            # Grants.watch's API is a registry of funding calls; retain this
+            # source-level fact when a title does not identify a narrower type.
+            opportunity_type = "OTHER_FUNDING"
         elif re.search(r"\b(?:small business|startup|start-up|entrepreneur)\b", category_text):
             opportunity_type = "BUSINESS_SUPPORT"
         elif re.search(
@@ -391,6 +429,60 @@ class OpportunityRelevancePolicy:
             confidence = "LOW"
 
         evidence: list[ClassificationEvidence] = []
+        if is_partner_employment_offer:
+            evidence.append(
+                ClassificationEvidence(
+                    field="collection",
+                    explanation=(
+                        "Le connecteur source explicitement autorisé a publié cette fiche "
+                        "dans une collection d'offres d'emploi."
+                    ),
+                )
+            )
+        elif is_learning_course:
+            evidence.append(
+                ClassificationEvidence(
+                    field="collection",
+                    explanation=(
+                        "La fiche provient du catalogue officiel de cours edX ; elle est "
+                        "classée comme ressource d'apprentissage, sans présumer de son "
+                        "éligibilité géographique ni de son coût."
+                    ),
+                )
+            )
+        elif is_tender:
+            evidence.append(
+                ClassificationEvidence(
+                    field="collection",
+                    explanation=(
+                        "Le connecteur officiel de marchés publics fournit des avis d'appel "
+                        "d'offres ; la fiche est classée comme marché public sans inférer "
+                        "l'éligibilité des soumissionnaires depuis le pays de l'acheteur."
+                    ),
+                )
+            )
+        elif collection == "funding_calls":
+            evidence.append(
+                ClassificationEvidence(
+                    field="collection",
+                    explanation=(
+                        "Le connecteur autorisé fournit des appels de financement ; "
+                        "la fiche est classée dans cette collection sans présumer "
+                        "l'éligibilité ni le statut du délai."
+                    ),
+                )
+            )
+        if source_category:
+            evidence.append(
+                ClassificationEvidence(
+                    field="source_category",
+                    explanation=(
+                        "La catégorie principale est une étiquette de classement publiée par "
+                        "Opportunities for Africans ; elle ne constitue pas une vérification "
+                        "des critères d'éligibilité de l'organisateur."
+                    ),
+                )
+            )
         if applicant_types_are_generic and (
             has_explicit_applicant_list or explicit_individual_submission
         ):
