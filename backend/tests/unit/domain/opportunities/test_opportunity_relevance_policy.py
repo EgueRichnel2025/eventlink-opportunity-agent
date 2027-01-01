@@ -1,5 +1,7 @@
 """Explainable opportunity-relevance classification tests."""
 
+import pytest
+
 from opportunity_agent.domain.opportunities.policies import OpportunityRelevancePolicy
 
 
@@ -257,3 +259,109 @@ def test_invitation_for_organizational_applications_is_not_presented_as_student_
     assert classification.target_audience == "ORGANIZATIONS"
     assert classification.opportunity_type == "INSTITUTIONAL_FUNDING"
     assert classification.student_relevance == "INSTITUTIONAL"
+
+
+def test_anpe_partner_collection_is_classified_as_job_without_eligibility_guess() -> None:
+    classification = OpportunityRelevancePolicy.classify(
+        title="Responsable du plaidoyer et des campagnes humanitaires",
+        metadata={
+            "collection": "partner_offers",
+            "publisher": "ANPE Bénin — SIC@",
+            "employer": "Organisation partenaire",
+        },
+    )
+
+    assert classification.opportunity_type == "JOB"
+    assert classification.target_audience == "NOT_SPECIFIED"
+    assert classification.international_individual_eligibility == "NOT_STATED"
+    assert classification.international_organization_eligibility == "NOT_STATED"
+    assert classification.student_relevance == "UNKNOWN"
+    assert any(item.field == "collection" for item in classification.evidence)
+
+
+def test_publisher_category_can_classify_competitions_without_inventing_eligibility() -> None:
+    classification = OpportunityRelevancePolicy.classify(
+        title="AfricaTech Prize 2027 for African Startups",
+        metadata={"source_category": "Contests"},
+    )
+
+    assert classification.opportunity_type == "COMPETITION"
+    assert classification.target_audience == "NOT_SPECIFIED"
+    assert classification.international_individual_eligibility == "NOT_STATED"
+    assert any(item.field == "source_category" for item in classification.evidence)
+
+
+def test_edx_catalog_collection_classifies_course_as_learning_resource_without_title_keyword() -> (
+    None
+):
+    classification = OpportunityRelevancePolicy.classify(
+        title="Introduction to Computer Science",
+        metadata={
+            "collection": "learning_courses",
+            "provider": "edX",
+            "subjects": ["Computer Science", "Programming"],
+        },
+    )
+
+    assert classification.opportunity_type == "LEARNING_RESOURCE"
+    assert classification.target_audience == "NOT_SPECIFIED"
+    assert classification.international_individual_eligibility == "NOT_STATED"
+    assert classification.funding_coverage == "NOT_SPECIFIED"
+    assert any(item.field == "collection" for item in classification.evidence)
+
+
+def test_jubajobs_local_jobs_collection_is_classified_as_job_not_assumed_remote() -> None:
+    result = OpportunityRelevancePolicy.classify(
+        title="Property Management Assistant",
+        metadata={"collection": "jobs", "location": "Juba, SS"},
+    )
+    assert result.opportunity_type == "JOB"
+
+
+@pytest.mark.parametrize(
+    ("title", "category", "expected"),
+    [
+        ("Masters Funding Programme", "Scholarship", "SCHOLARSHIP"),
+        ("Research Leaders Programme", "Fellowship", "FELLOWSHIP"),
+        ("Graduate Trainee Opening", "Internship", "INTERNSHIP"),
+        ("Renewable Energy Workshop", "Training & Courses", "TRAINING"),
+        ("AfricaTech Prize 2027", "Grant & Competition", "COMPETITION"),
+    ],
+)
+def test_jubajobs_opportunity_categories_drive_only_supported_classification(
+    title: str,
+    category: str,
+    expected: str,
+) -> None:
+    result = OpportunityRelevancePolicy.classify(
+        title=title,
+        metadata={"source_category": category},
+    )
+    assert result.opportunity_type == expected
+
+
+def test_jubajobs_tender_feed_is_classified_separately_from_employment() -> None:
+    tender = OpportunityRelevancePolicy.classify(
+        title="Consultancy Services for Third Party Monitor",
+        metadata={"collection": "tenders", "source_category": "Consulting Services"},
+    )
+    job = OpportunityRelevancePolicy.classify(
+        title="Programme Manager",
+        metadata={"collection": "jobs", "location": "Juba, SS"},
+    )
+    assert tender.opportunity_type == "TENDER"
+    assert job.opportunity_type == "JOB"
+
+
+def test_grants_watch_funding_registry_fallback_is_not_left_unclassified() -> None:
+    classification = OpportunityRelevancePolicy.classify(
+        title="Pragati: AI for Impact",
+        metadata={
+            "provider": "Grants.watch",
+            "collection": "funding_calls",
+            "award_ceiling": "Up to $50,000",
+        },
+    )
+
+    assert classification.opportunity_type == "OTHER_FUNDING"
+    assert classification.funding_coverage == "AWARD_AMOUNT_PUBLISHED"

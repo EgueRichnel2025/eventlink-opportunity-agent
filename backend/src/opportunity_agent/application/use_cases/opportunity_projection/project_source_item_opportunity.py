@@ -38,12 +38,40 @@ from opportunity_agent.domain.shared.errors import InvalidValueObject, Invariant
 from opportunity_agent.domain.shared.identifiers import EntityId
 from opportunity_agent.domain.source_items.entities.source_item import SourceItem
 
+_JOBICY_CONNECTOR_ID = "jobicy-public-jobs-api-v1"
+_HIMALAYAS_CONNECTOR_ID = "himalayas-remote-jobs-public-api-v1"
+_EDX_CONNECTOR_ID = "edx-course-catalog-api-v1"
 _SUPPORTED_CONNECTOR_IDS = frozenset(
-    {"grants-gov-api-v1", "rss-atom-feed-v1", "eu-funding-tenders-api-v1"}
+    {
+        "grants-gov-api-v1",
+        "grants-watch-funding-api-v2",
+        "the-stack-public-jobs-api-v1",
+        "world-bank-procurement-notice-api-v1",
+        "ted-public-notices-search-api-v3",
+        "rss-atom-feed-v1",
+        "eu-funding-tenders-api-v1",
+        _JOBICY_CONNECTOR_ID,
+        _HIMALAYAS_CONNECTOR_ID,
+        _EDX_CONNECTOR_ID,
+        "leboursier-catalogue-web-v1",
+        "opportunities-for-africans-rss-v1",
+        "jubajobs-jobs-rss-v1",
+        "jubajobs-tenders-rss-v1",
+        "jubajobs-opportunities-rss-v1",
+    }
 )
-_RSS_CONNECTOR_ID = "rss-atom-feed-v1"
+_RSS_CONNECTOR_IDS = frozenset(
+    {
+        "rss-atom-feed-v1",
+        "opportunities-for-africans-rss-v1",
+        "jubajobs-jobs-rss-v1",
+        "jubajobs-tenders-rss-v1",
+        "jubajobs-opportunities-rss-v1",
+    }
+)
 _CLASSIFICATION_INPUT_FIELDS = (
     "opportunity.title",
+    "opportunity.category",
     "eligibility.applicant_types",
     "eligibility.description",
     "funding.instruments",
@@ -54,6 +82,7 @@ _CLASSIFICATION_INPUT_FIELDS = (
 )
 _POLICY_EVIDENCE_FIELDS: Mapping[str, tuple[str, ...]] = {
     "title": ("opportunity.title",),
+    "source_category": ("opportunity.category",),
     "applicant_types": ("eligibility.applicant_types",),
     "eligibility_text": ("eligibility.description",),
     "cost_sharing": ("funding.cost_sharing",),
@@ -64,8 +93,10 @@ _POLICY_EVIDENCE_FIELDS: Mapping[str, tuple[str, ...]] = {
 }
 _EXPECTED_TYPES: Mapping[str, type[object]] = {
     "opportunity.title": str,
+    "opportunity.category": str,
     "opportunity.description": str,
     "opportunity.organizer": str,
+    "opportunity.study_level": str,
     "application.deadline": date,
     "application.url": str,
     "eligibility.applicant_types": tuple,
@@ -118,6 +149,7 @@ def _metadata_from_assertions(
 ) -> dict[str, object]:
     """Translate the extractor's dotted paths to the relevance policy's field names."""
     path_to_policy_key = {
+        "opportunity.category": "source_category",
         "eligibility.applicant_types": "applicant_types",
         "eligibility.description": "eligibility_text",
         "funding.instruments": "funding_instruments",
@@ -131,6 +163,38 @@ def _metadata_from_assertions(
         value = _value_for(assertions_by_path, path)
         if value is not None:
             metadata[key] = value
+    return metadata
+
+
+def _classification_metadata(
+    source_item: SourceItem,
+    assertions_by_path: Mapping[str, tuple[ExtractedAssertion, ...]],
+) -> dict[str, object]:
+    """Build classifier inputs from explicit claims plus trusted connector identity.
+
+    Provider collections are fixed by the registered connector identity. They are
+    governance-backed routing facts, not guesses from a title or an employer excerpt.
+    """
+    connector_id = source_item.provenance.connector_id
+    metadata = _metadata_from_assertions(assertions_by_path)
+    if connector_id in {
+        _JOBICY_CONNECTOR_ID,
+        _HIMALAYAS_CONNECTOR_ID,
+        "the-stack-public-jobs-api-v1",
+    }:
+        metadata["collection"] = "remote_jobs"
+    elif connector_id == _EDX_CONNECTOR_ID:
+        metadata["collection"] = "learning_courses"
+    elif connector_id == "jubajobs-jobs-rss-v1":
+        metadata["collection"] = "jobs"
+    elif connector_id in {
+        "jubajobs-tenders-rss-v1",
+        "world-bank-procurement-notice-api-v1",
+        "ted-public-notices-search-api-v3",
+    }:
+        metadata["collection"] = "tenders"
+    elif connector_id == "grants-watch-funding-api-v2":
+        metadata["collection"] = "funding_calls"
     return metadata
 
 
@@ -178,6 +242,16 @@ def _classification_with_source_references(
     enriched: list[ClassificationEvidence] = []
     represented_paths: set[str] = set()
     for explanation in classification.evidence:
+        if explanation.field == "collection":
+            # This is a trusted connector-policy decision, not a claim from the
+            # employer or job listing. Its provenance is the registered connector ID.
+            enriched.append(
+                ClassificationEvidence(
+                    field=explanation.field,
+                    explanation=explanation.explanation,
+                )
+            )
+            continue
         field_paths = _POLICY_EVIDENCE_FIELDS.get(explanation.field)
         if field_paths is None:
             raise InvariantViolation(
@@ -294,7 +368,7 @@ class ProjectSourceItemOpportunity:
 
         classification = OpportunityRelevancePolicy.classify(
             title=title_value,
-            metadata=_metadata_from_assertions(assertions_by_path),
+            metadata=_classification_metadata(source_item, assertions_by_path),
         )
         return classification.opportunity_type
 
@@ -345,13 +419,13 @@ class ProjectSourceItemOpportunity:
             str | None,
             _value_for(assertions_by_path, "application.url"),
         )
-        metadata = _metadata_from_assertions(assertions_by_path)
+        metadata = _classification_metadata(source_item, assertions_by_path)
         classification = OpportunityRelevancePolicy.classify(
             title=title_value,
             metadata=metadata,
         )
         if (
-            source_item.provenance.connector_id == _RSS_CONNECTOR_ID
+            source_item.provenance.connector_id in _RSS_CONNECTOR_IDS
             and classification.opportunity_type == "UNCLASSIFIED"
         ):
             return ProjectSourceItemOpportunityResult(

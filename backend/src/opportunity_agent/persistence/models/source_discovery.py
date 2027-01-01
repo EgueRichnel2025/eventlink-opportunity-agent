@@ -46,6 +46,7 @@ class SourceDiscoveryCursorModel(Base):
     last_page_start_record_num: Mapped[int] = mapped_column(Integer, nullable=False)
     last_page_size: Mapped[int] = mapped_column(Integer, nullable=False)
     last_page_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    next_cursor_token: Mapped[str | None] = mapped_column(String(4096), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 

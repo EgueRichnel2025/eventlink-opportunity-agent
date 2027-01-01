@@ -19,6 +19,7 @@ class SourceDiscoveryCursor:
     last_page_size: int
     last_page_fingerprint: str
     updated_at: datetime
+    next_cursor_token: str | None = None
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -35,6 +36,8 @@ class SourceDiscoveryCursor:
         ):
             if not re.fullmatch(r"[0-9a-f]{64}", value):
                 raise ValueError(f"Cursor field {name} must be a lowercase SHA-256 digest.")
+        if self.next_cursor_token is not None and not 1 <= len(self.next_cursor_token) <= 4096:
+            raise ValueError("Opaque cursor token must contain between 1 and 4096 characters.")
         if self.updated_at.tzinfo is None or self.updated_at.utcoffset() is None:
             raise ValueError("Cursor updated_at must be timezone-aware.")
 

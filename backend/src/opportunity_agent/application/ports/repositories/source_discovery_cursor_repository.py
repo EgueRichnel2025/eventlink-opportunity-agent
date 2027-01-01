@@ -20,8 +20,9 @@ class SourceDiscoveryCursorRepository(Protocol):
         cursor: SourceDiscoveryCursor,
         *,
         expected_start_record_num: int,
+        expected_cursor_token: str | None = None,
     ) -> None:
-        """Advance only when the stored offset still matches the page just processed."""
+        """Advance only when the stored offset and opaque token still match."""
         ...
 
 

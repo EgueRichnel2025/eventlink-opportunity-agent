@@ -1,5 +1,7 @@
 """Tests for safe projection from persisted Grants.gov assertions."""
 
+import json
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import TracebackType
@@ -35,6 +37,8 @@ from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
 from opportunity_agent.domain.source_items.entities.source_item import SourceItem
 from opportunity_agent.domain.source_items.value_objects.source_identity import SourceIdentity
 from opportunity_agent.domain.source_items.value_objects.source_provenance import SourceProvenance
+from opportunity_agent.integrations.himalayas_metadata_extractor import HimalayasMetadataExtractor
+from opportunity_agent.integrations.jobicy_metadata_extractor import JobicyMetadataExtractor
 
 NOW = datetime(2026, 12, 23, 10, 0, tzinfo=UTC)
 ANALYZER_VERSION = "grants-gov-structured-metadata-v1"
@@ -49,16 +53,20 @@ def make_source_item(
     title: str = "Scholarship for African Students",
 ) -> SourceItem:
     source_id = new_entity_id()
-    source_url = (
-        "https://feed.example/opportunities/projection-test"
-        if connector_id == "rss-atom-feed-v1"
-        else (
+    source_url = {
+        "rss-atom-feed-v1": "https://feed.example/opportunities/projection-test",
+        "jobicy-public-jobs-api-v1": "https://jobicy.com/jobs/173747-software-engineer",
+        "himalayas-remote-jobs-public-api-v1": (
+            "https://himalayas.app/companies/example-co/jobs/projection-test"
+        ),
+        "edx-course-catalog-api-v1": (
+            "https://www.edx.org/learn/computer-science/harvard-university-cs50"
+        ),
+        "eu-funding-tenders-api-v1": (
             "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/"
             "opportunities/topic-details/HORIZON-CL4-2027-01-01"
-            if connector_id == "eu-funding-tenders-api-v1"
-            else "https://www.grants.gov/search-results-detail/projection-test"
-        )
-    )
+        ),
+    }.get(connector_id, "https://www.grants.gov/search-results-detail/projection-test")
     provenance = SourceProvenance(
         source_id=source_id,
         connector_id=connector_id,
@@ -505,6 +513,37 @@ async def test_non_grants_gov_source_item_is_rejected() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("connector_id", "expected_category", "title"),
+    (
+        ("grants-watch-funding-api-v2", "OTHER_FUNDING", "Community innovation support program"),
+        ("the-stack-public-jobs-api-v1", "JOB", "Scholarship for African Students"),
+        ("world-bank-procurement-notice-api-v1", "TENDER", "Scholarship for African Students"),
+        ("ted-public-notices-search-api-v3", "TENDER", "Scholarship for African Students"),
+    ),
+)
+async def test_new_official_api_connectors_use_governed_collection_classification(
+    connector_id: str,
+    expected_category: str,
+    title: str,
+) -> None:
+    source_item = make_source_item(connector_id=connector_id, title=title)
+    projector, assertions_uow, catalog_uow = make_projector(source_item)
+
+    assert await projector.classify_candidate_category(source_item) == expected_category
+
+    result = await projector.execute(ProjectSourceItemOpportunityCommand(source_item, NOW))
+
+    assert result.outcome is OpportunityProjectionOutcome.CREATED
+    assert result.opportunity is not None
+    assert result.opportunity.category == expected_category
+    assert result.opportunity.classification is not None
+    assert any(item.field == "collection" for item in result.opportunity.classification.evidence)
+    assert assertions_uow.entered is True
+    catalog_uow.opportunities.add_initial.assert_awaited_once_with(result.opportunity)
+
+
+@pytest.mark.asyncio
 async def test_naive_projection_time_is_rejected_before_reading_assertions() -> None:
     source_item = make_source_item()
     projector, assertions_uow, catalog_uow = make_projector(source_item)
@@ -618,6 +657,70 @@ async def test_candidate_category_classifier_returns_unclassified_without_explic
 
 
 @pytest.mark.asyncio
+async def test_jobicy_candidate_classifier_uses_connector_owned_remote_jobs_collection() -> None:
+    source_item = make_source_item(
+        connector_id="jobicy-public-jobs-api-v1",
+        title="Software Engineer",
+    )
+    source_item = replace(
+        source_item,
+        snippet=json.dumps(
+            {
+                "provider": "Jobicy",
+                "collection": "remote_jobs",
+                "provider_job_id": 173747,
+                "employer": "Example Remote Inc.",
+                "excerpt": "Build reliable systems remotely.",
+                "geographic_eligibility": "Worldwide",
+            }
+        ),
+    )
+    assessments = JobicyMetadataExtractor().extract(source_item, extracted_at=NOW)
+    projector, assertions_uow, _ = make_projector(source_item, assessments)
+
+    category = await projector.classify_candidate_category(source_item)
+
+    assert category == "JOB"
+    assert assertions_uow.entered is True
+
+
+@pytest.mark.asyncio
+async def test_projects_jobicy_remote_job_without_inventing_candidate_eligibility() -> None:
+    source_item = make_source_item(
+        connector_id="jobicy-public-jobs-api-v1",
+        title="Software Engineer",
+    )
+    source_item = replace(
+        source_item,
+        snippet=json.dumps(
+            {
+                "provider": "Jobicy",
+                "collection": "remote_jobs",
+                "provider_job_id": 173747,
+                "employer": "Example Remote Inc.",
+                "excerpt": "Build reliable systems remotely.",
+                "geographic_eligibility": "Worldwide",
+            }
+        ),
+    )
+    assessments = JobicyMetadataExtractor().extract(source_item, extracted_at=NOW)
+    projector, _, catalog_uow = make_projector(source_item, assessments)
+
+    result = await projector.execute(ProjectSourceItemOpportunityCommand(source_item, NOW))
+
+    assert result.outcome is OpportunityProjectionOutcome.CREATED
+    assert result.opportunity is not None
+    assert result.opportunity.category == "JOB"
+    assert result.opportunity.title == "Software Engineer"
+    assert result.opportunity.classification is not None
+    assert result.opportunity.classification.target_audience == "NOT_SPECIFIED"
+    assert result.opportunity.classification.international_individual_eligibility == "NOT_STATED"
+    assert result.opportunity.classification.international_organization_eligibility == "NOT_STATED"
+    assert result.opportunity.classification.student_relevance == "UNKNOWN"
+    catalog_uow.opportunities.add_initial.assert_awaited_once_with(result.opportunity)
+
+
+@pytest.mark.asyncio
 async def test_candidate_category_classifier_rejects_unsupported_connector() -> None:
     source_item = make_source_item(connector_id="unknown-connector")
     projector, assertions_uow, _ = make_projector(source_item)
@@ -626,3 +729,67 @@ async def test_candidate_category_classifier_rejects_unsupported_connector() -> 
         await projector.classify_candidate_category(source_item)
 
     assert assertions_uow.entered is False
+
+
+@pytest.mark.asyncio
+async def test_projects_himalayas_remote_job_without_inventing_candidate_eligibility() -> None:
+    source_item = make_source_item(
+        connector_id="himalayas-remote-jobs-public-api-v1",
+        title="Product Owner",
+    )
+    source_item = replace(
+        source_item,
+        snippet=json.dumps(
+            {
+                "provider": "Himalayas",
+                "collection": "remote_jobs",
+                "provider_job_id": "example-co/product-owner",
+                "company_name": "Example Co",
+                "employment_type": "Full-time",
+                "seniority": "Mid-level",
+                "location_restrictions": [],
+                "timezone_restrictions": [],
+                "application_link": "https://apply.example.test/product-owner",
+                "status_verified_open": True,
+            }
+        ),
+    )
+    assessments = HimalayasMetadataExtractor().extract(source_item, extracted_at=NOW)
+    projector, _, catalog_uow = make_projector(source_item, assessments)
+
+    result = await projector.execute(ProjectSourceItemOpportunityCommand(source_item, NOW))
+
+    assert result.outcome is OpportunityProjectionOutcome.CREATED
+    assert result.opportunity is not None
+    assert result.opportunity.category == "JOB"
+    assert result.opportunity.title == "Product Owner"
+    assert result.opportunity.organizer == "Example Co"
+    assert result.opportunity.classification is not None
+    assert result.opportunity.classification.target_audience == "NOT_SPECIFIED"
+    assert result.opportunity.classification.international_individual_eligibility == "NOT_STATED"
+    assert result.opportunity.classification.student_relevance == "UNKNOWN"
+    catalog_uow.opportunities.add_initial.assert_awaited_once_with(result.opportunity)
+
+
+@pytest.mark.asyncio
+async def test_edx_catalog_course_projects_as_learning_resource_from_source_identity() -> None:
+    source_item = make_source_item(
+        connector_id="edx-course-catalog-api-v1",
+        title="Introduction to Computer Science",
+    )
+    projector, _, catalog_uow = make_projector(source_item)
+
+    candidate_category = await projector.classify_candidate_category(source_item)
+    result = await projector.execute(
+        ProjectSourceItemOpportunityCommand(source_item=source_item, projected_at=NOW)
+    )
+
+    assert candidate_category == "LEARNING_RESOURCE"
+    assert result.outcome is OpportunityProjectionOutcome.CREATED
+    assert result.opportunity is not None
+    assert result.opportunity.category == "LEARNING_RESOURCE"
+    assert result.opportunity.title == "Introduction to Computer Science"
+    assert result.opportunity.organizer == "Example Agency"
+    assert result.opportunity.application_url == "https://apply.example.org/scholarship"
+    catalog_uow.opportunities.add_initial.assert_awaited_once()
+    catalog_uow.commit.assert_awaited_once()

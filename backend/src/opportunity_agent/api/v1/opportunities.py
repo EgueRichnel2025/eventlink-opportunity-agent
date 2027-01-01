@@ -4,10 +4,13 @@ import json
 from datetime import date, datetime
 from typing import Any, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from opportunity_agent.api.dependencies.opportunity_catalog import (
     require_opportunity_catalog_service_token,
+)
+from opportunity_agent.api.schemas.requests.edx_course_discovery import (
+    EdXCourseDiscoveryRequest,
 )
 from opportunity_agent.api.schemas.responses.opportunity_catalog import (
     OpportunityCatalogItemResponse,
@@ -19,12 +22,13 @@ from opportunity_agent.application.contracts.queries.list_source_items import (
     ListSourceItemsQuery,
 )
 from opportunity_agent.application.errors import SourceUsageDenied
+from opportunity_agent.application.errors.source_connector_failure import SourceConnectorFailure
 from opportunity_agent.application.use_cases.source_item_catalog import ListSourceItems
 from opportunity_agent.domain.opportunities.policies import OpportunityRelevancePolicy
 from opportunity_agent.domain.opportunities.value_objects.opportunity_classification import (
     OpportunityClassification,
 )
-from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
 
 opportunity_catalog_router = APIRouter(
     prefix="/api/v1/opportunities",
@@ -169,6 +173,87 @@ async def list_opportunities(
         limit=page.limit,
         offset=page.offset,
         has_more=page.has_more,
+    )
+
+
+@opportunity_catalog_router.post(
+    "/edx/discover",
+    response_model=OpportunityCatalogPageResponse,
+    summary="Search the configured edX catalog on demand",
+    dependencies=[Depends(require_opportunity_catalog_service_token)],
+)
+async def discover_edx_courses(
+    request: Request,
+    body: EdXCourseDiscoveryRequest,
+    response: Response,
+) -> OpportunityCatalogPageResponse:
+    """Run a bounded, user-triggered discovery against the one approved edX catalog."""
+    connector_settings = getattr(request.app.state, "source_connector_settings", None)
+    edx_settings = getattr(connector_settings, "edx_course_catalog", None)
+    discovery_service = getattr(request.app.state, "edx_course_discovery_service", None)
+    if edx_settings is None or discovery_service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The approved edX Course Catalog API is not configured.",
+        )
+
+    source_id = EntityId(edx_settings.source_id)
+    query_id = new_entity_id()
+    job_id = new_entity_id()
+    cursor_scope_id = new_entity_id()
+    page_limit = min(edx_settings.max_results_per_discovery, 100)
+    max_pages = 5
+    scanned_pages = 0
+    matched_items = 0
+
+    try:
+        for _ in range(max_pages):
+            discovery_result = await discovery_service.discover(
+                source_id=source_id,
+                purpose="course_catalog_discovery",
+                job_id=job_id,
+                query_id=query_id,
+                cursor_scope_id=cursor_scope_id,
+                limit=page_limit,
+                keyword=body.query,
+            )
+            scanned_pages += 1
+            matched_items += len(discovery_result.discovery.items)
+            pagination = discovery_result.discovery.pagination
+            if (
+                pagination is None
+                or pagination.next_start_record_num == 0
+                or matched_items >= body.limit
+            ):
+                break
+    except SourceUsageDenied as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The edX source is not currently approved for discovery or storage.",
+        ) from error
+    except SourceConnectorFailure as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The edX API could not complete the requested discovery.",
+        ) from error
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="The edX discovery request is invalid.",
+        ) from error
+
+    response.headers["X-EdX-Discovery-Pages"] = str(scanned_pages)
+    response.headers["X-EdX-Discovery-Matched"] = str(matched_items)
+    response.headers["X-EdX-Discovery-Truncated"] = str(
+        scanned_pages == max_pages and matched_items < body.limit
+    ).lower()
+    # The existing read endpoint applies REDISTRIBUTE_CONTENT governance and
+    # returns only compact source metadata with official attribution.
+    return await list_opportunities(
+        request=request,
+        limit=body.limit,
+        offset=0,
+        q=body.query,
     )
 
 

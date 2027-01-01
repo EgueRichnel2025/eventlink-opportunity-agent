@@ -9,7 +9,6 @@ class AkinOfficialPageFactResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     value: str
-    quote: str
     source_url: str
     observed_at: datetime
     locator: str
@@ -28,8 +27,7 @@ class AkinOfficialPageInspectionResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     provider_source_id: str
-    page_title: str | None
-    page_description: str | None
+    reporting_allowed: bool
     page_url: str
     fetched_at: datetime
     fields: tuple[AkinOfficialPageFieldResponse, ...]

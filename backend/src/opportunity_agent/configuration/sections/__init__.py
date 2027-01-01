@@ -10,10 +10,22 @@ from .official_opportunity_review import (
 )
 from .source_automation import SourceAutomationSettings
 from .source_connectors import (
+    AnpeSicaApiSourceSettings,
+    EdXCourseCatalogApiSourceSettings,
     EUFundingTendersApiSourceSettings,
     GrantsGovApiSourceSettings,
+    GrantsWatchApiSourceSettings,
+    HimalayasRemoteJobsApiSourceSettings,
+    JobicyApiSourceSettings,
+    JubaJobsFeedSourceSettings,
+    LeBoursierCatalogueSourceSettings,
+    OpportunitiesForAfricansSourceSettings,
+    RemoteOkApiSourceSettings,
     RssFeedSourceSettings,
     SourceConnectorSettings,
+    TedNoticesApiSourceSettings,
+    TheStackJobsApiSourceSettings,
+    WorldBankProcurementApiSourceSettings,
 )
 from .source_governance import SourceGovernanceSettings
 from .validation_engine import ValidationEngineRolloutSettings
@@ -32,8 +44,20 @@ __all__ = [
     "MessagingSettings",
     "ObservabilitySettings",
     "SourceAutomationSettings",
+    "AnpeSicaApiSourceSettings",
+    "EdXCourseCatalogApiSourceSettings",
     "EUFundingTendersApiSourceSettings",
     "GrantsGovApiSourceSettings",
+    "GrantsWatchApiSourceSettings",
+    "TheStackJobsApiSourceSettings",
+    "WorldBankProcurementApiSourceSettings",
+    "TedNoticesApiSourceSettings",
+    "HimalayasRemoteJobsApiSourceSettings",
+    "JobicyApiSourceSettings",
+    "JubaJobsFeedSourceSettings",
+    "LeBoursierCatalogueSourceSettings",
+    "OpportunitiesForAfricansSourceSettings",
+    "RemoteOkApiSourceSettings",
     "RssFeedSourceSettings",
     "SourceConnectorSettings",
     "SourceGovernanceSettings",

@@ -17,6 +17,8 @@ def runner_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     actors.check_source_connector_health = object()
     actors.discover_source_items = object()
     actors.reevaluate_ready_match_resolution_cases = object()
+    actors.sync_jobicy_listing_statuses = object()
+    actors.sync_himalayas_listing_statuses = object()
     monkeypatch.setitem(sys.modules, actors.__name__, actors)
     module = import_module("opportunity_agent.scheduling.runner")
 
@@ -92,6 +94,7 @@ def test_runner_starts_identity_schedules_without_source_connectors(
     assert captured["settings"].match_resolution_limit == 35
     assert captured["settings"].match_resolution_acquisition_interval_seconds == 900
     assert captured["settings"].match_resolution_acquisition_limit == 7
+    assert captured["himalayas_status_task"] is not None
 
 
 def test_runner_refuses_empty_allowlist_without_an_identity_schedule(

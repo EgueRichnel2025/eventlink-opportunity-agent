@@ -54,29 +54,45 @@ class FakeFactExtractor:
         return ("extracted-fact",)
 
 
+class FakeOperationalStatusRecorder:
+    def __init__(self) -> None:
+        self.commands: list[object] = []
+
+    async def execute(self, command):
+        self.commands.append(command)
+        return SimpleNamespace(state=SimpleNamespace(status=command.operational_status))
+
+
 @pytest.mark.asyncio
 async def test_inspection_checks_fetch_analyze_store_before_fetching_page() -> None:
     evaluator = FakeUsageEvaluator()
     fetcher = FakePageFetcher()
+    status_recorder = FakeOperationalStatusRecorder()
     workflow = InspectOfficialPageForAkin(
         evaluate_source_usage=evaluator,
+        record_operational_status=status_recorder,
         page_fetcher=fetcher,
         fact_extractor=FakeFactExtractor(),
     )
 
-    page, assessments = await workflow.execute(
+    page, assessments, reporting_allowed = await workflow.execute(
         source_id=SOURCE_ID,
         page_url="https://provider.example.test/opportunity",
     )
 
     assert page.final_url == "https://provider.example.test/opportunity"
     assert assessments == ("extracted-fact",)
+    assert reporting_allowed is True
     assert [item.operation for item in evaluator.operations] == [
         SourceOperation.FETCH_DETAILS,
         SourceOperation.ANALYZE_CONTENT,
         SourceOperation.STORE_CONTENT,
+        SourceOperation.REDISTRIBUTE_CONTENT,
     ]
     assert all(item.destination_host == "provider.example.test" for item in evaluator.operations)
+    assert [item.is_health_probe for item in evaluator.operations] == [True, False, False, False]
+    assert len(status_recorder.commands) == 1
+    assert status_recorder.commands[0].operational_status.value == "ENABLED"
     assert all(
         item.purpose == "opportunity_official_provider_verification"
         for item in evaluator.operations
@@ -88,8 +104,10 @@ async def test_inspection_checks_fetch_analyze_store_before_fetching_page() -> N
 async def test_inspection_does_not_fetch_when_any_required_scope_is_denied() -> None:
     evaluator = FakeUsageEvaluator(deny_operation=SourceOperation.ANALYZE_CONTENT)
     fetcher = FakePageFetcher()
+    status_recorder = FakeOperationalStatusRecorder()
     workflow = InspectOfficialPageForAkin(
         evaluate_source_usage=evaluator,
+        record_operational_status=status_recorder,
         page_fetcher=fetcher,
         fact_extractor=FakeFactExtractor(),
     )
@@ -105,3 +123,29 @@ async def test_inspection_does_not_fetch_when_any_required_scope_is_denied() -> 
         SourceOperation.ANALYZE_CONTENT,
     ]
     assert fetcher.fetch_calls == []
+    assert status_recorder.commands == []
+
+
+@pytest.mark.asyncio
+async def test_inspection_can_complete_internally_without_permission_to_report_facts() -> None:
+    evaluator = FakeUsageEvaluator(deny_operation=SourceOperation.REDISTRIBUTE_CONTENT)
+    fetcher = FakePageFetcher()
+    status_recorder = FakeOperationalStatusRecorder()
+    workflow = InspectOfficialPageForAkin(
+        evaluate_source_usage=evaluator,
+        record_operational_status=status_recorder,
+        page_fetcher=fetcher,
+        fact_extractor=FakeFactExtractor(),
+    )
+
+    page, assessments, reporting_allowed = await workflow.execute(
+        source_id=SOURCE_ID,
+        page_url="https://provider.example.test/opportunity",
+    )
+
+    assert page.final_url == "https://provider.example.test/opportunity"
+    assert assessments == ("extracted-fact",)
+    assert reporting_allowed is False
+    assert evaluator.operations[-1].operation is SourceOperation.REDISTRIBUTE_CONTENT
+    assert fetcher.fetch_calls == ["https://provider.example.test/opportunity"]
+    assert len(status_recorder.commands) == 1

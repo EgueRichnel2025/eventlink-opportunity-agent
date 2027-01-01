@@ -11,6 +11,16 @@ class SourceAutomationSettings(BaseSettings):
 
     health_interval_seconds: int = Field(default=3600, ge=60, le=86400)
     discovery_interval_seconds: int = Field(default=1800, ge=60, le=86400)
+    jobicy_discovery_interval_seconds: int = Field(default=3600, ge=3600, le=86400)
+    jobicy_discovery_initial_delay_seconds: int = Field(default=3600, ge=3600, le=86400)
+    jobicy_status_interval_seconds: int = Field(default=3600, ge=3600, le=86400)
+    jobicy_status_initial_delay_seconds: int = Field(default=3600, ge=3600, le=86400)
+    remote_ok_discovery_interval_seconds: int = Field(default=3600, ge=3600, le=86400)
+    remote_ok_discovery_initial_delay_seconds: int = Field(default=3660, ge=3600, le=86400)
+    himalayas_discovery_interval_seconds: int = Field(default=14400, ge=3600, le=86400)
+    himalayas_discovery_initial_delay_seconds: int = Field(default=300, ge=1, le=3600)
+    himalayas_status_interval_seconds: int = Field(default=3600, ge=1800, le=86400)
+    himalayas_status_initial_delay_seconds: int = Field(default=900, ge=60, le=86400)
     initial_discovery_delay_seconds: int = Field(default=60, ge=1, le=3600)
     discovery_purpose: str = "opportunity_discovery"
     discovery_limit: int = Field(default=25, ge=1, le=100)

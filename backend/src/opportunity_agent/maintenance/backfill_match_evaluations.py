@@ -37,11 +37,17 @@ from opportunity_agent.domain.opportunities.entities.canonical_opportunity impor
     CanonicalOpportunity,
 )
 from opportunity_agent.domain.shared.identifiers import EntityId
+from opportunity_agent.integrations.edx_course_catalog_metadata_extractor import (
+    EdXCourseCatalogMetadataExtractor,
+)
 from opportunity_agent.integrations.eu_funding_tenders_metadata_extractor import (
     EUFundingTendersMetadataExtractor,
 )
 from opportunity_agent.integrations.grants_gov_metadata_extractor import (
     GrantsGovMetadataExtractor,
+)
+from opportunity_agent.integrations.jubajobs_metadata_extractor import (
+    JubaJobsMetadataExtractor,
 )
 from opportunity_agent.integrations.rss_opportunity_metadata_extractor import (
     RssOpportunityMetadataExtractor,
@@ -133,9 +139,13 @@ async def run_backfill(
         catalog_unit_of_work=SqlAlchemyCatalogUnitOfWork(session_factory),
         source_assertion_unit_of_work=SqlAlchemySourceAssertionUnitOfWork(session_factory),
         assertion_extractors={
+            "edx-course-catalog-api-v1": EdXCourseCatalogMetadataExtractor(),
             "grants-gov-api-v1": GrantsGovMetadataExtractor(),
             "eu-funding-tenders-api-v1": EUFundingTendersMetadataExtractor(),
             "rss-atom-feed-v1": RssOpportunityMetadataExtractor(),
+            "jubajobs-jobs-rss-v1": JubaJobsMetadataExtractor(),
+            "jubajobs-tenders-rss-v1": JubaJobsMetadataExtractor(),
+            "jubajobs-opportunities-rss-v1": JubaJobsMetadataExtractor(),
         },
     )
     record_evaluation = RecordOpportunityMatchEvaluation(

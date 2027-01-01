@@ -18,6 +18,7 @@ class DiscoverSourceItemsCommand:
     keyword: str | None = None
     start_record_num: int = 0
     previous_page_fingerprint: str | None = None
+    cursor_token: str | None = None
     cursor_scope_id: EntityId | None = None
 
     def __post_init__(self) -> None:
@@ -37,4 +38,6 @@ class DiscoverSourceItemsCommand:
             r"[0-9a-f]{64}", self.previous_page_fingerprint
         ):
             raise ValueError("Previous page fingerprint must be a lowercase SHA-256 digest.")
+        if self.cursor_token is not None and not 1 <= len(self.cursor_token) <= 4096:
+            raise ValueError("Opaque cursor token must contain between 1 and 4096 characters.")
         object.__setattr__(self, "purpose", normalized)
