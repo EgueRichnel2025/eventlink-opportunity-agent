@@ -46,6 +46,20 @@ class FakeAkinInspectionService:
                 locator="body_text",
             ),
         )
+        funding_fact = OfficialPageFact(
+            field_path="funding.description",
+            value=(
+                "USD 5,000.50 per month for selected fellows; "
+                "full tuition and a monthly living stipend"
+            ),
+            quote=(
+                "Funding: USD 5,000.50 per month for selected fellows; "
+                "full tuition and a monthly living stipend."
+            ),
+            source_url=page_url,
+            observed_at=OBSERVED_AT,
+            locator="body_text",
+        )
         location_fact = OfficialPageFact(
             field_path="opportunity.location",
             value="Godomey, Bénin",
@@ -77,6 +91,11 @@ class FakeAkinInspectionService:
                 field_path="opportunity.location",
                 status=AssertionStatus.EXPLICIT,
                 facts=(location_fact,),
+            ),
+            OfficialPageFactAssessment(
+                field_path="funding.description",
+                status=AssertionStatus.EXPLICIT,
+                facts=(funding_fact,),
             ),
         )
         return page, assessments, self.reporting_allowed
@@ -151,6 +170,7 @@ async def test_inspection_resolves_exact_provider_and_returns_attributed_facts()
     assert [field["field_path"] for field in payload["fields"]] == [
         "opportunity.organizer",
         "opportunity.location",
+        "funding.description",
     ]
     organizer_fact = payload["fields"][0]["facts"][0]
     assert organizer_fact["value"] == "Research Institute"
@@ -160,6 +180,15 @@ async def test_inspection_resolves_exact_provider_and_returns_attributed_facts()
         field for field in payload["fields"] if field["field_path"] == "opportunity.location"
     )
     assert location_field["facts"][0]["value"] == "Godomey, Bénin"
+    funding_field = next(
+        field for field in payload["fields"] if field["field_path"] == "funding.description"
+    )
+    assert funding_field["status"] == "explicit"
+    assert funding_field["facts"][0]["value"] == (
+        "USD 5,000.50 / month; tuition support stated; stipend support stated"
+    )
+    assert "selected fellows" not in funding_field["facts"][0]["value"]
+    assert "quote" not in funding_field["facts"][0]
     assert service.calls == [(str(PROVIDER_ID), "https://provider.example.test/programme")]
 
 
@@ -179,5 +208,6 @@ async def test_inspection_withholds_fact_values_when_redistribution_is_not_appro
     payload = response.json()
     assert payload["reporting_allowed"] is False
     assert payload["fields"]
+    assert any(field["field_path"] == "funding.description" for field in payload["fields"])
     assert all(not field["facts"] for field in payload["fields"])
     assert service.calls == [(str(PROVIDER_ID), "https://provider.example.test/programme")]
