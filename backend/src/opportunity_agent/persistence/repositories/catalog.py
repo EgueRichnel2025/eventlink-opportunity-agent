@@ -4,7 +4,9 @@ from datetime import date, datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import and_, exists, or_, select, text
+from sqlalchemy import DateTime, and_, case, exists, func, or_, select, text
+from sqlalchemy import cast as sql_cast
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from opportunity_agent.domain.opportunities.entities.canonical_opportunity import (
@@ -44,6 +46,10 @@ from opportunity_agent.persistence.models.catalog import (
     SourceItemModel,
     SourceItemVersionModel,
 )
+from opportunity_agent.persistence.models.himalayas_listing_status import (
+    HimalayasListingStatusModel,
+)
+from opportunity_agent.persistence.models.jobicy_listing_status import JobicyListingStatusModel
 
 
 def _uuid(value: EntityId) -> UUID:
@@ -569,6 +575,47 @@ class SqlAlchemySourceItemRepository:
             )
             .where(
                 SourceItemModel.source_id.in_([_uuid(source_id) for source_id in normalized_ids])
+            )
+        )
+        inactive_jobicy_status = exists(
+            select(1).where(
+                JobicyListingStatusModel.source_id == SourceItemModel.source_id,
+                JobicyListingStatusModel.external_job_id == SourceItemModel.external_item_id,
+                JobicyListingStatusModel.status.in_(("closed", "unknown")),
+            )
+        )
+        statement = statement.where(
+            ~and_(
+                SourceItemVersionModel.connector_id == "jobicy-public-jobs-api-v1",
+                inactive_jobicy_status,
+            )
+        )
+        inactive_himalayas_status = exists(
+            select(1).where(
+                HimalayasListingStatusModel.source_id == SourceItemModel.source_id,
+                HimalayasListingStatusModel.external_job_id == SourceItemModel.external_item_id,
+                HimalayasListingStatusModel.status == "closed",
+            )
+        )
+        statement = statement.where(
+            ~and_(
+                SourceItemVersionModel.connector_id == "himalayas-remote-jobs-public-api-v1",
+                inactive_himalayas_status,
+            )
+        )
+        himalayas_expiry_text = case(
+            (
+                SourceItemVersionModel.connector_id == "himalayas-remote-jobs-public-api-v1",
+                sql_cast(SourceItemVersionModel.snippet, JSONB).op("->>")("scheduled_expiry"),
+            ),
+            else_=None,
+        )
+        himalayas_expiry_at = sql_cast(himalayas_expiry_text, DateTime(timezone=True))
+        statement = statement.where(
+            ~and_(
+                SourceItemVersionModel.connector_id == "himalayas-remote-jobs-public-api-v1",
+                himalayas_expiry_at.is_not(None),
+                himalayas_expiry_at <= func.now(),
             )
         )
         if search is not None:
