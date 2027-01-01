@@ -355,3 +355,212 @@ async def test_catalog_route_fails_closed_when_source_attribution_is_missing() -
 
     assert response.status_code == 500
     assert "attribution" in response.json()["detail"]
+
+
+def edx_authorization_revision(source_id: EntityId) -> SourceAuthorizationRevision:
+    authorization = SourceAuthorization(
+        source_id=source_id,
+        source_name="edX Course Catalog API",
+        governance_status=GovernanceStatus.REVIEW_REQUIRED,
+    ).approve(
+        scope=ApprovedScope(
+            uses=frozenset(
+                {
+                    ApprovedUse(
+                        access_method=SourceAccessMethod.OFFICIAL_API,
+                        operation=SourceOperation.DISCOVER,
+                        content_type="application/json",
+                        purpose="course_catalog_discovery",
+                    ),
+                    ApprovedUse(
+                        access_method=SourceAccessMethod.OFFICIAL_API,
+                        operation=SourceOperation.STORE_CONTENT,
+                        content_type="application/json",
+                        purpose="course_catalog_discovery",
+                    ),
+                    ApprovedUse(
+                        access_method=SourceAccessMethod.OFFICIAL_API,
+                        operation=SourceOperation.REDISTRIBUTE_CONTENT,
+                        content_type="application/json",
+                        purpose="opportunity_discovery",
+                    ),
+                }
+            )
+        ),
+        policy_reference="https://www.edx.org/edx-terms-service",
+        policy_version="2026-12-10",
+        reviewed_at=NOW,
+        review_due_at=NOW + timedelta(days=30),
+    )
+    return SourceAuthorizationRevision(
+        authorization=authorization,
+        version=2,
+        recorded_at=NOW,
+        decided_by="test-owner",
+        change_reason="Approved edX API test fixture.",
+    )
+
+
+def edx_source_item(source_id: EntityId) -> SourceItem:
+    url = "https://www.edx.org/learn/data-science/example-data-science-course"
+    identity = SourceIdentity(
+        source_id=source_id,
+        external_item_id="course-v1:Example+DataScience+2027",
+        canonical_url=url,
+    )
+    provenance = SourceProvenance(
+        source_id=source_id,
+        connector_id="edx-course-catalog-api-v1",
+        original_url=url,
+        retrieved_at=NOW,
+    )
+    return SourceItem.create(
+        identity=identity,
+        provenance=provenance,
+        content_fingerprint="e" * 64,
+        title="Introduction to Data Science",
+        snippet=json.dumps(
+            {
+                "provider": "edX",
+                "collection": "learning_courses",
+                "organizations": ["Example University"],
+                "subjects": ["Data Science", "Statistics"],
+                "level": "introductory",
+                "official_course_url": url,
+                "required_attribution": "Source : edX. Consulter la fiche officielle edX.",
+                "course_runs": [],
+            }
+        ),
+        author_label="Example University",
+        content_type="application/json",
+        published_at=NOW - timedelta(days=1),
+        source_updated_at=NOW - timedelta(hours=1),
+    )
+
+
+class MemoryEdXDiscoveryService:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+        self.pages = [
+            SimpleNamespace(
+                discovery=SimpleNamespace(
+                    items=(),
+                    pagination=SimpleNamespace(next_start_record_num=50),
+                )
+            ),
+            SimpleNamespace(
+                discovery=SimpleNamespace(
+                    items=(object(),),
+                    pagination=SimpleNamespace(next_start_record_num=0),
+                )
+            ),
+        ]
+
+    async def discover(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.pages[min(len(self.calls) - 1, len(self.pages) - 1)]
+
+
+async def call_edx_discovery(
+    app: FastAPI,
+    *,
+    payload: dict[str, object],
+    service_token: str = "edx-test-service-token",
+) -> httpx.Response:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        return await client.post(
+            "/api/v1/opportunities/edx/discover",
+            json=payload,
+            headers={"Authorization": f"Bearer {service_token}"},
+        )
+
+
+@pytest.mark.asyncio
+async def test_edx_discovery_route_is_user_triggered_bounded_and_governed() -> None:
+    source_id = new_entity_id()
+    revision = edx_authorization_revision(source_id)
+    row = edx_source_item(source_id)
+    unit_of_work = MemoryCatalogUnitOfWork(revision, (row,))
+    discovery_service = MemoryEdXDiscoveryService()
+
+    app = FastAPI()
+    app.include_router(opportunity_catalog_router)
+    app.state.opportunity_catalog_source_ids = (source_id,)
+    app.state.opportunity_catalog_service = ListSourceItems(unit_of_work)
+    app.state.opportunity_catalog_service_token = "edx-test-service-token"
+    app.state.source_connector_settings = SimpleNamespace(
+        edx_course_catalog=SimpleNamespace(
+            source_id=source_id,
+            max_results_per_discovery=50,
+        )
+    )
+    app.state.edx_course_discovery_service = discovery_service
+
+    response = await call_edx_discovery(
+        app,
+        payload={"query": "data science", "limit": 10},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["x-edx-discovery-pages"] == "2"
+    assert response.headers["x-edx-discovery-matched"] == "1"
+    assert response.headers["x-edx-discovery-truncated"] == "false"
+    assert len(discovery_service.calls) == 2
+    assert all(call["source_id"] == source_id for call in discovery_service.calls)
+    assert all(call["purpose"] == "course_catalog_discovery" for call in discovery_service.calls)
+    assert all(call["keyword"] == "data science" for call in discovery_service.calls)
+    payload = response.json()
+    assert payload["items"][0]["title"] == "Introduction to Data Science"
+    assert payload["items"][0]["metadata"]["provider"] == "edX"
+    assert payload["items"][0]["classification"]["opportunity_type"] == "LEARNING_RESOURCE"
+    assert payload["items"][0]["attribution"].startswith("Source : edX")
+
+
+@pytest.mark.asyncio
+async def test_edx_discovery_route_fails_closed_when_catalog_credentials_are_not_configured() -> (
+    None
+):
+    app = FastAPI()
+    app.include_router(opportunity_catalog_router)
+    app.state.opportunity_catalog_service_token = "edx-test-service-token"
+    app.state.source_connector_settings = SimpleNamespace(edx_course_catalog=None)
+
+    response = await call_edx_discovery(
+        app,
+        payload={"query": "data science"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == ("The approved edX Course Catalog API is not configured.")
+
+
+@pytest.mark.asyncio
+async def test_edx_discovery_route_requires_the_internal_service_token() -> None:
+    app = FastAPI()
+    app.include_router(opportunity_catalog_router)
+    app.state.opportunity_catalog_service_token = "edx-test-service-token"
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        response = await client.post(
+            "/api/v1/opportunities/edx/discover",
+            json={"query": "data science"},
+        )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_edx_discovery_route_validates_short_queries() -> None:
+    app = FastAPI()
+    app.include_router(opportunity_catalog_router)
+    app.state.opportunity_catalog_service_token = "edx-test-service-token"
+
+    response = await call_edx_discovery(app, payload={"query": "x"})
+
+    assert response.status_code == 422
