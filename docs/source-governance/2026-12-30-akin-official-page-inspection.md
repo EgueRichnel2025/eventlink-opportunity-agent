@@ -146,3 +146,13 @@ ils sont tous omis du champ compact, car leur rôle respectif ne peut pas être
 conservé sans reprendre la prose source. Les indicateurs qualitatifs de soutien
 (tuition, stipend, transport, hébergement, assurance) restent éligibles à la
 projection lorsqu'ils sont explicitement mentionnés.
+
+### Autorisations distinctes pour l'historique Akin
+
+La réponse de l'inspection expose désormais deux indicateurs séparés. `storage_allowed`
+est vrai uniquement lorsqu'une inspection a abouti après le précontrôle obligatoire
+`STORE_CONTENT` (ainsi que `FETCH_DETAILS` et `ANALYZE_CONTENT`). `reporting_allowed`
+reste le résultat indépendant du contrôle `REDISTRIBUTE_CONTENT`. EventLink ne peut
+conserver un instantané de faits dans l'historique que lorsque les deux autorisations
+sont positives. Un refus de redistribution conserve donc la possibilité d'expliquer
+que la page a été consultée, mais ne transmet ni ne persiste les valeurs extraites.
