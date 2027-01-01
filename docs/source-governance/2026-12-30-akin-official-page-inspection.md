@@ -124,3 +124,13 @@ Cette normalisation reste volontairement limitée : elle ne convertit pas une
 allocation en financement intégral, ne calcule pas la valeur totale d'un soutien
 et ne déduit aucun coût non mentionné. Les expressions non reconnues restent
 absentes de la réponse plutôt que d'être interprétées.
+
+### Vérifications supplémentaires du point d'entrée HTTP
+
+Les tests de route couvrent désormais également les jetons Bearer incorrects,
+les URL non HTTPS, les identifiants intégrés, les hôtes locaux et les adresses
+IP privées, ainsi que les sous-domaines ou noms ressemblants qui ne sont pas
+explicitement enregistrés. Un refus de gouvernance est traduit en HTTP 403 ;
+une allowlist ou un service d'inspection absent est traduit en HTTP 503.
+La résolution du fournisseur normalise la casse DNS et le point terminal sans
+élargir la correspondance aux sous-domaines.
