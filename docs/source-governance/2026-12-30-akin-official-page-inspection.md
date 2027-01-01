@@ -86,3 +86,24 @@ Other discovery providers remain link-only. An unregistered host, missing scope,
 unavailable service, or invalid response leaves the candidate as
 WEB_LINK_ONLY; only a successful official-page response promotes it to
 OFFICIAL_PAGE_INSPECTED.
+
+## Compact financial facts returned to Akin
+
+The Akin reportable-field allowlist includes `funding.description` only as a
+source-attributed, compact factual projection. The inspection route never relays
+the extracted funding phrase or its quotation verbatim. It may return only a
+normalized currency amount (including a supported currency code or symbol and,
+when explicit, a month/year/week/day basis) and allowlisted benefit signals:
+full/partial funding, tuition, stipend/living allowance, travel, accommodation,
+and health insurance. Explicitly negated benefits are omitted. Unsupported
+financial prose is omitted rather than truncated or paraphrased by this API.
+
+This projection remains behind the same source-level
+`PUBLIC_WEB_PAGE / REDISTRIBUTE_CONTENT / text/html /
+opportunity_official_provider_verification` decision as the other reportable
+facts. When redistribution is not approved, field statuses may be returned but
+all field facts, including financial facts, are withheld. An explicit funding
+assessment with no compact reportable fact is not evidence of a funding benefit;
+Akin must retain it as unverified. These compact observations do not on their
+own prove that an opportunity is fully funded or that all applicant expenses
+are covered.
