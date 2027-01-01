@@ -162,6 +162,8 @@ async def inspect_official_page_for_akin(
 
     return AkinOfficialPageInspectionResponse(
         provider_source_id=str(provider.source_id),
+        # Successful execution already passed the mandatory STORE_CONTENT preflight.
+        storage_allowed=True,
         reporting_allowed=reporting_allowed,
         page_url=page.final_url,
         fetched_at=page.fetched_at,
