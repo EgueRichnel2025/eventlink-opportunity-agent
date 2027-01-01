@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 
 from opportunity_agent.api.v1.akin_official_page_inspection import router
+from opportunity_agent.application.errors import SourceUsageDenied
 from opportunity_agent.configuration import (
     OfficialOpportunityProviderSettings,
     OfficialOpportunityReviewSettings,
@@ -17,6 +18,9 @@ from opportunity_agent.domain.assertions import AssertionStatus
 from opportunity_agent.domain.official_verification.entities import (
     OfficialPageFact,
     OfficialPageFactAssessment,
+)
+from opportunity_agent.domain.source_governance.policies.source_usage_policy import (
+    UsageDenialReason,
 )
 
 PROVIDER_ID = UUID("00000000-0000-7000-8000-000000000201")
@@ -27,9 +31,12 @@ class FakeAkinInspectionService:
     def __init__(self, *, reporting_allowed: bool = True) -> None:
         self.calls: list[tuple[str, str]] = []
         self.reporting_allowed = reporting_allowed
+        self.failure: Exception | None = None
 
     async def execute(self, *, source_id, page_url):
         self.calls.append((str(source_id), page_url))
+        if self.failure is not None:
+            raise self.failure
         page = SimpleNamespace(
             title="Research fellowship",
             description="A funded research programme.",
@@ -211,3 +218,136 @@ async def test_inspection_withholds_fact_values_when_redistribution_is_not_appro
     assert any(field["field_path"] == "funding.description" for field in payload["fields"])
     assert all(not field["facts"] for field in payload["fields"])
     assert service.calls == [(str(PROVIDER_ID), "https://provider.example.test/programme")]
+
+
+@pytest.mark.asyncio
+async def test_inspection_rejects_wrong_internal_bearer_before_provider_lookup() -> None:
+    app, service = create_app()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/v1/official-pages/inspect-for-akin",
+            headers={"Authorization": "Bearer incorrect-service-token"},
+            json={"page_url": "https://provider.example.test/programme"},
+        )
+
+    assert response.status_code == 401
+    assert response.headers.get("www-authenticate") == "Bearer"
+    assert service.calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "page_url",
+    [
+        "http://provider.example.test/programme",
+        "https://user@provider.example.test/programme",
+        "https://127.0.0.1/programme",
+        "https://localhost/programme",
+    ],
+)
+async def test_inspection_rejects_non_https_credentialed_or_local_urls(page_url: str) -> None:
+    app, service = create_app()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/v1/official-pages/inspect-for-akin",
+            headers={"Authorization": "Bearer internal-service-token"},
+            json={"page_url": page_url},
+        )
+
+    assert response.status_code == 422
+    assert service.calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "hostname",
+    [
+        "sub.provider.example.test",
+        "provider.example.test.attacker.test",
+        "provider-example.test",
+    ],
+)
+async def test_inspection_uses_exact_host_not_suffix_or_lookalike(hostname: str) -> None:
+    app, service = create_app()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/v1/official-pages/inspect-for-akin",
+            headers={"Authorization": "Bearer internal-service-token"},
+            json={"page_url": f"https://{hostname}/programme"},
+        )
+
+    assert response.status_code == 404
+    assert service.calls == []
+
+
+@pytest.mark.asyncio
+async def test_inspection_maps_source_governance_denial_to_forbidden() -> None:
+    app, service = create_app()
+    service.failure = SourceUsageDenied(str(PROVIDER_ID), UsageDenialReason.GOVERNANCE_NOT_APPROVED)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/v1/official-pages/inspect-for-akin",
+            headers={"Authorization": "Bearer internal-service-token"},
+            json={"page_url": "https://provider.example.test/programme"},
+        )
+
+    assert response.status_code == 403
+    assert "not approved" in response.json()["detail"]
+    assert service.calls == [(str(PROVIDER_ID), "https://provider.example.test/programme")]
+
+
+@pytest.mark.asyncio
+async def test_inspection_returns_service_unavailable_when_allowlist_is_missing() -> None:
+    app, _service = create_app()
+    del app.state.official_opportunity_review_settings
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/v1/official-pages/inspect-for-akin",
+            headers={"Authorization": "Bearer internal-service-token"},
+            json={"page_url": "https://provider.example.test/programme"},
+        )
+
+    assert response.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_inspection_returns_service_unavailable_when_inspector_is_missing() -> None:
+    app, _service = create_app()
+    del app.state.akin_official_page_inspection_service
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/v1/official-pages/inspect-for-akin",
+            headers={"Authorization": "Bearer internal-service-token"},
+            json={"page_url": "https://provider.example.test/programme"},
+        )
+
+    assert response.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_inspection_normalizes_case_and_terminal_dot_for_exact_hostname_lookup() -> None:
+    app, service = create_app()
+    page_url = "https://PROVIDER.EXAMPLE.TEST./programme"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/v1/official-pages/inspect-for-akin",
+            headers={"Authorization": "Bearer internal-service-token"},
+            json={"page_url": page_url},
+        )
+
+    assert response.status_code == 200
+    assert service.calls == [(str(PROVIDER_ID), page_url)]
