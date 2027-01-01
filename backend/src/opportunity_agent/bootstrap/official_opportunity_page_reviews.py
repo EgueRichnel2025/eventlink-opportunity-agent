@@ -9,8 +9,9 @@ from opportunity_agent.application.use_cases.official_opportunity_verification i
     InspectOfficialPageForAkin,
     ReviewOfficialOpportunityPage,
 )
-from opportunity_agent.application.use_cases.source_governance.evaluate_source_usage import (
+from opportunity_agent.application.use_cases.source_governance import (
     EvaluateSourceUsage,
+    RecordSourceOperationalStatus,
 )
 from opportunity_agent.configuration import (
     OfficialOpportunityReviewSettings,
@@ -61,6 +62,7 @@ def install_official_opportunity_page_review_api(
     app.state.official_opportunity_page_review_service = service
     app.state.akin_official_page_inspection_service = InspectOfficialPageForAkin(
         evaluate_source_usage=EvaluateSourceUsage(catalog_unit_of_work),
+        record_operational_status=RecordSourceOperationalStatus(catalog_unit_of_work),
         page_fetcher=page_fetcher,
         fact_extractor=OfficialOpportunityFactExtractor(),
     )

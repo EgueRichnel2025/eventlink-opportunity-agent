@@ -29,6 +29,25 @@ from opportunity_agent.integrations.official_opportunity_page_fetcher import (
 
 router = APIRouter(prefix="/api/v1/official-pages", tags=["akin-official-pages"])
 
+# Akin may report compact factual metadata, not source prose or application material.
+_REPORTABLE_FACT_FIELDS = frozenset(
+    {
+        "opportunity.organizer",
+        "application.opening_date",
+        "application.deadline",
+        "application.url",
+        "eligibility.countries",
+        "opportunity.study_level",
+        "opportunity.location",
+        "opportunity.duration",
+        "opportunity.program_start_date",
+        "opportunity.program_end_date",
+        "opportunity.cohort_dates",
+        "opportunity.dates",
+        "eligibility.age",
+    }
+)
+
 
 def _service(request: Request) -> InspectOfficialPageForAkin:
     service = getattr(request.app.state, "akin_official_page_inspection_service", None)
@@ -87,7 +106,7 @@ async def inspect_official_page_for_akin(
         )
 
     try:
-        page, assessments = await service.execute(
+        page, assessments, reporting_allowed = await service.execute(
             source_id=EntityId(provider.source_id),
             page_url=normalized_url,
         )
@@ -102,32 +121,42 @@ async def inspect_official_page_for_akin(
             detail="The official provider page could not be inspected.",
         ) from error
 
-    return AkinOfficialPageInspectionResponse(
-        provider_source_id=str(provider.source_id),
-        page_title=page.title,
-        page_description=page.description,
-        page_url=page.final_url,
-        fetched_at=page.fetched_at,
-        fields=tuple(
+    reportable_fields: list[AkinOfficialPageFieldResponse] = []
+    for assessment in assessments:
+        if assessment.field_path not in _REPORTABLE_FACT_FIELDS:
+            continue
+        reportable_facts: list[AkinOfficialPageFactResponse] = []
+        for fact in assessment.facts if reporting_allowed else ():
+            value = (
+                fact.value.isoformat() if isinstance(fact.value, date) else str(fact.value).strip()
+            )
+            # Keep names, dates, categories, locations and URLs compact. Long prose is
+            # omitted rather than truncated or relayed to the user.
+            if not value or len(value) > 240:
+                continue
+            reportable_facts.append(
+                AkinOfficialPageFactResponse(
+                    value=value,
+                    source_url=fact.source_url,
+                    observed_at=fact.observed_at,
+                    locator=fact.locator,
+                )
+            )
+        reportable_fields.append(
             AkinOfficialPageFieldResponse(
                 field_path=assessment.field_path,
                 status=assessment.status.value,
                 reason=assessment.reason,
-                facts=tuple(
-                    AkinOfficialPageFactResponse(
-                        value=fact.value.isoformat()
-                        if isinstance(fact.value, date)
-                        else str(fact.value),
-                        quote=fact.quote,
-                        source_url=fact.source_url,
-                        observed_at=fact.observed_at,
-                        locator=fact.locator,
-                    )
-                    for fact in assessment.facts
-                ),
+                facts=tuple(reportable_facts),
             )
-            for assessment in assessments
-        ),
+        )
+
+    return AkinOfficialPageInspectionResponse(
+        provider_source_id=str(provider.source_id),
+        reporting_allowed=reporting_allowed,
+        page_url=page.final_url,
+        fetched_at=page.fetched_at,
+        fields=tuple(reportable_fields),
     )
 
 

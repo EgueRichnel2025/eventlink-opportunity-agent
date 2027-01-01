@@ -24,8 +24,9 @@ OBSERVED_AT = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
 
 
 class FakeAkinInspectionService:
-    def __init__(self) -> None:
+    def __init__(self, *, reporting_allowed: bool = True) -> None:
         self.calls: list[tuple[str, str]] = []
+        self.reporting_allowed = reporting_allowed
 
     async def execute(self, *, source_id, page_url):
         self.calls.append((str(source_id), page_url))
@@ -53,7 +54,20 @@ class FakeAkinInspectionService:
             observed_at=OBSERVED_AT,
             locator="body_text",
         )
+        description_fact = OfficialPageFact(
+            field_path="eligibility.description",
+            value="Applicants must submit a substantial explanatory statement.",
+            quote="Eligibility: Applicants must submit a substantial explanatory statement.",
+            source_url=page_url,
+            observed_at=OBSERVED_AT,
+            locator="body_text",
+        )
         assessments = (
+            OfficialPageFactAssessment(
+                field_path="eligibility.description",
+                status=AssertionStatus.EXPLICIT,
+                facts=(description_fact,),
+            ),
             OfficialPageFactAssessment(
                 field_path="opportunity.organizer",
                 status=AssertionStatus.EXPLICIT,
@@ -65,12 +79,12 @@ class FakeAkinInspectionService:
                 facts=(location_fact,),
             ),
         )
-        return page, assessments
+        return page, assessments, self.reporting_allowed
 
 
-def create_app() -> tuple[FastAPI, FakeAkinInspectionService]:
+def create_app(*, reporting_allowed: bool = True) -> tuple[FastAPI, FakeAkinInspectionService]:
     app = FastAPI()
-    service = FakeAkinInspectionService()
+    service = FakeAkinInspectionService(reporting_allowed=reporting_allowed)
     app.state.opportunity_catalog_service_token = "internal-service-token"
     app.state.akin_official_page_inspection_service = service
     app.state.official_opportunity_review_settings = OfficialOpportunityReviewSettings(
@@ -131,14 +145,39 @@ async def test_inspection_resolves_exact_provider_and_returns_attributed_facts()
     assert response.status_code == 200
     payload = response.json()
     assert payload["provider_source_id"] == str(PROVIDER_ID)
-    assert payload["page_title"] == "Research fellowship"
-    assert payload["fields"][0]["field_path"] == "opportunity.organizer"
-    assert payload["fields"][0]["facts"][0]["value"] == "Research Institute"
-    assert payload["fields"][0]["facts"][0]["source_url"] == (
-        "https://provider.example.test/programme"
-    )
+    assert payload["reporting_allowed"] is True
+    assert "page_title" not in payload
+    assert "page_description" not in payload
+    assert [field["field_path"] for field in payload["fields"]] == [
+        "opportunity.organizer",
+        "opportunity.location",
+    ]
+    organizer_fact = payload["fields"][0]["facts"][0]
+    assert organizer_fact["value"] == "Research Institute"
+    assert "quote" not in organizer_fact
+    assert organizer_fact["source_url"] == ("https://provider.example.test/programme")
     location_field = next(
         field for field in payload["fields"] if field["field_path"] == "opportunity.location"
     )
     assert location_field["facts"][0]["value"] == "Godomey, Bénin"
+    assert service.calls == [(str(PROVIDER_ID), "https://provider.example.test/programme")]
+
+
+@pytest.mark.asyncio
+async def test_inspection_withholds_fact_values_when_redistribution_is_not_approved() -> None:
+    app, service = create_app(reporting_allowed=False)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/v1/official-pages/inspect-for-akin",
+            headers={"Authorization": "Bearer internal-service-token"},
+            json={"page_url": "https://provider.example.test/programme"},
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["reporting_allowed"] is False
+    assert payload["fields"]
+    assert all(not field["facts"] for field in payload["fields"])
     assert service.calls == [(str(PROVIDER_ID), "https://provider.example.test/programme")]
