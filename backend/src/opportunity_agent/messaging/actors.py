@@ -36,11 +36,20 @@ from opportunity_agent.application.use_cases.source_item_matching import (
 )
 from opportunity_agent.configuration import SourceConnectorSettings, WorkerRuntimeSettings
 from opportunity_agent.domain.shared.identifiers import EntityId, new_entity_id
+from opportunity_agent.integrations.edx_course_catalog_metadata_extractor import (
+    EdXCourseCatalogMetadataExtractor,
+)
 from opportunity_agent.integrations.eu_funding_tenders_metadata_extractor import (
     EUFundingTendersMetadataExtractor,
 )
 from opportunity_agent.integrations.grants_gov_metadata_extractor import (
     GrantsGovMetadataExtractor,
+)
+from opportunity_agent.integrations.himalayas_metadata_extractor import (
+    HimalayasMetadataExtractor,
+)
+from opportunity_agent.integrations.leboursier_metadata_extractor import (
+    LeBoursierMetadataExtractor,
 )
 from opportunity_agent.integrations.rss_opportunity_metadata_extractor import (
     RssOpportunityMetadataExtractor,
@@ -155,6 +164,9 @@ def _job_result_details(result: dict[str, object]) -> dict[str, JSONValue]:
         "waiting_cases",
         "attempts_reserved",
         "completed",
+        "checked",
+        "active",
+        "closed",
     }
     details: dict[str, JSONValue] = {}
     for key, value in result.items():
@@ -293,6 +305,10 @@ async def _execute_task(
         if operation == "health":
             await service.check_health(source_id)
             return {"status": "completed", "source_id": str(source_id)}
+        if operation == "jobicy_status_sync":
+            return cast(dict[str, object], await service.sync_jobicy_listing_statuses(source_id))
+        if operation == "himalayas_status_sync":
+            return cast(dict[str, object], await service.sync_himalayas_listing_statuses(source_id))
         if operation == "discover":
             assert job_id is not None
             result = await service.discover(
@@ -416,9 +432,12 @@ async def _execute_match_resolution_reevaluation(limit: int) -> dict[str, object
                 catalog_unit_of_work=SqlAlchemyCatalogUnitOfWork(session_factory),
                 source_assertion_unit_of_work=SqlAlchemySourceAssertionUnitOfWork(session_factory),
                 assertion_extractors={
+                    "edx-course-catalog-api-v1": EdXCourseCatalogMetadataExtractor(),
                     "grants-gov-api-v1": GrantsGovMetadataExtractor(),
                     "eu-funding-tenders-api-v1": EUFundingTendersMetadataExtractor(),
                     "rss-atom-feed-v1": RssOpportunityMetadataExtractor(),
+                    "leboursier-catalogue-web-v1": LeBoursierMetadataExtractor(),
+                    "himalayas-remote-jobs-public-api-v1": HimalayasMetadataExtractor(),
                 },
             ),
         )
@@ -504,6 +523,34 @@ def check_source_connector_health(source_id: str, job_id: str | None = None) -> 
 @dramatiq.actor(  # pyright: ignore[reportUnknownMemberType]
     queue_name="source-connectors", max_retries=2, time_limit=180_000
 )
+def sync_jobicy_listing_statuses(source_id: str, job_id: str | None = None) -> None:
+    """Refresh Jobicy active/closed/unknown states under source governance."""
+    _run_tracked_job(
+        job_id=job_id,
+        job_type="jobicy_listing_status_sync",
+        operation="sync_listing_status",
+        source_id=source_id,
+        task=lambda: _run_task(source_id=source_id, operation="jobicy_status_sync"),
+    )
+
+
+@dramatiq.actor(  # pyright: ignore[reportUnknownMemberType]
+    queue_name="source-connectors", max_retries=2, time_limit=900_000
+)
+def sync_himalayas_listing_statuses(source_id: str, job_id: str | None = None) -> None:
+    """Refresh Himalayas active/closed states under the approved source scope."""
+    _run_tracked_job(
+        job_id=job_id,
+        job_type="himalayas_listing_status_sync",
+        operation="sync_listing_status",
+        source_id=source_id,
+        task=lambda: _run_task(source_id=source_id, operation="himalayas_status_sync"),
+    )
+
+
+@dramatiq.actor(  # pyright: ignore[reportUnknownMemberType]
+    queue_name="source-connectors", max_retries=2, time_limit=180_000
+)
 def discover_source_items(
     source_id: str,
     purpose: str,
@@ -536,5 +583,7 @@ __all__ = [
     "acquire_waiting_match_resolution_evidence",
     "check_source_connector_health",
     "discover_source_items",
+    "sync_jobicy_listing_statuses",
+    "sync_himalayas_listing_statuses",
     "reevaluate_ready_match_resolution_cases",
 ]

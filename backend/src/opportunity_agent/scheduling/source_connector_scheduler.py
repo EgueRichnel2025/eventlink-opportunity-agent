@@ -31,6 +31,22 @@ class DiscoveryTaskDispatcher(Protocol):
         ...
 
 
+class JobicyStatusTaskDispatcher(Protocol):
+    """Provider-status actor signature required by the scheduler."""
+
+    def send(self, source_id: str, job_id: str) -> object:
+        """Publish one bounded Jobicy listing-status synchronization message."""
+        ...
+
+
+class HimalayasStatusTaskDispatcher(Protocol):
+    """Himalayas listing-status actor signature required by the scheduler."""
+
+    def send(self, source_id: str, job_id: str) -> object:
+        """Publish one bounded Himalayas listing-status synchronization message."""
+        ...
+
+
 class MatchResolutionTaskDispatcher(Protocol):
     """Identity-resolution actor signature required by the scheduler."""
 
@@ -152,6 +168,36 @@ def _enqueue_health(
     )
 
 
+def _enqueue_jobicy_status_sync(
+    task: JobicyStatusTaskDispatcher,
+    source_id: str,
+    observer: JobHistoryDispatchObserver | None = None,
+) -> None:
+    """Publish one scheduled Jobicy status refresh with a durable job identity."""
+    _publish_scheduled_job(
+        publish=lambda job_id: task.send(source_id, job_id),
+        observer=observer,
+        job_type="jobicy_listing_status_sync",
+        operation="sync_listing_status",
+        source_id=source_id,
+    )
+
+
+def _enqueue_himalayas_status_sync(
+    task: HimalayasStatusTaskDispatcher,
+    source_id: str,
+    observer: JobHistoryDispatchObserver | None = None,
+) -> None:
+    """Publish one scheduled Himalayas status refresh with durable job identity."""
+    _publish_scheduled_job(
+        publish=lambda job_id: task.send(source_id, job_id),
+        observer=observer,
+        job_type="himalayas_listing_status_sync",
+        operation="sync_listing_status",
+        source_id=source_id,
+    )
+
+
 def _enqueue_match_resolution(
     task: MatchResolutionTaskDispatcher,
     limit: int,
@@ -215,6 +261,20 @@ def _scheduled_job_context(scheduler_job_id: str) -> tuple[str, str, str | None]
         except ValueError:
             return None
         return "source_discovery", "discover", source_id
+    if scheduler_job_id.startswith("himalayas-status-"):
+        source_id = scheduler_job_id.removeprefix("himalayas-status-")
+        try:
+            UUID(source_id)
+        except ValueError:
+            return None
+        return "himalayas_listing_status_sync", "sync_listing_status", source_id
+    if scheduler_job_id.startswith("jobicy-status-"):
+        source_id = scheduler_job_id.removeprefix("jobicy-status-")
+        try:
+            UUID(source_id)
+        except ValueError:
+            return None
+        return "jobicy_listing_status_sync", "sync_listing_status", source_id
     if scheduler_job_id == "match-resolution-reevaluation":
         return "match_resolution_reevaluation", "reevaluate_ready_cases", None
     if scheduler_job_id == "match-resolution-evidence-acquisition":
@@ -269,6 +329,11 @@ def build_source_connector_scheduler(
     health_task: HealthTaskDispatcher,
     discovery_task: DiscoveryTaskDispatcher,
     settings: SourceAutomationSettings,
+    jobicy_source_id: EntityId | None = None,
+    remote_ok_source_id: EntityId | None = None,
+    himalayas_source_id: EntityId | None = None,
+    himalayas_status_task: HimalayasStatusTaskDispatcher | None = None,
+    jobicy_status_task: JobicyStatusTaskDispatcher | None = None,
     match_resolution_task: MatchResolutionTaskDispatcher | None = None,
     match_resolution_acquisition_task: MatchResolutionAcquisitionTaskDispatcher | None = None,
     job_history_dispatch_observer: JobHistoryDispatchObserver | None = None,
@@ -289,6 +354,18 @@ def build_source_connector_scheduler(
             "At least one source connector must be configured unless a match-resolution "
             "schedule is enabled."
         )
+    if jobicy_source_id is not None and jobicy_status_task is None:
+        raise ValueError(
+            "A Jobicy status task dispatcher is required when a Jobicy source is configured."
+        )
+    if jobicy_source_id is not None and jobicy_source_id not in source_ids:
+        raise ValueError("The configured Jobicy source must be included in source_ids.")
+    if remote_ok_source_id is not None and remote_ok_source_id not in source_ids:
+        raise ValueError("The configured Remote OK source must be included in source_ids.")
+    if himalayas_source_id is not None and himalayas_source_id not in source_ids:
+        raise ValueError("The configured Himalayas source must be included in source_ids.")
+    if himalayas_source_id is not None and himalayas_status_task is None:
+        raise ValueError("A Himalayas status task dispatcher is required when enabled.")
     if settings.match_resolution_interval_seconds is not None and match_resolution_task is None:
         raise ValueError(
             "A match-resolution task dispatcher is required when its schedule is enabled."
@@ -323,7 +400,15 @@ def build_source_connector_scheduler(
         scheduler.add_job(  # pyright: ignore[reportUnknownMemberType]
             _enqueue_discovery,
             trigger="interval",
-            seconds=settings.discovery_interval_seconds,
+            seconds=(
+                settings.jobicy_discovery_interval_seconds
+                if source_id == jobicy_source_id
+                else settings.remote_ok_discovery_interval_seconds
+                if source_id == remote_ok_source_id
+                else settings.himalayas_discovery_interval_seconds
+                if source_id == himalayas_source_id
+                else settings.discovery_interval_seconds
+            ),
             args=(
                 discovery_task,
                 source_key,
@@ -334,7 +419,51 @@ def build_source_connector_scheduler(
             id=f"source-discovery-{source_key}",
             name=f"Discover opportunities for source {source_key}",
             next_run_time=scheduled_at
-            + timedelta(seconds=settings.initial_discovery_delay_seconds),
+            + timedelta(
+                seconds=(
+                    settings.jobicy_discovery_initial_delay_seconds
+                    if source_id == jobicy_source_id
+                    else settings.remote_ok_discovery_initial_delay_seconds
+                    if source_id == remote_ok_source_id
+                    else settings.himalayas_discovery_initial_delay_seconds
+                    if source_id == himalayas_source_id
+                    else settings.initial_discovery_delay_seconds
+                )
+            ),
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=settings.misfire_grace_seconds,
+            replace_existing=True,
+        )
+    if jobicy_source_id is not None:
+        assert jobicy_status_task is not None
+        source_key = str(jobicy_source_id)
+        scheduler.add_job(  # pyright: ignore[reportUnknownMemberType]
+            _enqueue_jobicy_status_sync,
+            trigger="interval",
+            seconds=settings.jobicy_status_interval_seconds,
+            args=(jobicy_status_task, source_key, job_history_dispatch_observer),
+            id=f"jobicy-status-{source_key}",
+            name=f"Synchronize Jobicy listing statuses for source {source_key}",
+            next_run_time=scheduled_at
+            + timedelta(seconds=settings.jobicy_status_initial_delay_seconds),
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=settings.misfire_grace_seconds,
+            replace_existing=True,
+        )
+    if himalayas_source_id is not None:
+        assert himalayas_status_task is not None
+        source_key = str(himalayas_source_id)
+        scheduler.add_job(  # pyright: ignore[reportUnknownMemberType]
+            _enqueue_himalayas_status_sync,
+            trigger="interval",
+            seconds=settings.himalayas_status_interval_seconds,
+            args=(himalayas_status_task, source_key, job_history_dispatch_observer),
+            id=f"himalayas-status-{source_key}",
+            name=f"Synchronize Himalayas listing statuses for source {source_key}",
+            next_run_time=scheduled_at
+            + timedelta(seconds=settings.himalayas_status_initial_delay_seconds),
             max_instances=1,
             coalesce=True,
             misfire_grace_time=settings.misfire_grace_seconds,
@@ -393,6 +522,8 @@ def build_source_connector_scheduler(
 __all__ = [
     "DiscoveryTaskDispatcher",
     "HealthTaskDispatcher",
+    "JobicyStatusTaskDispatcher",
+    "HimalayasStatusTaskDispatcher",
     "MatchResolutionAcquisitionTaskDispatcher",
     "MatchResolutionTaskDispatcher",
     "JobHistoryDispatchObserver",

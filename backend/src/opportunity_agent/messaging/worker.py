@@ -16,6 +16,8 @@ from opportunity_agent.messaging.actors import (  # noqa: E402
     check_source_connector_health,
     discover_source_items,
     reevaluate_ready_match_resolution_cases,
+    sync_himalayas_listing_statuses,
+    sync_jobicy_listing_statuses,
 )
 
 # Declare the primary, delayed, and dead-letter queues before Dramatiq starts
@@ -30,4 +32,6 @@ __all__ = [
     "check_source_connector_health",
     "discover_source_items",
     "reevaluate_ready_match_resolution_cases",
+    "sync_himalayas_listing_statuses",
+    "sync_jobicy_listing_statuses",
 ]

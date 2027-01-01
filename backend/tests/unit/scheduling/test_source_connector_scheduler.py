@@ -463,3 +463,172 @@ def test_unknown_scheduler_event_is_ignored_without_creating_a_job() -> None:
     _record_skipped_scheduled_occurrences(event, observer)
 
     assert observer.calls == []
+
+
+def test_scheduler_creates_hourly_jobicy_status_refresh_job() -> None:
+    source_id = new_entity_id()
+    status_task = Mock()
+    now = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
+    settings = SourceAutomationSettings(
+        jobicy_status_interval_seconds=3600,
+        jobicy_status_initial_delay_seconds=3600,
+    )
+
+    scheduler = build_source_connector_scheduler(
+        source_ids=(source_id,),
+        health_task=Mock(),
+        discovery_task=Mock(),
+        jobicy_source_id=source_id,
+        jobicy_status_task=status_task,
+        settings=settings,
+        now=now,
+    )
+
+    job = scheduler.get_job(f"jobicy-status-{source_id}")
+    assert job is not None
+    assert job.next_run_time == now + timedelta(seconds=3600)
+    assert job.trigger.interval.total_seconds() == 3600
+    assert job.max_instances == 1
+    assert job.coalesce is True
+
+    job.func(*job.args)
+    status_task.send.assert_called_once()
+    args = status_task.send.call_args.args
+    assert args[0] == str(source_id)
+    assert len(args[1]) == 36
+
+
+def test_scheduler_rejects_jobicy_source_without_status_dispatcher() -> None:
+    source_id = new_entity_id()
+    with pytest.raises(ValueError, match="Jobicy status task dispatcher is required"):
+        build_source_connector_scheduler(
+            source_ids=(source_id,),
+            health_task=Mock(),
+            discovery_task=Mock(),
+            jobicy_source_id=source_id,
+            settings=SourceAutomationSettings(),
+        )
+
+
+def test_scheduler_rejects_jobicy_source_not_in_configured_allowlist() -> None:
+    with pytest.raises(ValueError, match="must be included in source_ids"):
+        build_source_connector_scheduler(
+            source_ids=(new_entity_id(),),
+            health_task=Mock(),
+            discovery_task=Mock(),
+            jobicy_source_id=new_entity_id(),
+            jobicy_status_task=Mock(),
+            settings=SourceAutomationSettings(),
+        )
+
+
+def test_remote_ok_discovery_is_hourly_and_staggered_after_health() -> None:
+    source_id = new_entity_id()
+    now = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
+    settings = SourceAutomationSettings(
+        remote_ok_discovery_interval_seconds=3600,
+        remote_ok_discovery_initial_delay_seconds=3660,
+    )
+    scheduler = build_source_connector_scheduler(
+        source_ids=(source_id,),
+        health_task=Mock(),
+        discovery_task=Mock(),
+        remote_ok_source_id=source_id,
+        settings=settings,
+        now=now,
+    )
+
+    job = scheduler.get_job(f"source-discovery-{source_id}")
+    assert job is not None
+    assert job.next_run_time == now + timedelta(seconds=3660)
+    assert job.trigger.interval.total_seconds() == 3600
+    assert job.max_instances == 1
+    assert job.coalesce is True
+
+
+def test_scheduler_rejects_remote_ok_source_outside_configured_allowlist() -> None:
+    with pytest.raises(ValueError, match="Remote OK source must be included in source_ids"):
+        build_source_connector_scheduler(
+            source_ids=(new_entity_id(),),
+            health_task=Mock(),
+            discovery_task=Mock(),
+            remote_ok_source_id=new_entity_id(),
+            settings=SourceAutomationSettings(),
+        )
+
+
+def test_himalayas_source_uses_four_hour_discovery_cadence() -> None:
+    source_id = new_entity_id()
+    now = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
+    settings = SourceAutomationSettings(
+        discovery_interval_seconds=1800,
+        initial_discovery_delay_seconds=60,
+        himalayas_discovery_interval_seconds=14400,
+        himalayas_discovery_initial_delay_seconds=300,
+    )
+
+    scheduler = build_source_connector_scheduler(
+        source_ids=(source_id,),
+        health_task=Mock(),
+        discovery_task=Mock(),
+        settings=settings,
+        himalayas_source_id=source_id,
+        himalayas_status_task=Mock(),
+        now=now,
+    )
+
+    discovery_job = scheduler.get_job(f"source-discovery-{source_id}")
+    assert discovery_job is not None
+    assert discovery_job.trigger.interval.total_seconds() == 14400
+    assert discovery_job.next_run_time == now + timedelta(seconds=300)
+
+
+def test_scheduler_rejects_himalayas_source_outside_configured_allowlist() -> None:
+    with pytest.raises(ValueError, match="Himalayas source must be included"):
+        build_source_connector_scheduler(
+            source_ids=(new_entity_id(),),
+            health_task=Mock(),
+            discovery_task=Mock(),
+            settings=SourceAutomationSettings(),
+            himalayas_source_id=new_entity_id(),
+        )
+
+
+def test_himalayas_status_refresh_is_scheduled_hourly() -> None:
+    source_id = new_entity_id()
+    status_task = Mock()
+    now = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
+    settings = SourceAutomationSettings(
+        himalayas_status_interval_seconds=3600,
+        himalayas_status_initial_delay_seconds=900,
+    )
+
+    scheduler = build_source_connector_scheduler(
+        source_ids=(source_id,),
+        health_task=Mock(),
+        discovery_task=Mock(),
+        settings=settings,
+        himalayas_source_id=source_id,
+        himalayas_status_task=status_task,
+        now=now,
+    )
+
+    status_job = scheduler.get_job(f"himalayas-status-{source_id}")
+    assert status_job is not None
+    assert status_job.trigger.interval.total_seconds() == 3600
+    assert status_job.next_run_time == now + timedelta(seconds=900)
+    status_job.func(*status_job.args)
+    status_task.send.assert_called_once()
+    assert status_task.send.call_args.args[0] == str(source_id)
+
+
+def test_himalayas_scheduler_requires_status_dispatcher_when_enabled() -> None:
+    source_id = new_entity_id()
+    with pytest.raises(ValueError, match="Himalayas status task dispatcher"):
+        build_source_connector_scheduler(
+            source_ids=(source_id,),
+            health_task=Mock(),
+            discovery_task=Mock(),
+            settings=SourceAutomationSettings(),
+            himalayas_source_id=source_id,
+        )

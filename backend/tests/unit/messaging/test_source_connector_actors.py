@@ -344,6 +344,9 @@ async def test_scheduled_reevaluation_uses_only_database_and_closes_engine(
         "grants-gov-api-v1",
         "eu-funding-tenders-api-v1",
         "rss-atom-feed-v1",
+        "leboursier-catalogue-web-v1",
+        "himalayas-remote-jobs-public-api-v1",
+        "edx-course-catalog-api-v1",
     }
     assert lifecycle["engine_disposed"] is True
 

@@ -327,7 +327,7 @@ async def test_discovery_service_resumes_and_advances_persisted_grants_gov_curso
             assert received_key == query_fingerprint
             return existing
 
-        async def advance(self, cursor, *, expected_start_record_num):
+        async def advance(self, cursor, *, expected_start_record_num, expected_cursor_token=None):
             captured["advanced_cursor"] = cursor
             captured["expected_offset"] = expected_start_record_num
 
@@ -1111,9 +1111,20 @@ async def test_source_worker_generates_match_candidates_after_successful_project
     else:
         assert "decision_command" not in captured
     assert set(captured["evaluation_workflow"]["assertion_extractors"]) == {
+        "edx-course-catalog-api-v1",
         "grants-gov-api-v1",
+        "grants-watch-funding-api-v2",
+        "the-stack-public-jobs-api-v1",
+        "world-bank-procurement-notice-api-v1",
+        "ted-public-notices-search-api-v3",
         "eu-funding-tenders-api-v1",
         "rss-atom-feed-v1",
+        "jubajobs-jobs-rss-v1",
+        "jubajobs-tenders-rss-v1",
+        "jubajobs-opportunities-rss-v1",
+        "leboursier-catalogue-web-v1",
+        "opportunities-for-africans-rss-v1",
+        "himalayas-remote-jobs-public-api-v1",
     }
 
 
@@ -2350,9 +2361,21 @@ async def test_validation_gate_persists_review_decisions_and_skips_canonical_pro
     assert validation_command.analyzer_version == Extractor.analyzer_version
     assert captured["deduplication_command"].validation_evaluation_key == assessment.evaluation_key
     assert set(captured["assertion_extractors"]) == {
+        "edx-course-catalog-api-v1",
         "grants-gov-api-v1",
+        "grants-watch-funding-api-v2",
+        "the-stack-public-jobs-api-v1",
+        "world-bank-procurement-notice-api-v1",
+        "ted-public-notices-search-api-v3",
         "eu-funding-tenders-api-v1",
         "rss-atom-feed-v1",
+        "jubajobs-jobs-rss-v1",
+        "jubajobs-tenders-rss-v1",
+        "jubajobs-opportunities-rss-v1",
+        "jobicy-public-jobs-api-v1",
+        "himalayas-remote-jobs-public-api-v1",
+        "leboursier-catalogue-web-v1",
+        "opportunities-for-africans-rss-v1",
     }
 
 
@@ -2589,3 +2612,236 @@ async def test_stage_c_projects_new_canonical_only_after_accepted_validation_and
     assert captured["validation_command"].candidate_category == "scholarship"
     assert captured["deduplication_command"].validation_evaluation_key == assessment.evaluation_key
     assert captured["projection_command"].source_item is item
+
+
+@pytest.mark.asyncio
+async def test_discovery_resumes_and_advances_opaque_provider_cursor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Opaque provider tokens are forwarded unchanged and CAS-advanced after processing."""
+    from opportunity_agent.application.contracts.connectors.source_connector import (
+        ConnectorPagination,
+    )
+    from opportunity_agent.application.contracts.source_discovery_cursor import (
+        SourceDiscoveryCursor,
+    )
+
+    source_id = new_entity_id()
+    job_id = new_entity_id()
+    query_fingerprint = "f" * 64
+    previous_fingerprint = "e" * 64
+    current_token = "opaque-token-from-provider"
+    next_token = "next-opaque-token-from-provider"
+    now = datetime.now(UTC)
+    existing = SourceDiscoveryCursor(
+        source_id=source_id,
+        query_fingerprint=query_fingerprint,
+        next_start_record_num=0,
+        total_results=0,
+        last_page_start_record_num=0,
+        last_page_size=10,
+        last_page_fingerprint=previous_fingerprint,
+        updated_at=now,
+        next_cursor_token=current_token,
+    )
+    pagination = ConnectorPagination(
+        query_fingerprint=query_fingerprint,
+        expected_start_record_num=0,
+        page_start_record_num=0,
+        next_start_record_num=0,
+        total_results=0,
+        page_size=7,
+        page_fingerprint="d" * 64,
+        uses_opaque_cursor=True,
+        expected_cursor_token=current_token,
+        next_cursor_token=next_token,
+    )
+    expected = SimpleNamespace(discovery=SimpleNamespace(pagination=pagination))
+    captured: dict[str, object] = {}
+
+    class Connector:
+        connector_id = "jobicy-public-jobs-api-v1"
+
+        def discovery_cursor_key(self, request):
+            return query_fingerprint
+
+    class Registry:
+        def get(self, received_source_id):
+            assert received_source_id == source_id
+            return Connector()
+
+    class CursorRepository:
+        async def get_current(self, received_source_id, received_key):
+            assert received_source_id == source_id
+            assert received_key == query_fingerprint
+            return existing
+
+        async def advance(
+            self,
+            cursor,
+            *,
+            expected_start_record_num,
+            expected_cursor_token=None,
+        ):
+            captured["advanced_cursor"] = cursor
+            captured["expected_offset"] = expected_start_record_num
+            captured["expected_cursor_token"] = expected_cursor_token
+
+    class UnitOfWork:
+        def __init__(self):
+            self.source_discovery_cursors = CursorRepository()
+            self.commit = AsyncMock()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+    def make_uow(_session_factory):
+        return UnitOfWork()
+
+    class Workflow:
+        def __init__(self, *args):
+            pass
+
+        async def execute(self, command):
+            captured["command"] = command
+            return expected
+
+    async def no_extract(self, **kwargs):
+        return None
+
+    monkeypatch.setattr(task_module, "SqlAlchemyCatalogUnitOfWork", make_uow)
+    monkeypatch.setattr(task_module, "DiscoverSourceItems", Workflow)
+    monkeypatch.setattr(task_module, "EvaluateSourceUsage", lambda uow: "evaluator")
+    monkeypatch.setattr(task_module, "RecordSourceOperationalStatus", lambda uow: "recorder")
+    monkeypatch.setattr(task_module, "PersistNormalizedSourceItem", lambda uow: "persistence")
+    monkeypatch.setattr(SourceConnectorTaskService, "_extract_source_item_assertions", no_extract)
+
+    result = await SourceConnectorTaskService(Registry(), Mock()).discover(
+        source_id=source_id,
+        purpose="opportunity_discovery",
+        job_id=job_id,
+        limit=10,
+    )
+
+    assert result is expected
+    command = captured["command"]
+    assert command.cursor_token == current_token
+    assert command.previous_page_fingerprint == previous_fingerprint
+    assert command.start_record_num == 0
+    assert captured["expected_offset"] == 0
+    assert captured["expected_cursor_token"] == current_token
+    saved = captured["advanced_cursor"]
+    assert saved.next_cursor_token == next_token
+    assert saved.next_start_record_num == 0
+    assert saved.last_page_fingerprint == "d" * 64
+
+
+@pytest.mark.asyncio
+async def test_himalayas_status_sync_records_active_and_closed_provider_observations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+
+    from opportunity_agent.domain.shared.identifiers import EntityId
+    from opportunity_agent.integrations.himalayas_remote_jobs_api_connector import (
+        HimalayasListingStatus,
+        HimalayasRemoteJobsApiConnector,
+    )
+
+    source_id = new_entity_id()
+    active_id = "aflatoun-international/open-role"
+    closed_id = "aflatoun-international/closed-role"
+    recorded: dict[str, object] = {}
+
+    active_job = {
+        "guid": "https://himalayas.app/companies/aflatoun-international/jobs/open-role",
+        "expiryDate": "2027-01-30T00:00:00Z",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/open-role"):
+            return httpx.Response(
+                200,
+                headers={"content-type": "application/json"},
+                json={"job": active_job},
+            )
+        if request.url.path.endswith("/closed-role"):
+            return httpx.Response(410, headers={"content-type": "application/json"})
+        raise AssertionError("Unexpected Himalayas endpoint")
+
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+        follow_redirects=False,
+        trust_env=False,
+    )
+    connector = HimalayasRemoteJobsApiConnector(
+        source_id=EntityId(source_id),
+        http_client=client,
+    )
+
+    class AllowedUsage:
+        def __init__(self, _unit_of_work) -> None:
+            pass
+
+        async def execute(self, _command):
+            return SimpleNamespace(
+                decision=SimpleNamespace(
+                    allowed=True,
+                    denial_reason=None,
+                    operational_status=OperationalStatus.ENABLED,
+                )
+            )
+
+    class FakeRepository:
+        def __init__(self, _session) -> None:
+            pass
+
+        async def list_external_job_ids(self, _source_id, *, stale_before, limit):
+            assert limit == 20
+            assert stale_before.tzinfo is not None
+            return (active_id, closed_id)
+
+        async def record_statuses(self, _source_id, statuses, *, checked_at):
+            recorded["statuses"] = statuses
+            recorded["checked_at"] = checked_at
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        def begin(self):
+            return self
+
+    monkeypatch.setattr(task_module, "EvaluateSourceUsage", AllowedUsage)
+    monkeypatch.setattr(
+        task_module,
+        "SqlAlchemyHimalayasListingStatusRepository",
+        FakeRepository,
+    )
+    service = SourceConnectorTaskService(
+        SimpleNamespace(get=Mock(return_value=connector)),
+        Mock(return_value=FakeSession()),
+    )
+    try:
+        summary = await service.sync_himalayas_listing_statuses(EntityId(source_id))
+    finally:
+        await client.aclose()
+
+    assert summary == {
+        "status": "completed",
+        "source_id": str(source_id),
+        "checked": 2,
+        "active": 1,
+        "closed": 1,
+    }
+    assert recorded["statuses"] == {
+        active_id: HimalayasListingStatus.ACTIVE,
+        closed_id: HimalayasListingStatus.CLOSED,
+    }
+    assert recorded["checked_at"].tzinfo is not None

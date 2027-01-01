@@ -2,7 +2,7 @@
 
 import hashlib
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 from sqlalchemy.exc import (
@@ -30,6 +30,9 @@ from opportunity_agent.application.contracts.commands.evaluate_source_item_dedup
 )
 from opportunity_agent.application.contracts.commands.evaluate_source_item_validation import (
     EvaluateSourceItemValidationCommand,
+)
+from opportunity_agent.application.contracts.commands.evaluate_source_usage import (
+    EvaluateSourceUsageCommand,
 )
 from opportunity_agent.application.contracts.commands.extract_source_item_assertions import (
     ExtractSourceItemAssertionsCommand,
@@ -136,21 +139,52 @@ from opportunity_agent.domain.source_governance.policies.source_usage_policy imp
 from opportunity_agent.domain.source_governance.value_objects import normalize_approved_host
 from opportunity_agent.domain.source_governance.value_objects.source_access_status import (
     OperationalStatus,
+    SourceOperation,
 )
 from opportunity_agent.domain.source_items.entities.source_item import SourceItem
+from opportunity_agent.integrations.edx_course_catalog_metadata_extractor import (
+    EdXCourseCatalogMetadataExtractor,
+)
 from opportunity_agent.integrations.eu_funding_tenders_metadata_extractor import (
     EUFundingTendersMetadataExtractor,
 )
 from opportunity_agent.integrations.grants_gov_metadata_extractor import (
     GrantsGovMetadataExtractor,
 )
+from opportunity_agent.integrations.grants_watch_metadata_extractor import (
+    GrantsWatchMetadataExtractor,
+)
+from opportunity_agent.integrations.himalayas_metadata_extractor import HimalayasMetadataExtractor
+from opportunity_agent.integrations.himalayas_remote_jobs_api_connector import (
+    HimalayasRemoteJobsApiConnector,
+)
+from opportunity_agent.integrations.jobicy_api_connector import JobicyApiConnector
+from opportunity_agent.integrations.jobicy_metadata_extractor import JobicyMetadataExtractor
+from opportunity_agent.integrations.jubajobs_metadata_extractor import JubaJobsMetadataExtractor
+from opportunity_agent.integrations.leboursier_metadata_extractor import LeBoursierMetadataExtractor
 from opportunity_agent.integrations.official_opportunity_page_fetcher import (
     OfficialOpportunityPageFetcher,
+)
+from opportunity_agent.integrations.opportunities_for_africans_metadata_extractor import (
+    OpportunitiesForAfricansMetadataExtractor,
 )
 from opportunity_agent.integrations.rss_opportunity_metadata_extractor import (
     RssOpportunityMetadataExtractor,
 )
+from opportunity_agent.integrations.ted_notices_metadata_extractor import (
+    TedNoticesMetadataExtractor,
+)
+from opportunity_agent.integrations.the_stack_metadata_extractor import TheStackMetadataExtractor
+from opportunity_agent.integrations.world_bank_procurement_metadata_extractor import (
+    WorldBankProcurementMetadataExtractor,
+)
 from opportunity_agent.persistence.errors import PersistenceConcurrencyConflict
+from opportunity_agent.persistence.repositories.himalayas_listing_statuses import (
+    SqlAlchemyHimalayasListingStatusRepository,
+)
+from opportunity_agent.persistence.repositories.jobicy_listing_statuses import (
+    SqlAlchemyJobicyListingStatusRepository,
+)
 from opportunity_agent.persistence.transactions.catalog_unit_of_work import (
     SqlAlchemyCatalogUnitOfWork,
 )
@@ -310,9 +344,21 @@ class SourceConnectorTaskService:
     ) -> None:
         """Extract governed assertions for source adapters with a deterministic extractor."""
         extractor_types = {
+            "edx-course-catalog-api-v1": EdXCourseCatalogMetadataExtractor,
             "grants-gov-api-v1": GrantsGovMetadataExtractor,
+            "grants-watch-funding-api-v2": GrantsWatchMetadataExtractor,
+            "the-stack-public-jobs-api-v1": TheStackMetadataExtractor,
+            "world-bank-procurement-notice-api-v1": WorldBankProcurementMetadataExtractor,
+            "ted-public-notices-search-api-v3": TedNoticesMetadataExtractor,
             "eu-funding-tenders-api-v1": EUFundingTendersMetadataExtractor,
             "rss-atom-feed-v1": RssOpportunityMetadataExtractor,
+            "jobicy-public-jobs-api-v1": JobicyMetadataExtractor,
+            "himalayas-remote-jobs-public-api-v1": HimalayasMetadataExtractor,
+            "leboursier-catalogue-web-v1": LeBoursierMetadataExtractor,
+            "opportunities-for-africans-rss-v1": OpportunitiesForAfricansMetadataExtractor,
+            "jubajobs-jobs-rss-v1": JubaJobsMetadataExtractor,
+            "jubajobs-tenders-rss-v1": JubaJobsMetadataExtractor,
+            "jubajobs-opportunities-rss-v1": JubaJobsMetadataExtractor,
         }
         extractor_type = extractor_types.get(connector.connector_id)
         if extractor_type is None:
@@ -513,9 +559,24 @@ class SourceConnectorTaskService:
                             self._session_factory
                         ),
                         assertion_extractors={
+                            "edx-course-catalog-api-v1": EdXCourseCatalogMetadataExtractor(),
                             "grants-gov-api-v1": GrantsGovMetadataExtractor(),
+                            "grants-watch-funding-api-v2": GrantsWatchMetadataExtractor(),
+                            "the-stack-public-jobs-api-v1": TheStackMetadataExtractor(),
+                            "world-bank-procurement-notice-api-v1": (
+                                WorldBankProcurementMetadataExtractor()
+                            ),
+                            "ted-public-notices-search-api-v3": TedNoticesMetadataExtractor(),
                             "eu-funding-tenders-api-v1": EUFundingTendersMetadataExtractor(),
                             "rss-atom-feed-v1": RssOpportunityMetadataExtractor(),
+                            "jubajobs-jobs-rss-v1": JubaJobsMetadataExtractor(),
+                            "jubajobs-tenders-rss-v1": JubaJobsMetadataExtractor(),
+                            "jubajobs-opportunities-rss-v1": JubaJobsMetadataExtractor(),
+                            "leboursier-catalogue-web-v1": LeBoursierMetadataExtractor(),
+                            "himalayas-remote-jobs-public-api-v1": HimalayasMetadataExtractor(),
+                            "opportunities-for-africans-rss-v1": (
+                                OpportunitiesForAfricansMetadataExtractor()
+                            ),
                         },
                     ),
                 ).execute(ReevaluateReadyMatchResolutionCasesCommand(limit=50))
@@ -534,7 +595,14 @@ class SourceConnectorTaskService:
                             ),
                         },
                     )
-                if projection_result.opportunity.application_url is not None:
+                if (
+                    projection_result.opportunity.application_url is not None
+                    and persisted.source_item.provenance.connector_id
+                    not in {
+                        "himalayas-remote-jobs-public-api-v1",
+                        "edx-course-catalog-api-v1",
+                    }
+                ):
                     await self.inspect_application_page(
                         opportunity_id=projection_result.opportunity.opportunity_id,
                         opportunity_version=projection_result.opportunity.version.value,
@@ -570,9 +638,24 @@ class SourceConnectorTaskService:
                         self._session_factory
                     ),
                     assertion_extractors={
+                        "edx-course-catalog-api-v1": EdXCourseCatalogMetadataExtractor(),
                         "grants-gov-api-v1": GrantsGovMetadataExtractor(),
+                        "grants-watch-funding-api-v2": GrantsWatchMetadataExtractor(),
+                        "the-stack-public-jobs-api-v1": TheStackMetadataExtractor(),
+                        "world-bank-procurement-notice-api-v1": (
+                            WorldBankProcurementMetadataExtractor()
+                        ),
+                        "ted-public-notices-search-api-v3": TedNoticesMetadataExtractor(),
                         "eu-funding-tenders-api-v1": EUFundingTendersMetadataExtractor(),
                         "rss-atom-feed-v1": RssOpportunityMetadataExtractor(),
+                        "leboursier-catalogue-web-v1": LeBoursierMetadataExtractor(),
+                        "himalayas-remote-jobs-public-api-v1": HimalayasMetadataExtractor(),
+                        "opportunities-for-africans-rss-v1": (
+                            OpportunitiesForAfricansMetadataExtractor()
+                        ),
+                        "jubajobs-jobs-rss-v1": JubaJobsMetadataExtractor(),
+                        "jubajobs-tenders-rss-v1": JubaJobsMetadataExtractor(),
+                        "jubajobs-opportunities-rss-v1": JubaJobsMetadataExtractor(),
                     },
                 )
                 evaluated_counts = {
@@ -638,6 +721,8 @@ class SourceConnectorTaskService:
                                 rationale=evaluation.rationale,
                                 requested_by=(
                                     "grants-gov-identity-policy-v1"
+                                    if connector.connector_id == "grants-watch-funding-api-v2"
+                                    else "grants-gov-identity-policy-v1"
                                     if connector.connector_id == "grants-gov-api-v1"
                                     else "eu-funding-tenders-identity-policy-v1"
                                     if connector.connector_id == "eu-funding-tenders-api-v1"
@@ -1103,6 +1188,134 @@ class SourceConnectorTaskService:
         logger.info("Completed bounded identity-evidence acquisition pass.", extra=counters)
         return counters
 
+    async def sync_jobicy_listing_statuses(self, source_id: EntityId) -> dict[str, int | str]:
+        """Check stored Jobicy IDs in bounded batches and persist provider states.
+
+        Only explicit closed and unknown responses are hidden from the active
+        catalogue; an API failure never changes a previously stored status.
+        The call requires the same approved DISCOVER scope as the public Jobs API.
+        """
+        connector = self._registry.get(source_id)
+        if not isinstance(connector, JobicyApiConnector):
+            raise ValueError("Jobicy status synchronization requires the Jobicy API connector.")
+
+        decision = await EvaluateSourceUsage(self._unit_of_work()).execute(
+            EvaluateSourceUsageCommand(
+                source_id=source_id,
+                access_method=connector.access_method,
+                operation=SourceOperation.DISCOVER,
+                content_type=connector.content_type,
+                purpose="opportunity_discovery",
+            )
+        )
+        if not decision.decision.allowed:
+            assert decision.decision.denial_reason is not None
+            raise SourceUsageDenied(
+                str(source_id),
+                decision.decision.denial_reason,
+                decision.decision.operational_status,
+            )
+
+        totals: dict[str, int | str] = {
+            "checked": 0,
+            "active": 0,
+            "closed": 0,
+            "unknown": 0,
+        }
+        after_job_id: int | None = None
+        page_size = 1_000
+        while True:
+            async with self._session_factory() as session:
+                job_ids = await SqlAlchemyJobicyListingStatusRepository(
+                    session
+                ).list_external_job_ids(
+                    source_id,
+                    after_job_id=after_job_id,
+                    limit=page_size,
+                )
+            if not job_ids:
+                break
+            after_job_id = job_ids[-1]
+
+            for batch_start in range(0, len(job_ids), 100):
+                batch = job_ids[batch_start : batch_start + 100]
+                statuses = await connector.check_listing_status(batch)
+                checked_at = datetime.now(UTC)
+                async with self._session_factory() as session, session.begin():
+                    await SqlAlchemyJobicyListingStatusRepository(session).record_statuses(
+                        source_id,
+                        statuses,
+                        checked_at=checked_at,
+                    )
+                totals["checked"] = int(totals["checked"]) + len(statuses)
+                for status in statuses.values():
+                    totals[status.value] = int(totals[status.value]) + 1
+
+            if len(job_ids) < page_size:
+                break
+
+        logger.info(
+            "Completed Jobicy listing status synchronization.",
+            extra={"source_id": str(source_id), **totals},
+        )
+        return {"status": "completed", "source_id": str(source_id), **totals}
+
+    async def sync_himalayas_listing_statuses(self, source_id: EntityId) -> dict[str, int | str]:
+        """Refresh stored Himalayas listings and persist provider-confirmed active/closed states."""
+        connector = self._registry.get(source_id)
+        if not isinstance(connector, HimalayasRemoteJobsApiConnector):
+            raise ValueError(
+                "Himalayas status synchronization requires the Himalayas API connector."
+            )
+
+        decision = await EvaluateSourceUsage(self._unit_of_work()).execute(
+            EvaluateSourceUsageCommand(
+                source_id=source_id,
+                access_method=connector.access_method,
+                operation=SourceOperation.DISCOVER,
+                content_type=connector.content_type,
+                purpose="opportunity_discovery",
+            )
+        )
+        if not decision.decision.allowed:
+            assert decision.decision.denial_reason is not None
+            raise SourceUsageDenied(
+                str(source_id),
+                decision.decision.denial_reason,
+                decision.decision.operational_status,
+            )
+
+        stale_before = datetime.now(UTC) - timedelta(hours=24)
+        async with self._session_factory() as session:
+            external_ids = await SqlAlchemyHimalayasListingStatusRepository(
+                session
+            ).list_external_job_ids(
+                source_id,
+                stale_before=stale_before,
+                limit=20,
+            )
+
+        statuses = await connector.check_listing_status(external_ids) if external_ids else {}
+        checked_at = datetime.now(UTC)
+        if statuses:
+            async with self._session_factory() as session, session.begin():
+                await SqlAlchemyHimalayasListingStatusRepository(session).record_statuses(
+                    source_id,
+                    statuses,
+                    checked_at=checked_at,
+                )
+        totals: dict[str, int | str] = {
+            "checked": len(statuses),
+            "active": sum(status.value == "active" for status in statuses.values()),
+            "closed": sum(status.value == "closed" for status in statuses.values()),
+        }
+
+        logger.info(
+            "Completed Himalayas listing status synchronization.",
+            extra={"source_id": str(source_id), **totals},
+        )
+        return {"status": "completed", "source_id": str(source_id), **totals}
+
     async def check_health(self, source_id: EntityId) -> CheckSourceConnectorHealthResult:
         """Run a governance-preflighted health probe for one configured source."""
         unit_of_work = self._unit_of_work()
@@ -1136,6 +1349,7 @@ class SourceConnectorTaskService:
         cursor_key = connector.discovery_cursor_key(request)
         start_record_num = 0
         previous_page_fingerprint: str | None = None
+        cursor_token: str | None = None
 
         if cursor_key is not None:
             async with self._unit_of_work() as transaction:
@@ -1144,7 +1358,8 @@ class SourceConnectorTaskService:
                 )
             if cursor is not None:
                 start_record_num = cursor.next_start_record_num
-                if start_record_num > 0:
+                cursor_token = cursor.next_cursor_token
+                if start_record_num > 0 or cursor_token is not None:
                     previous_page_fingerprint = cursor.last_page_fingerprint
 
         workflow_uow = self._unit_of_work()
@@ -1164,6 +1379,7 @@ class SourceConnectorTaskService:
                 keyword=keyword,
                 start_record_num=start_record_num,
                 previous_page_fingerprint=previous_page_fingerprint,
+                cursor_token=cursor_token,
                 cursor_scope_id=cursor_scope_id,
             )
         )
@@ -1191,12 +1407,14 @@ class SourceConnectorTaskService:
                 last_page_size=pagination.page_size,
                 last_page_fingerprint=pagination.page_fingerprint,
                 updated_at=datetime.now(UTC),
+                next_cursor_token=pagination.next_cursor_token,
             )
             async with self._unit_of_work() as transaction:
                 try:
                     await transaction.source_discovery_cursors.advance(
                         next_cursor,
                         expected_start_record_num=pagination.expected_start_record_num,
+                        expected_cursor_token=pagination.expected_cursor_token,
                     )
                 except PersistenceConcurrencyConflict:
                     logger.warning(
