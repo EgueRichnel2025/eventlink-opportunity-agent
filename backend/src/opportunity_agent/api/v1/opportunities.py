@@ -3,6 +3,7 @@
 import json
 from datetime import date, datetime
 from typing import Any, cast
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
@@ -254,6 +255,65 @@ async def discover_edx_courses(
         limit=body.limit,
         offset=0,
         q=body.query,
+    )
+
+
+@opportunity_catalog_router.get(
+    "/by-id/{source_item_id}",
+    response_model=OpportunityCatalogItemResponse,
+    summary="Get one approved opportunity by its stable source item ID",
+    dependencies=[Depends(require_opportunity_catalog_service_token)],
+)
+async def get_opportunity_by_id(
+    request: Request,
+    source_item_id: UUID,
+) -> OpportunityCatalogItemResponse:
+    """Resolve one stable ID without pagination and re-check its source's display grant."""
+    source_ids = getattr(request.app.state, "opportunity_catalog_source_ids", ())
+    service = getattr(request.app.state, "opportunity_catalog_service", None)
+    if not source_ids or not isinstance(service, ListSourceItems):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The opportunity catalog is not configured.",
+        )
+    try:
+        item = await service.get_current(
+            source_ids=tuple(cast(EntityId, source_id) for source_id in source_ids),
+            source_item_id=EntityId(source_item_id),
+        )
+    except SourceUsageDenied as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The source is not currently approved for display.",
+        ) from error
+    if item is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The requested opportunity is not available in the approved catalog.",
+        )
+    metadata = _metadata(item.snippet)
+    attribution = metadata.get("required_attribution")
+    if not isinstance(attribution, str) or not attribution.strip():
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="A source publication is missing its required attribution notice.",
+        )
+    classification = _classification_response(
+        OpportunityRelevancePolicy.classify(title=item.title, metadata=metadata)
+    )
+    return OpportunityCatalogItemResponse(
+        source_item_id=item.source_item_id,
+        source_id=item.identity.source_id,
+        external_id=item.identity.external_item_id,
+        title=item.title,
+        agency=item.author_label,
+        publication_url=item.identity.canonical_url,
+        published_at=_temporal(item.published_at),
+        source_updated_at=_temporal(item.source_updated_at),
+        retrieved_at=item.retrieved_at,
+        metadata=metadata,
+        classification=classification,
+        attribution=attribution.strip(),
     )
 
 
