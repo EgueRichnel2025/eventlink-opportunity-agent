@@ -9,6 +9,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from opportunity_agent.api.dependencies.opportunity_catalog import (
     require_opportunity_catalog_service_token,
 )
+from opportunity_agent.api.policies.akin_funding_fact_projection import (
+    compact_funding_fact_value,
+)
 from opportunity_agent.api.schemas.requests.akin_official_page_inspection import (
     AkinOfficialPageInspectionRequest,
 )
@@ -45,6 +48,7 @@ _REPORTABLE_FACT_FIELDS = frozenset(
         "opportunity.cohort_dates",
         "opportunity.dates",
         "eligibility.age",
+        "funding.description",
     }
 )
 
@@ -130,8 +134,13 @@ async def inspect_official_page_for_akin(
             value = (
                 fact.value.isoformat() if isinstance(fact.value, date) else str(fact.value).strip()
             )
-            # Keep names, dates, categories, locations and URLs compact. Long prose is
-            # omitted rather than truncated or relayed to the user.
+            if assessment.field_path == "funding.description":
+                compact_value = compact_funding_fact_value(value)
+                if compact_value is None:
+                    continue
+                value = compact_value
+            # Keep names, dates, categories, locations, URLs and normalized funding
+            # signals compact. Long source prose is omitted, never truncated.
             if not value or len(value) > 240:
                 continue
             reportable_facts.append(
