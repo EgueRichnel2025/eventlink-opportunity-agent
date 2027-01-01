@@ -15,7 +15,12 @@ from .catalog import (
     SourceItemObservationModel,
     SourceItemVersionModel,
 )
+from .himalayas_listing_status import (
+    HimalayasListingStatusHistoryModel,
+    HimalayasListingStatusModel,
+)
 from .job_history import JobExecutionEventModel, JobRunModel
+from .jobicy_listing_status import JobicyListingStatusHistoryModel, JobicyListingStatusModel
 from .matching import (
     CannotLinkConstraintModel,
     CannotLinkConstraintRevisionModel,
@@ -57,6 +62,10 @@ __all__ = [
     "ExtractedAssertionEvidenceModel",
     "ExtractedAssertionModel",
     "JobExecutionEventModel",
+    "JobicyListingStatusHistoryModel",
+    "JobicyListingStatusModel",
+    "HimalayasListingStatusHistoryModel",
+    "HimalayasListingStatusModel",
     "JobRunModel",
     "ProcessHeartbeatModel",
     "MatchCandidateModel",

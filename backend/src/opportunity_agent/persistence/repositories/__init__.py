@@ -4,6 +4,7 @@ from .catalog import (
     SqlAlchemyCanonicalOpportunityRepository,
     SqlAlchemySourceItemRepository,
 )
+from .himalayas_listing_statuses import SqlAlchemyHimalayasListingStatusRepository
 from .job_history import SqlAlchemyJobHistoryRepository
 from .matching import (
     SqlAlchemyCannotLinkConstraintRepository,
@@ -22,6 +23,7 @@ from .source_item_observations import SqlAlchemySourceItemObservationRepository
 
 __all__ = [
     "SqlAlchemyJobHistoryRepository",
+    "SqlAlchemyHimalayasListingStatusRepository",
     "SqlAlchemyOfficialPageReviewRepository",
     "SqlAlchemyOpportunityValidationAssessmentRepository",
     "SqlAlchemyCannotLinkConstraintRepository",

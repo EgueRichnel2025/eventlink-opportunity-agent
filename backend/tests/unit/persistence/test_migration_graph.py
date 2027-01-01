@@ -11,7 +11,7 @@ def test_migration_graph_has_one_head_after_controlled_purge_revision() -> None:
     config = Config(str(backend_root / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["0031_job_history_controlled_purge"]
+    assert script.get_heads() == ["0034_himalayas_listing_status_tracking"]
 
     merge = script.get_revision("0017_merge_official_page_reviews_and_match_resolution")
     assert merge is not None
@@ -33,6 +33,9 @@ def test_migration_graph_has_one_head_after_controlled_purge_revision() -> None:
         "0029_job_history_append_only_events": "0028_job_event_context",
         "0030_process_heartbeats": "0029_job_history_append_only_events",
         "0031_job_history_controlled_purge": "0030_process_heartbeats",
+        "0032_opaque_source_discovery_cursor_tokens": "0031_job_history_controlled_purge",
+        "0033_jobicy_listing_status_tracking": "0032_opaque_source_discovery_cursor_tokens",
+        "0034_himalayas_listing_status_tracking": "0033_jobicy_listing_status_tracking",
     }
     for revision_id, expected_parent in expected_chain.items():
         revision = script.get_revision(revision_id)
