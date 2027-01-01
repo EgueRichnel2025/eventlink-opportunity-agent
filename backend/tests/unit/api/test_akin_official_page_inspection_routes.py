@@ -171,6 +171,7 @@ async def test_inspection_resolves_exact_provider_and_returns_attributed_facts()
     assert response.status_code == 200
     payload = response.json()
     assert payload["provider_source_id"] == str(PROVIDER_ID)
+    assert payload["storage_allowed"] is True
     assert payload["reporting_allowed"] is True
     assert "page_title" not in payload
     assert "page_description" not in payload
@@ -213,6 +214,7 @@ async def test_inspection_withholds_fact_values_when_redistribution_is_not_appro
 
     assert response.status_code == 200
     payload = response.json()
+    assert payload["storage_allowed"] is True
     assert payload["reporting_allowed"] is False
     assert payload["fields"]
     assert any(field["field_path"] == "funding.description" for field in payload["fields"])
