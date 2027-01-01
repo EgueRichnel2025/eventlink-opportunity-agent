@@ -134,3 +134,15 @@ explicitement enregistrés. Un refus de gouvernance est traduit en HTTP 403 ;
 une allowlist ou un service d'inspection absent est traduit en HTTP 503.
 La résolution du fournisseur normalise la casse DNS et le point terminal sans
 élargir la correspondance aux sous-domaines.
+
+### Montants bornés ou ambigus
+
+La projection financière ne réduit plus une plage de montants à l'une de ses
+bornes. Les formulations telles que « between ... and ... », « de ... à ... »,
+« USD 20,000–30,000 », « up to », « jusqu'à », « minimum », « starting at » ou
+« à partir de » ne produisent pas de montant normalisé présenté comme exact.
+Lorsque plusieurs montants en devises sont présents dans la même observation,
+ils sont tous omis du champ compact, car leur rôle respectif ne peut pas être
+conservé sans reprendre la prose source. Les indicateurs qualitatifs de soutien
+(tuition, stipend, transport, hébergement, assurance) restent éligibles à la
+projection lorsqu'ils sont explicitement mentionnés.
