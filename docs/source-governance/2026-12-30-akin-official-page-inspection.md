@@ -107,3 +107,20 @@ assessment with no compact reportable fact is not evidence of a funding benefit;
 Akin must retain it as unverified. These compact observations do not on their
 own prove that an opportunity is fully funded or that all applicant expenses
 are covered.
+
+
+### Langues et distinction entre aides et frais candidats
+
+La projection compacte des faits financiers reconnaît également les libellés
+français courants (financement intégral/partiel, allocation, frais de scolarité,
+transport, hébergement, assurance) et les périodicités exprimées en français.
+Les montants associés à des frais de dossier, d'inscription, de candidature ou
+de participation ne sont pas présentés comme des aides. Les négations locales
+(« non pris en charge », « à la charge du candidat », « aucun financement »)
+sont contrôlées au niveau de la proposition afin de ne pas supprimer une aide
+distincte mentionnée après une opposition, ni d'inverser le sens d'une restriction.
+
+Cette normalisation reste volontairement limitée : elle ne convertit pas une
+allocation en financement intégral, ne calcule pas la valeur totale d'un soutien
+et ne déduit aucun coût non mentionné. Les expressions non reconnues restent
+absentes de la réponse plutôt que d'être interprétées.
