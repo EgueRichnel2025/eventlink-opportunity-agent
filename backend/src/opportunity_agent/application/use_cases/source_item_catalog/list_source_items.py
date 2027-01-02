@@ -20,6 +20,7 @@ from opportunity_agent.domain.source_governance.value_objects.source_access_stat
     SourceAccessMethod,
     SourceOperation,
 )
+from opportunity_agent.domain.source_items.entities.source_item import SourceItem
 
 
 class ListSourceItems:
@@ -124,6 +125,51 @@ class ListSourceItems:
             offset=query.offset,
             has_more=has_more,
         )
+
+    async def get_current(
+        self,
+        *,
+        source_ids: tuple[EntityId, ...],
+        source_item_id: EntityId,
+    ) -> SourceItem | None:
+        """Return one exact current item only when its own source remains approved for display."""
+        if not source_ids:
+            raise ValueError("At least one catalog source ID is required.")
+        now = datetime.now(UTC)
+        async with self._unit_of_work as transaction:
+            item = await transaction.source_items.get_current(source_item_id)
+            if item is None or item.identity.source_id not in source_ids:
+                return None
+            source_id = item.identity.source_id
+            revision = await transaction.source_authorizations.get_current(source_id)
+            operational = await transaction.source_operational_states.get_current(source_id)
+            authorization = revision.authorization if revision is not None else None
+            approved_uses = (
+                tuple(
+                    use
+                    for use in authorization.approved_scope.uses
+                    if use.operation is SourceOperation.REDISTRIBUTE_CONTENT
+                    and use.purpose == "opportunity_discovery"
+                )
+                if authorization is not None and authorization.approved_scope is not None
+                else ()
+            )
+            allowed = any(
+                SourceUsagePolicy.evaluate(
+                    authorization,
+                    source_id=source_id,
+                    operational_status=operational.status if operational is not None else None,
+                    method=use.access_method,
+                    operation=SourceOperation.REDISTRIBUTE_CONTENT,
+                    content_type=use.content_type,
+                    purpose=use.purpose,
+                    at=now,
+                ).allowed
+                for use in approved_uses
+            )
+            if not allowed:
+                raise SourceUsageDenied(str(source_id), "SOURCE_NOT_APPROVED_FOR_DISPLAY")
+            return item
 
 
 __all__ = ["ListSourceItems"]

@@ -27,6 +27,7 @@ class AkinOfficialPageInspectionResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     provider_source_id: str
+    storage_allowed: bool
     reporting_allowed: bool
     page_url: str
     fetched_at: datetime

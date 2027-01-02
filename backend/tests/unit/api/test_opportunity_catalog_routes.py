@@ -152,6 +152,10 @@ class MemorySourceItemRepository:
         )
         return self.rows[offset : offset + limit]
 
+    async def get_current(self, source_item_id: EntityId, *, for_update: bool = False):
+        del for_update
+        return next((row for row in self.rows if row.source_item_id == source_item_id), None)
+
 
 class MemoryCatalogUnitOfWork:
     """Minimal transaction boundary around in-memory governance and source records."""
@@ -210,6 +214,43 @@ def make_app(
     if unit_of_work is not None:
         app.state.opportunity_catalog_service = ListSourceItems(unit_of_work)
     return app, unit_of_work
+
+
+@pytest.mark.asyncio
+async def test_catalog_item_route_returns_exact_current_item_after_source_approval() -> None:
+    source_id = new_entity_id()
+    revision = authorization_revision(source_id)
+    item = source_item(source_id, "364366")
+    app, unit_of_work = make_app(revision=revision, rows=(item,))
+
+    response = await call_catalog(
+        app,
+        f"/api/v1/opportunities/by-id/{item.source_item_id}",
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["source_item_id"] == str(item.source_item_id)
+    assert payload["source_id"] == str(source_id)
+    assert payload["publication_url"] == item.identity.canonical_url
+    assert payload["attribution"] == "Fixture source attribution notice."
+    assert unit_of_work is not None
+
+
+@pytest.mark.asyncio
+async def test_catalog_item_route_does_not_expose_items_from_unconfigured_sources() -> None:
+    configured_source_id = new_entity_id()
+    other_source_id = new_entity_id()
+    revision = authorization_revision(configured_source_id)
+    item = source_item(other_source_id, "364367")
+    app, _ = make_app(revision=revision, rows=(item,))
+
+    response = await call_catalog(
+        app,
+        f"/api/v1/opportunities/by-id/{item.source_item_id}",
+    )
+
+    assert response.status_code == 404
 
 
 @pytest.mark.asyncio
